@@ -1,0 +1,244 @@
+"""Controller-only mutation operators for NES movie lines and Celeste bitmasks."""
+
+from __future__ import annotations
+
+import random
+
+NES_BUTTON_CHARS = "ABsSUDLR"  # |A B Select Start Up Down Left Right|
+
+
+def make_nes_line(bits: int) -> str:
+    chars = [ch if (bits & (1 << i)) else "." for i, ch in enumerate(NES_BUTTON_CHARS)]
+    return "|" + "".join(chars) + "|"
+
+
+def parse_nes_line(line: str) -> int:
+    if not line.startswith("|") or len(line) < 10:
+        raise ValueError(f"unexpected NES input line: {line!r}")
+    bits = 0
+    for i in range(8):
+        if line[1 + i] != ".":
+            bits |= 1 << i
+    return bits
+
+
+def mutate_nes_entries(
+    base_entries: list[str],
+    rng: random.Random,
+    *,
+    allowed_buttons: int = 0xFF,
+    min_len: int | None = None,
+    max_len: int | None = None,
+) -> list[str]:
+    """Produce a controller-only mutated suffix from a baseline NES input list."""
+    out = list(base_entries) if base_entries else ["|........|"]
+    lo_len = min_len if min_len is not None else len(out)
+    hi_len = max_len if max_len is not None else len(out)
+
+    op = rng.choices(
+        [
+            "burst",
+            "flip_bits",
+            "hold_stretch",
+            "shift_window",
+            "havoc",
+            "mash_pair",
+            "hold_and_trigger",
+            "edge_pulse",
+            "direction_charge_release",
+            "pause_buffer",
+        ],
+        weights=[14, 14, 12, 10, 12, 12, 10, 10, 8, 4],
+        k=1,
+    )[0]
+    n = len(out)
+    if op == "burst":
+        start = rng.randrange(0, n)
+        dur = rng.randint(1, min(12, n - start))
+        btn = _random_button_mask(rng, allowed_buttons)
+        for f in range(start, start + dur):
+            out[f] = make_nes_line(parse_nes_line(out[f]) ^ btn)
+    elif op == "edge_pulse":
+        # Sharp 1-3 frame button pulse while preserving surrounding directional flow (catches frame-perfect clips/boosts).
+        idx = rng.randrange(0, n)
+        dur = rng.randint(1, min(3, n - idx))
+        pulse = _random_button_mask(rng, allowed_buttons, max_buttons=2)
+        dir_keep = _random_button_mask(rng, allowed_buttons & 0xF0, max_buttons=1)
+        for f in range(0, idx):
+            if dir_keep and parse_nes_line(out[f]) == 0:
+                out[f] = make_nes_line(dir_keep)
+        for f in range(idx, idx + dur):
+            out[f] = make_nes_line(parse_nes_line(out[f]) | pulse)
+    elif op == "direction_charge_release":
+        # Hold direction + action/B/Down for several frames, then release into jump or opposite dir.
+        if n >= 6:
+            start = rng.randrange(0, max(1, n - 4))
+            charge_len = rng.randint(3, min(12, n - start - 1))
+            dir_bit = _random_button_mask(rng, allowed_buttons & 0xC0, max_buttons=1)
+            charge_bit = _random_button_mask(rng, allowed_buttons & 0x2F, max_buttons=1)
+            trig_bit = _random_button_mask(rng, allowed_buttons & ~charge_bit, max_buttons=2)
+            for f in range(start, start + charge_len):
+                out[f] = make_nes_line(dir_bit | charge_bit)
+            end_trig = min(n, start + charge_len + rng.randint(2, 8))
+            for f in range(start + charge_len, end_trig):
+                out[f] = make_nes_line(dir_bit | trig_bit)
+    elif op == "pause_buffer":
+        # Alternate Start/Select pause buffering paired with directional/action inputs.
+        pause_mask = allowed_buttons & 0x0C
+        if pause_mask:
+            pbtn = _random_button_mask(rng, pause_mask, max_buttons=1)
+            start = rng.randrange(0, max(1, n - 2))
+            dur = rng.randint(2, min(10, n - start))
+            act = _random_button_mask(rng, allowed_buttons & ~0x0C, max_buttons=2)
+            for k, f in enumerate(range(start, start + dur)):
+                out[f] = make_nes_line(pbtn | act if k % 2 == 0 else act)
+        else:
+            idx = rng.randrange(0, n)
+            out[idx] = make_nes_line(_random_button_mask(rng, allowed_buttons, max_buttons=2))
+    elif op == "hold_and_trigger":
+        # Hold one button group (e.g. charge/crouch) then immediately swap to another (release + trigger).
+        if n >= 3:
+            start = rng.randrange(0, max(1, n - 2))
+            hold_dur = rng.randint(2, max(2, min(8, n - start - 1)))
+            trig_dur = rng.randint(1, max(1, min(6, n - start - hold_dur)))
+            hold_btn = _random_button_mask(rng, allowed_buttons, max_buttons=2)
+            trig_btn = _random_button_mask(rng, allowed_buttons, max_buttons=2)
+            for f in range(start, start + hold_dur):
+                out[f] = make_nes_line(hold_btn)
+            for f in range(start + hold_dur, start + hold_dur + trig_dur):
+                out[f] = make_nes_line(trig_btn)
+    elif op == "flip_bits":
+        flips = rng.randint(1, min(6, n))
+        for _ in range(flips):
+            idx = rng.randrange(0, n)
+            btn = _random_button_mask(rng, allowed_buttons, max_buttons=2)
+            out[idx] = make_nes_line(parse_nes_line(out[idx]) ^ btn)
+    elif op == "hold_stretch":
+        idx = rng.randrange(0, n)
+        bits = parse_nes_line(out[idx])
+        if bits == 0:
+            bits = _random_button_mask(rng, allowed_buttons, max_buttons=2)
+        dur = rng.randint(1, min(16, n - idx))
+        for f in range(idx, idx + dur):
+            out[f] = make_nes_line(bits)
+    elif op == "shift_window":
+        shift = rng.choice([-4, -3, -2, -1, 1, 2, 3, 4])
+        if shift > 0:
+            out = ["|........|"] * shift + out[:-shift] if shift < n else ["|........|"] * n
+        else:
+            s = -shift
+            out = out[s:] + ["|........|"] * s if s < n else ["|........|"] * n
+    elif op == "mash_pair":
+        # Alternating frame-perfect press/release on 1-2 buttons (great for exploiting state races).
+        start = rng.randrange(0, max(1, n - 1))
+        max_dur = max(1, min(16, n - start))
+        dur = rng.randint(1, max_dur)
+        btn_a = _random_button_mask(rng, allowed_buttons, max_buttons=2)
+        btn_b = _random_button_mask(rng, allowed_buttons, max_buttons=2)
+        for k, f in enumerate(range(start, start + dur)):
+            out[f] = make_nes_line(btn_a if (k % 2 == 0) else btn_b)
+    else:  # havoc
+        ops = rng.randint(2, 5)
+        for _ in range(ops):
+            pos = rng.randrange(0, len(out))
+            dur = rng.randint(1, max(1, min(8, len(out) - pos)))
+            bits = _random_button_mask(rng, allowed_buttons, max_buttons=3)
+            for f in range(pos, pos + dur):
+                out[f] = make_nes_line(bits)
+
+    if len(out) < lo_len:
+        out.extend(["|........|"] * (lo_len - len(out)))
+    elif len(out) > hi_len:
+        out = out[:hi_len]
+    return out
+
+
+def _random_button_mask(rng: random.Random, allowed: int, max_buttons: int = 3) -> int:
+    choices = [i for i in range(8) if (allowed >> i) & 1]
+    if not choices:
+        return 0
+    k = rng.randint(1, min(max_buttons, len(choices)))
+    bits = 0
+    for bit in rng.sample(choices, k):
+        bits |= 1 << bit
+    return bits
+
+
+def mutate_celeste_inputs(
+    base_inputs: list[int],
+    rng: random.Random,
+    *,
+    allowed_mask: int = 0x3F,
+) -> list[int]:
+    """Mutate a 6-bit PICO-8 Celeste input sequence."""
+    out = list(base_inputs) if base_inputs else [0]
+    n = len(out)
+    op = rng.choice(["burst", "single_tap", "hold_run", "dash_combo", "corner_aim", "wall_tech", "havoc"])
+    allowed_bits = [i for i in range(6) if (allowed_mask >> i) & 1]
+    if not allowed_bits:
+        return out
+
+    def rand_mask(max_k: int = 3) -> int:
+        k = rng.randint(1, min(max_k, len(allowed_bits)))
+        m = 0
+        for b in rng.sample(allowed_bits, k):
+            m |= 1 << b
+        return m
+
+    if op == "single_tap":
+        idx = rng.randrange(0, n)
+        out[idx] ^= rand_mask(2)
+    elif op == "burst":
+        start = rng.randrange(0, n)
+        dur = rng.randint(1, min(8, n - start))
+        m = rand_mask(2)
+        for f in range(start, start + dur):
+            out[f] = m
+    elif op == "hold_run":
+        dir_bits = [b for b in (0, 1) if b in allowed_bits]
+        dir_m = (1 << rng.choice(dir_bits)) if dir_bits else 0
+        jump_f = rng.randrange(0, n)
+        for f in range(n):
+            out[f] = dir_m | ((1 << 4) if (4 in allowed_bits and f == jump_f) else 0)
+    elif op == "dash_combo":
+        start = rng.randrange(0, n)
+        dir_m = rand_mask(2)
+        dash_bit = (1 << 5) if 5 in allowed_bits else 0
+        for f in range(start, min(n, start + rng.randint(2, 6))):
+            out[f] = dir_m | (dash_bit if f == start else 0)
+    elif op == "corner_aim":
+        # Aimed dash (flat Super / down-diagonal Hyper / up-diagonal) then jump after freeze+dash frames.
+        dir_h = rng.choice([1 << b for b in (0, 1) if b in allowed_bits] or [0])
+        v_choices = [0]
+        if 3 in allowed_bits:
+            v_choices.append(1 << 3)  # Down (hyper)
+        if 2 in allowed_bits:
+            v_choices.append(1 << 2)  # Up
+        dir_v = rng.choice(v_choices)
+        dash_bit = (1 << 5) if 5 in allowed_bits else 0
+        jump_bit = (1 << 4) if 4 in allowed_bits else 0
+        d_start = rng.randrange(0, max(1, n - 8))
+        for f in range(0, d_start):
+            out[f] = dir_h
+        out[d_start] = dir_h | dir_v | dash_bit
+        j_start = min(n - 1, d_start + rng.randint(4, 8))
+        for f in range(d_start + 1, n):
+            out[f] = dir_h | (jump_bit if j_start <= f <= min(n - 1, j_start + 3) else 0)
+    elif op == "wall_tech":
+        # Approach wall then tap jump / reverse direction cleanly (targets wallboost & key-gate corners).
+        dir_a = rng.choice([1 << b for b in (0, 1) if b in allowed_bits] or [0])
+        dir_b = (1 << (0 if dir_a == (1 << 1) else 1)) if (0 in allowed_bits and 1 in allowed_bits) else dir_a
+        jump_bit = (1 << 4) if 4 in allowed_bits else 0
+        split = rng.randrange(max(1, n // 4), max(2, (3 * n) // 4))
+        for f in range(split):
+            out[f] = dir_a | (jump_bit if (f % 10 < 3 and rng.random() < 0.4) else 0)
+        out[split] = dir_b | jump_bit
+        for f in range(split + 1, min(n, split + 6)):
+            out[f] = dir_b | jump_bit
+    else:
+        for _ in range(rng.randint(2, 5)):
+            pos = rng.randrange(0, n)
+            m = rand_mask(3)
+            for f in range(pos, min(n, pos + rng.randint(1, 5))):
+                out[f] = m
+    return out

@@ -1,0 +1,418 @@
+"""Original synthetic NROM-128 NES ROMs for deterministic glitch & invariant testing."""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+import struct
+
+BASE = 0xC000
+PRG_SIZE = 16 * 1024
+HEADER = b"NES\x1a\x01\x00" + bytes(10)
+LOG_KEY = "LogKey:#P1 A|P1 B|P1 Select|P1 Start|P1 Up|P1 Down|P1 Left|P1 Right|"
+
+
+class NesAsm:
+    """Minimal deterministic 6502 assembler for 16 KiB NROM-128 test ROMs."""
+
+    def __init__(self) -> None:
+        self.code = bytearray()
+        self.labels: dict[str, int] = {}
+        self.rel_fixups: list[tuple[int, str]] = []
+        self.abs_fixups: list[tuple[int, str]] = []
+
+    def emit(self, *values: int) -> None:
+        self.code.extend(v & 0xFF for v in values)
+
+    def label(self, name: str) -> int:
+        self.labels[name] = len(self.code)
+        return BASE + len(self.code)
+
+    def addr_of(self, name: str) -> int:
+        return BASE + self.labels[name]
+
+    def branch(self, opcode: int, target: str) -> None:
+        self.rel_fixups.append((len(self.code) + 1, target))
+        self.emit(opcode, 0)
+
+    def jump(self, target: str) -> None:
+        self.abs_fixups.append((len(self.code) + 1, target))
+        self.emit(0x4C, 0, 0)
+
+    def jsr(self, target: str) -> None:
+        self.abs_fixups.append((len(self.code) + 1, target))
+        self.emit(0x20, 0, 0)
+
+    def emit_read_pad1(self, dest_zp: int) -> None:
+        """Read 8 buttons from $4016 into zero-page byte: bit7=A, 6=B, 5=Sel, 4=St, 3=Up, 2=Dn, 1=L, 0=R."""
+        self.emit(0xA9, 0x01, 0x8D, 0x16, 0x40)  # lda #1; sta $4016
+        self.emit(0x4A, 0x8D, 0x16, 0x40)        # lsr a; sta $4016
+        self.emit(0xA2, 0x08)                    # ldx #8
+        loop = f"pad_loop_{len(self.code)}"
+        self.label(loop)
+        self.emit(0xAD, 0x16, 0x40)              # lda $4016
+        self.emit(0x4A)                          # lsr a
+        self.emit(0x26, dest_zp)                 # rol dest_zp
+        self.emit(0xCA)                          # dex
+        self.branch(0xD0, loop)                  # bne loop
+
+    def build_rom(self) -> bytes:
+        for operand, target in self.rel_fixups:
+            dist = self.labels[target] - (operand + 1)
+            if not -128 <= dist <= 127:
+                raise ValueError(f"branch to {target} out of range: {dist}")
+            self.code[operand] = dist & 0xFF
+        for operand, target in self.abs_fixups:
+            struct.pack_into("<H", self.code, operand, BASE + self.labels[target])
+        prg = bytearray(PRG_SIZE)
+        prg[: len(self.code)] = self.code
+        struct.pack_into(
+            "<HHH",
+            prg,
+            PRG_SIZE - 6,
+            self.addr_of("nmi"),
+            self.addr_of("reset"),
+            self.addr_of("irq"),
+        )
+        return HEADER + bytes(prg)
+
+
+def _emit_nes_warmup(asm: NesAsm, zero_addrs: list[int]) -> None:
+    asm.label("reset")
+    asm.emit(0x78, 0xD8)              # sei; cld
+    asm.emit(0xA2, 0xFF, 0x9A, 0xE8)  # ldx #$ff; txs; inx (X=0)
+    asm.emit(0x8E, 0x00, 0x20)        # stx $2000
+    asm.emit(0x8E, 0x01, 0x20)        # stx $2001
+    asm.emit(0x8E, 0x10, 0x40)        # stx $4010
+    for zp in zero_addrs:
+        asm.emit(0x86, zp)
+    asm.emit(0x2C, 0x02, 0x20)
+    for wait in ("warmup_1", "warmup_2"):
+        asm.label(wait)
+        asm.emit(0x2C, 0x02, 0x20)
+        asm.branch(0x10, wait)
+
+
+def build_clip_bounds_rom() -> bytes:
+    """NROM-128 ROM with a 6px solid wall [64..69] bypassed by uncapped dash-charge speed."""
+    tick, pad1, px, vx, charge, goal_flag, clip_flag, wall_hits = (
+        0x00, 0x02, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15
+    )
+    asm = NesAsm()
+    _emit_nes_warmup(asm, [tick, pad1, px, vx, charge, goal_flag, clip_flag, wall_hits])
+    asm.emit(0xA9, 20, 0x85, px)      # initial X = 20
+    asm.emit(0xA9, 0x80, 0x8D, 0x00, 0x20)  # enable NMI
+    asm.label("idle")
+    asm.jump("idle")
+
+    asm.label("nmi")
+    asm.emit(0xA5, goal_flag)
+    asm.branch(0xD0, "nmi_end")       # sticky once GOAL_REACHED != 0
+    asm.emit(0xE6, tick)
+    asm.emit_read_pad1(pad1)
+
+    # Normal walk speed: Right ($01) -> VX = 3, else 0
+    asm.emit(0xA9, 0x00, 0x85, vx)
+    asm.emit(0xA5, pad1, 0x29, 0x01)
+    asm.branch(0xF0, "check_b")
+    asm.emit(0xA9, 0x03, 0x85, vx)
+
+    # Hold B ($40) without Down ($04) to build DASH_CHARGE up to 4
+    asm.label("check_b")
+    asm.emit(0xA5, pad1, 0x29, 0x40)
+    asm.branch(0xF0, "check_dash_release")
+    asm.emit(0xA5, pad1, 0x29, 0x04)
+    asm.branch(0xD0, "apply_move")
+    asm.emit(0xA5, charge, 0xC9, 0x04)
+    asm.branch(0xB0, "apply_move")
+    asm.emit(0xE6, charge)
+    asm.jump("apply_move")
+
+    # Release B + press A ($80) + Right ($01) when charge >= 3: adds +5 uncapped velocity!
+    asm.label("check_dash_release")
+    asm.emit(0xA5, charge, 0xC9, 0x03)
+    asm.branch(0x90, "reset_charge")
+    asm.emit(0xA5, pad1, 0x29, 0x81)
+    asm.emit(0xC9, 0x81)
+    asm.branch(0xD0, "reset_charge")
+    asm.emit(0xA5, vx, 0x18, 0x69, 0x05, 0x85, vx)  # VX += 5 (8 px/frame!)
+    asm.label("reset_charge")
+    asm.emit(0xA9, 0x00, 0x85, charge)
+
+    asm.label("apply_move")
+    asm.emit(0xA5, px, 0x18, 0x65, vx, 0x85, px)
+    # Narrow hitbox check [64..69]: fast speed (VX=8 from X=63 -> 71) skips the wall!
+    asm.emit(0xC9, 64)
+    asm.branch(0x90, "check_goal")
+    asm.emit(0xC9, 70)
+    asm.branch(0xB0, "past_wall")
+    asm.emit(0xA9, 63, 0x85, px)
+    asm.emit(0xA9, 0x00, 0x85, vx)
+    asm.emit(0xE6, wall_hits)
+    asm.jump("check_goal")
+
+    asm.label("past_wall")
+    asm.emit(0xA9, 0x01, 0x85, clip_flag)
+
+    asm.label("check_goal")
+    asm.emit(0xA5, px, 0xC9, 80)
+    asm.branch(0x90, "nmi_end")
+    asm.emit(0xA9, 0x01, 0x85, goal_flag)
+
+    asm.label("nmi_end")
+    asm.label("irq")
+    asm.emit(0x40)
+    return asm.build_rom()
+
+
+def build_slot_dispatch_rom() -> bytes:
+    """NROM-128 ROM with a 4-slot table ($20..$23), CMP #4 off-by-one, and indirect JMP ($0025)."""
+    tick, pad1, prev_pad, new_pad = 0x00, 0x02, 0x03, 0x04
+    obj_count, x_pos = 0x10, 0x11
+    obj_slots_base = 0x20
+    # $20..$23: 4 object slots; $24: inv_flag; $25/$26: dispatch ptr; $27..$2F: scratch ZP; $40: marker
+    ptr_lo, ptr_hi, marker = 0x25, 0x26, 0x40
+
+    zero_all = [tick, pad1, prev_pad, new_pad, obj_count, x_pos, *range(0x20, 0x42)]
+    asm = NesAsm()
+    _emit_nes_warmup(asm, zero_all)
+    # Reserve space for safe_stub setup; patch address after safe_stub is emitted.
+    asm.emit(0xA9, 0x00)              # placeholder lo
+    lo_patch = len(asm.code) - 1
+    asm.emit(0x85, ptr_lo)
+    asm.emit(0xA9, 0x00)              # placeholder hi
+    hi_patch = len(asm.code) - 1
+    asm.emit(0x85, ptr_hi)
+    asm.emit(0xA9, 0x80, 0x8D, 0x00, 0x20)  # enable NMI
+    asm.label("idle")
+    asm.jump("idle")
+
+    asm.label("nmi")
+    asm.emit(0xE6, tick)
+    asm.emit_read_pad1(pad1)
+    # new_pad = (pad1 ^ prev_pad) & pad1
+    asm.emit(0xA5, pad1, 0x45, prev_pad, 0x25, pad1, 0x85, new_pad)
+    asm.emit(0xA5, pad1, 0x85, prev_pad)
+
+    # Movement updating x_pos ($11): Right=+1, Left=-1, Up=+16, Down=0
+    asm.emit(0xA5, pad1, 0x29, 0x01)
+    asm.branch(0xF0, "chk_left")
+    asm.emit(0xE6, x_pos)
+    asm.label("chk_left")
+    asm.emit(0xA5, pad1, 0x29, 0x02)
+    asm.branch(0xF0, "chk_up")
+    asm.emit(0xC6, x_pos)
+    asm.label("chk_up")
+    asm.emit(0xA5, new_pad, 0x29, 0x08)
+    asm.branch(0xF0, "chk_down")
+    asm.emit(0xA5, x_pos, 0x18, 0x69, 0x10, 0x85, x_pos)
+    asm.label("chk_down")
+    asm.emit(0xA5, new_pad, 0x29, 0x04)
+    asm.branch(0xF0, "chk_b")
+    asm.emit(0xA9, 0x00, 0x85, x_pos)
+
+    # B rising edge ($40): clear one slot (decrement obj_count if > 0)
+    asm.label("chk_b")
+    asm.emit(0xA5, new_pad, 0x29, 0x40)
+    asm.branch(0xF0, "chk_a")
+    asm.emit(0xA5, obj_count)
+    asm.branch(0xF0, "chk_a")
+    asm.emit(0xC6, obj_count)
+
+    # A rising edge ($80): spawn object at x_pos into $20,X. Bug: checks CMP #4; BEQ instead of BCS!
+    asm.label("chk_a")
+    asm.emit(0xA5, new_pad, 0x29, 0x80)
+    asm.branch(0xF0, "chk_select")
+    asm.emit(0xA5, obj_count, 0xC9, 0x04)
+    asm.branch(0xF0, "chk_select")
+    asm.emit(0xAA)                    # tax
+    asm.emit(0xA5, x_pos)             # lda x_pos
+    asm.emit(0x95, obj_slots_base)    # sta $20,X  <-- indexed write!
+    asm.emit(0xE6, obj_count)
+
+    # Select rising edge ($20): increments obj_count as decoy slot without bounds check -> bypasses CMP #4!
+    asm.label("chk_select")
+    asm.emit(0xA5, new_pad, 0x29, 0x20)
+    asm.branch(0xF0, "chk_start")
+    asm.emit(0xE6, obj_count)
+
+    # Start rising edge ($10): indirect dispatch JMP ($0025)
+    asm.label("chk_start")
+    asm.emit(0xA5, new_pad, 0x29, 0x10)
+    asm.branch(0xF0, "nmi_done")
+    asm.emit(0x6C, ptr_lo, 0x00)      # jmp ($0025) <-- indirect jump!
+
+    asm.label("safe_stub")
+    asm.label("nmi_done")
+    asm.label("irq")
+    asm.emit(0x40)
+
+    stub_addr = asm.addr_of("safe_stub")
+    asm.code[lo_patch] = stub_addr & 0xFF
+    asm.code[hi_patch] = (stub_addr >> 8) & 0xFF
+    return asm.build_rom()
+
+
+def clip_bounds_normal_movie(frames: int = 45) -> list[str]:
+    return [LOG_KEY, *(["|.......R|"] * frames)]
+
+
+def clip_bounds_bug_movie() -> list[str]:
+    # 3 warmup frames + 14 frames Right -> PX=62, then hold B for 4 frames, then A+Right -> VX=8 (62->70, skips [64..69])
+    rows = ["|.......R|"] * 17 + ["|.B......|"] * 4 + ["|A......R|"] * 10 + ["|.......R|"] * 10
+    return [LOG_KEY, *rows]
+
+
+def slot_dispatch_normal_movie(frames: int = 30) -> list[str]:
+    rows = ["|........|"] * 3 + [
+        "|A.......|", "|........|",
+        "|A......R|", "|........|",
+        "|A......R|", "|........|",
+        "|A......R|", "|........|",
+        "|A.......|", "|........|",
+        "|...S....|", "|........|",
+    ]
+    rows.extend(["|........|"] * max(0, frames - len(rows)))
+    return [LOG_KEY, *rows]
+
+
+def slot_dispatch_ace_movie(*, reset_x_first: bool = True) -> list[str]:
+    """Controller-only replay: trigger CMP #4 bypass, write JMP_PTR=$0027 and 6502 payload into ZP, run via Start."""
+    rom = build_slot_dispatch_rom()
+    nmi_done_addr = struct.unpack_from("<H", rom, len(rom) - 2)[0]
+    nmi_lo, nmi_hi = nmi_done_addr & 0xFF, (nmi_done_addr >> 8) & 0xFF
+
+    # Wait 3 frames for NES PPU warmup so NMI is active for every input below.
+    rows: list[str] = ["|........|"] * 3
+
+    def set_x_to(cur: int, target: int) -> int:
+        target &= 0xFF
+        if target == 0 and cur != 0:
+            rows.append("|.....D..|")
+            rows.append("|........|")
+            cur = 0
+        diff = (target - cur) % 256
+        if diff > 128:
+            rows.append("|.....D..|")
+            rows.append("|........|")
+            cur = 0
+            diff = target
+        up_steps = diff // 16
+        rem = diff % 16
+        for _ in range(up_steps):
+            rows.append("|....U...|")
+            rows.append("|........|")
+        for _ in range(rem):
+            rows.append("|.......R|")
+            rows.append("|........|")
+        return target
+
+    # 1. Fill 4 slots and trigger Select+A bypass to push obj_count past 4.
+    for _ in range(3):
+        rows.extend(["|A.......|", "|........|"])
+    rows.extend(["|A.s.....|", "|........|"])
+
+    # 2. Now obj_count == 5: next STA $20,X writes to $25 ($25/$26 JMP_PTR, then $27..$2D ZP code!).
+    if reset_x_first:
+        rows.extend(["|.....D..|", "|........|"])
+    desired_bytes = [
+        0x27,       # $25: JMP_PTR_LO = $27
+        0x00,       # $26: JMP_PTR_HI = $00
+        0xA9, 0xA5, # $27..$28: LDA #$A5
+        0x85, 0x40, # $29..$2A: STA $40 (marker!)
+        0x4C, nmi_lo, nmi_hi,  # $2B..$2D: JMP nmi_done
+    ]
+    cur_x = 0
+    for val in desired_bytes:
+        cur_x = set_x_to(cur_x, val)
+        rows.extend(["|A.......|", "|........|"])
+
+    # 3. Trigger indirect JMP ($0025) via Start!
+    rows.extend(["|...S....|", "|........|"])
+    return [LOG_KEY, *rows]
+
+
+def build_wrong_warp_rom() -> bytes:
+    """NROM-128 ROM demonstrating signed/unsigned SBC+BMI underflow Wrong Warp -> win ($13=1) or ACE ($30)."""
+    # ZP layout: $00=tick, $02=pad1, $10=px (starts 10), $11=room_id (starts 1), $12=stage_goal_cnt, $13=credits_flag
+    # $30/$31 = indirect JMP pointer initialized to safe_stub; $32..$3F = player-controlled buffer via B+Up/Down/Right
+    tick, pad1, px, room_id, goal_flag = 0x00, 0x02, 0x10, 0x11, 0x13
+    asm = NesAsm()
+    _emit_nes_warmup(asm, [tick, pad1, px, room_id, goal_flag, 0x30, 0x31, 0x32, 0x33])
+    asm.emit(0xA9, 10, 0x85, px)       # px = 10
+    asm.emit(0xA9, 1, 0x85, room_id)   # room_id = 1
+    # Init JMP_PTR ($30/$31) -> safe_stub
+    lo_patch = len(asm.code) + 1
+    asm.emit(0xA9, 0x00, 0x85, 0x30)
+    hi_patch = len(asm.code) + 1
+    asm.emit(0xA9, 0x00, 0x85, 0x31)
+    asm.emit(0xA9, 0x80, 0x8D, 0x00, 0x20)
+    asm.label("idle")
+    asm.jump("idle")
+
+    asm.label("nmi")
+    asm.emit(0xA5, goal_flag)
+    asm.branch(0xD0, "nmi_end")
+    asm.emit(0xE6, tick)
+    asm.emit_read_pad1(pad1)
+
+    # Normal forward movement: Right ($01) adds +3 to px; reaching px >= 100 advances room_id until room_id == 3 (credits!)
+    asm.emit(0xA5, pad1, 0x29, 0x01)
+    asm.branch(0xF0, "check_left")
+    asm.emit(0xA5, px, 0x18, 0x69, 0x03, 0x85, px)
+    asm.emit(0xC9, 100)
+    asm.branch(0x90, "check_left")
+    asm.emit(0xA9, 10, 0x85, px)
+    asm.emit(0xE6, room_id)
+    asm.emit(0xA5, room_id, 0xC9, 0x03)
+    asm.branch(0x90, "check_left")
+    asm.emit(0xA9, 0x01, 0x85, goal_flag)
+
+    # Signed/unsigned bug: Left ($02) does SEC; LDA px; SBC #$02; BMI wrong_warp (fails to clamp px>=0!).
+    asm.label("check_left")
+    asm.emit(0xA5, pad1, 0x29, 0x02)
+    asm.branch(0xF0, "nmi_end")
+    asm.emit(0x38)                      # SEC
+    asm.emit(0xA5, px, 0xE9, 0x02)      # SBC #$02
+    asm.branch(0x30, "wrong_warp")      # BMI wrong_warp! (if px wraps negative!)
+    asm.emit(0x85, px)
+    asm.jump("nmi_end")
+
+    asm.label("wrong_warp")
+    asm.emit(0x85, px)
+    asm.emit(0xC6, room_id)             # DEC room_id -> 0 wraps to $FF (>=3)!
+    asm.emit(0xA5, room_id, 0xC9, 0x03)
+    asm.branch(0x90, "nmi_end")
+    asm.emit(0xA9, 0x01, 0x85, goal_flag)
+
+    asm.label("safe_stub")
+    asm.label("nmi_end")
+    asm.emit(0x40)
+    asm.label("irq")
+    asm.emit(0x40)
+
+    stub_addr = asm.addr_of("safe_stub")
+    asm.code[lo_patch] = stub_addr & 0xFF
+    asm.code[hi_patch] = (stub_addr >> 8) & 0xFF
+    return asm.build_rom()
+
+
+def wrong_warp_normal_movie(frames: int = 70) -> list[str]:
+    return [LOG_KEY, *(["|.......R|"] * frames)]
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("out", type=Path)
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+    (args.out / "clip-bounds.nes").write_bytes(build_clip_bounds_rom())
+    (args.out / "clip-normal.txt").write_text("\n".join(clip_bounds_normal_movie()) + "\n", encoding="ascii")
+    (args.out / "clip-bug.txt").write_text("\n".join(clip_bounds_bug_movie()) + "\n", encoding="ascii")
+    (args.out / "slot-dispatch.nes").write_bytes(build_slot_dispatch_rom())
+    (args.out / "slot-normal.txt").write_text("\n".join(slot_dispatch_normal_movie()) + "\n", encoding="ascii")
+    (args.out / "slot-ace.txt").write_text("\n".join(slot_dispatch_ace_movie()) + "\n", encoding="ascii")
+
+
+if __name__ == "__main__":
+    main()

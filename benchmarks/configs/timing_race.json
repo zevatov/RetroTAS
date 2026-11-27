@@ -1,0 +1,17 @@
+{
+  "name": "timing-race-synthetic",
+  "game": "results/timing-race/timing-race.nes",
+  "movie": "results/timing-race/baseline.txt",
+  "hold": {
+    "column": 1,
+    "start": 32,
+    "length": 2,
+    "radius": 5
+  },
+  "verify": 10,
+  "target": {
+    "kind": "ram_byte",
+    "goal": "RAM:16:1",
+    "goal_from": 1
+  }
+}

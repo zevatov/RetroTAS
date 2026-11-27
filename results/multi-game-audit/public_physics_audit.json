@@ -1,0 +1,463 @@
+{
+  "nova_abudlr": {
+    "fuzz_stats": {
+      "trials": 201,
+      "workers": 4,
+      "elapsed_sec": 14.601,
+      "trials_per_sec": 13.8,
+      "frames_per_sec": 757.2,
+      "novel_candidates": 199,
+      "inspected_candidates": 12,
+      "unique_signatures": 158
+    },
+    "top_cold": {
+      "trial_id": 111,
+      "passed_10_10": true,
+      "detail": "10/10 cold runs identical (sha256=9e693b9e059f)",
+      "anomalies": [
+        {
+          "kind": "unexpected_ram_write",
+          "severity": "warning",
+          "desc": "constant RAM $0019 changed 0 -> 200"
+        },
+        {
+          "kind": "unexpected_ram_write",
+          "severity": "warning",
+          "desc": "constant RAM $0015 changed 0 -> 200"
+        },
+        {
+          "kind": "unexpected_ram_write",
+          "severity": "warning",
+          "desc": "constant RAM $0045 changed 0 -> 1"
+        },
+        {
+          "kind": "unexpected_ram_write",
+          "severity": "warning",
+          "desc": "constant RAM $002B changed 0 -> 255"
+        },
+        {
+          "kind": "unexpected_ram_write",
+          "severity": "warning",
+          "desc": "constant RAM $002C changed 0 -> 176"
+        }
+      ],
+      "new_prg_pcs": 228,
+      "ram_diffs_count": 183
+    },
+    "screenshot_png": "/Users/stanislav/\u041f\u0440\u043e\u0435\u043a\u0442\u044b/zevan/.build/mcp-shots/nova_abudlr_hit.png",
+    "hits": [
+      {
+        "trial_id": 111,
+        "new_prg_pcs": 228,
+        "anomalies": [
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $0019 changed 0 -> 200"
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $0015 changed 0 -> 200"
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $0045 changed 0 -> 1"
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $002B changed 0 -> 255"
+          }
+        ]
+      },
+      {
+        "trial_id": 150,
+        "new_prg_pcs": 228,
+        "anomalies": [
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $0019 changed 0 -> 7"
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $0015 changed 0 -> 7"
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "desc": "RAM $0017=7 outside normal [0, 1]"
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "desc": "RAM $0017 jumped by 7 (0 -> 7, normal max delta 1)"
+          }
+        ]
+      },
+      {
+        "trial_id": 126,
+        "new_prg_pcs": 228,
+        "anomalies": [
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $0019 changed 0 -> 200"
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $0015 changed 0 -> 200"
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $0045 changed 0 -> 1"
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $002B changed 0 -> 255"
+          }
+        ]
+      },
+      {
+        "trial_id": 132,
+        "new_prg_pcs": 298,
+        "anomalies": [
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $0019 changed 0 -> 64"
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $0015 changed 0 -> 64"
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "desc": "RAM $00DE=190 outside normal [135, 136]"
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "desc": "RAM $00DE jumped by 54 (136 -> 190, normal max delta 1)"
+          }
+        ]
+      },
+      {
+        "trial_id": 143,
+        "new_prg_pcs": 234,
+        "anomalies": [
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $0019 changed 0 -> 8"
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $0015 changed 0 -> 8"
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "desc": "RAM $0017=8 outside normal [0, 1]"
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "desc": "RAM $0017 jumped by 7 (1 -> 8, normal max delta 1)"
+          }
+        ]
+      }
+    ]
+  },
+  "sbp_abudlr": {
+    "hall_screenshot": "/Users/stanislav/\u041f\u0440\u043e\u0435\u043a\u0442\u044b/zevan/.build/mcp-shots/sbp_hall_active.png",
+    "ram_lr": [
+      {
+        "addr": "0x00E8",
+        "base": 0,
+        "after_a": 226,
+        "after_b": 0,
+        "diff_a_minus_b": 226
+      },
+      {
+        "addr": "0x004B",
+        "base": 108,
+        "after_a": 212,
+        "after_b": 76,
+        "diff_a_minus_b": 136
+      },
+      {
+        "addr": "0x00E7",
+        "base": 248,
+        "after_a": 160,
+        "after_b": 248,
+        "diff_a_minus_b": -88
+      },
+      {
+        "addr": "0x002D",
+        "base": 19,
+        "after_a": 19,
+        "after_b": 83,
+        "diff_a_minus_b": -64
+      },
+      {
+        "addr": "0x002B",
+        "base": 215,
+        "after_a": 234,
+        "after_b": 202,
+        "diff_a_minus_b": 32
+      },
+      {
+        "addr": "0x00C9",
+        "base": 217,
+        "after_a": 236,
+        "after_b": 204,
+        "diff_a_minus_b": 32
+      }
+    ],
+    "ram_punch": [
+      {
+        "addr": "0x00A3",
+        "base": 136,
+        "after_a": 0,
+        "after_b": 136,
+        "diff_a_minus_b": -136
+      },
+      {
+        "addr": "0x0038",
+        "base": 93,
+        "after_a": 2,
+        "after_b": 93,
+        "diff_a_minus_b": -91
+      },
+      {
+        "addr": "0x00AC",
+        "base": 2,
+        "after_a": 74,
+        "after_b": 2,
+        "diff_a_minus_b": 72
+      },
+      {
+        "addr": "0x00DB",
+        "base": 175,
+        "after_a": 245,
+        "after_b": 175,
+        "diff_a_minus_b": 70
+      },
+      {
+        "addr": "0x0022",
+        "base": 1,
+        "after_a": 64,
+        "after_b": 0,
+        "diff_a_minus_b": 64
+      },
+      {
+        "addr": "0x0024",
+        "base": 0,
+        "after_a": 64,
+        "after_b": 0,
+        "diff_a_minus_b": 64
+      }
+    ],
+    "selected_watches": [
+      "0x00E8",
+      "0x004B",
+      "0x00E7",
+      "0x002D",
+      "0x002B",
+      "0x00C9",
+      "0x00A3",
+      "0x0038",
+      "0x00AC",
+      "0x00DB",
+      "0x0022",
+      "0x0024"
+    ],
+    "fuzz_stats": {
+      "trials": 201,
+      "workers": 4,
+      "elapsed_sec": 15.115,
+      "trials_per_sec": 13.3,
+      "frames_per_sec": 731.4,
+      "novel_candidates": 199,
+      "inspected_candidates": 12,
+      "unique_signatures": 158
+    },
+    "top_cold": {
+      "trial_id": 15,
+      "passed_10_10": true,
+      "detail": "10/10 cold runs identical (sha256=cd6338db141e)",
+      "anomalies": [
+        {
+          "kind": "unexpected_ram_write",
+          "severity": "warning",
+          "desc": "constant RAM $0022 changed 0 -> 8"
+        },
+        {
+          "kind": "unexpected_ram_write",
+          "severity": "warning",
+          "desc": "constant RAM $0024 changed 0 -> 8"
+        },
+        {
+          "kind": "unexpected_ram_write",
+          "severity": "warning",
+          "desc": "constant RAM $002D changed 19 -> 3"
+        },
+        {
+          "kind": "unexpected_ram_write",
+          "severity": "warning",
+          "desc": "constant RAM $00CB changed 100 -> 98"
+        },
+        {
+          "kind": "unexpected_ram_write",
+          "severity": "warning",
+          "desc": "constant RAM $00A3 changed 136 -> 177"
+        }
+      ],
+      "new_prg_pcs": 440,
+      "ram_diffs_count": 418
+    },
+    "screenshot_png": "/Users/stanislav/\u041f\u0440\u043e\u0435\u043a\u0442\u044b/zevan/.build/mcp-shots/sbp_abudlr_hit.png",
+    "hits": [
+      {
+        "trial_id": 15,
+        "new_prg_pcs": 440,
+        "anomalies": [
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $0022 changed 0 -> 8"
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $0024 changed 0 -> 8"
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $002D changed 19 -> 3"
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $00CB changed 100 -> 98"
+          }
+        ]
+      },
+      {
+        "trial_id": 185,
+        "new_prg_pcs": 286,
+        "anomalies": [
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $002D changed 19 -> 3"
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $002A changed 0 -> 3"
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "desc": "RAM $00C9 jumped by 7 (221 -> 228, normal max delta 2)"
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $00CB changed 100 -> 98"
+          }
+        ]
+      },
+      {
+        "trial_id": 53,
+        "new_prg_pcs": 286,
+        "anomalies": [
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $002D changed 19 -> 3"
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $002A changed 0 -> 1"
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "desc": "RAM $002B jumped by 9 (220 -> 229, normal max delta 2)"
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "desc": "RAM $00C9 jumped by 7 (222 -> 229, normal max delta 2)"
+          }
+        ]
+      },
+      {
+        "trial_id": 88,
+        "new_prg_pcs": 286,
+        "anomalies": [
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $002D changed 19 -> 3"
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $002A changed 0 -> 3"
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "desc": "RAM $00C9 jumped by 7 (221 -> 228, normal max delta 2)"
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $00CB changed 100 -> 98"
+          }
+        ]
+      },
+      {
+        "trial_id": 119,
+        "new_prg_pcs": 231,
+        "anomalies": [
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $002D changed 19 -> 3"
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $00CB changed 100 -> 98"
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $00A3 changed 136 -> 177"
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $0022 changed 0 -> 128"
+          }
+        ]
+      }
+    ]
+  }
+}

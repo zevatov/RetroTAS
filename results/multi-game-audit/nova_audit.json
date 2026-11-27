@@ -1,0 +1,1038 @@
+{
+  "game": "Nova the Squirrel v1.0.6a",
+  "ram_discovery": {
+    "lr_top": [
+      {
+        "addr": "0x0029",
+        "base": 0,
+        "after_a": 0,
+        "after_b": 255,
+        "diff_a_minus_b": -255
+      },
+      {
+        "addr": "0x002A",
+        "base": 0,
+        "after_a": 24,
+        "after_b": 232,
+        "diff_a_minus_b": -208
+      },
+      {
+        "addr": "0x00AA",
+        "base": 0,
+        "after_a": 148,
+        "after_b": 0,
+        "diff_a_minus_b": 148
+      },
+      {
+        "addr": "0x0025",
+        "base": 64,
+        "after_a": 220,
+        "after_b": 164,
+        "diff_a_minus_b": 56
+      },
+      {
+        "addr": "0x003E",
+        "base": 64,
+        "after_a": 220,
+        "after_b": 164,
+        "diff_a_minus_b": 56
+      },
+      {
+        "addr": "0x0050",
+        "base": 2,
+        "after_a": 2,
+        "after_b": 50,
+        "diff_a_minus_b": -48
+      },
+      {
+        "addr": "0x0051",
+        "base": 3,
+        "after_a": 50,
+        "after_b": 2,
+        "diff_a_minus_b": 48
+      },
+      {
+        "addr": "0x0023",
+        "base": 48,
+        "after_a": 64,
+        "after_b": 32,
+        "diff_a_minus_b": 32
+      }
+    ],
+    "ab_top": [
+      {
+        "addr": "0x002B",
+        "base": 0,
+        "after_a": 255,
+        "after_b": 0,
+        "diff_a_minus_b": 255
+      },
+      {
+        "addr": "0x002C",
+        "base": 0,
+        "after_a": 220,
+        "after_b": 0,
+        "diff_a_minus_b": 220
+      },
+      {
+        "addr": "0x00D2",
+        "base": 0,
+        "after_a": 190,
+        "after_b": 0,
+        "diff_a_minus_b": 190
+      },
+      {
+        "addr": "0x0040",
+        "base": 132,
+        "after_a": 24,
+        "after_b": 132,
+        "diff_a_minus_b": -108
+      },
+      {
+        "addr": "0x0028",
+        "base": 128,
+        "after_a": 24,
+        "after_b": 128,
+        "diff_a_minus_b": -104
+      },
+      {
+        "addr": "0x00D1",
+        "base": 0,
+        "after_a": 101,
+        "after_b": 0,
+        "diff_a_minus_b": 101
+      },
+      {
+        "addr": "0x0039",
+        "base": 0,
+        "after_a": 0,
+        "after_b": 68,
+        "diff_a_minus_b": -68
+      },
+      {
+        "addr": "0x00AC",
+        "base": 68,
+        "after_a": 0,
+        "after_b": 68,
+        "diff_a_minus_b": -68
+      }
+    ],
+    "selected_watches": [
+      "0x0029",
+      "0x002A",
+      "0x00AA",
+      "0x0025",
+      "0x003E",
+      "0x0050",
+      "0x002B",
+      "0x002C",
+      "0x00D2",
+      "0x0040",
+      "0x0028",
+      "0x00D1"
+    ]
+  },
+  "scenes": [
+    {
+      "scene": "level1_1_ledge_corner",
+      "mapping_note": "bank16_lo=9 bank16_hi=15 of 16 (8774/10000 trace ops matched)",
+      "disasm_vectors": {
+        "NMI": "0xC92F",
+        "RESET": "0xC973",
+        "IRQ": "0xC96F"
+      },
+      "hazards_count": 100,
+      "hazards_sample": [
+        {
+          "pc": "0x8015",
+          "insn": "STA $79,X",
+          "tags": [
+            "indexed_write"
+          ],
+          "visited": false
+        },
+        {
+          "pc": "0x8017",
+          "insn": "STA $59,X",
+          "tags": [
+            "indexed_write"
+          ],
+          "visited": false
+        },
+        {
+          "pc": "0x803F",
+          "insn": "JSR $23F0",
+          "tags": [
+            "ram_exec_target"
+          ],
+          "visited": false
+        },
+        {
+          "pc": "0x804D",
+          "insn": "JSR $00A9",
+          "tags": [
+            "ram_exec_target"
+          ],
+          "visited": false
+        },
+        {
+          "pc": "0x806D",
+          "insn": ".BYTE $93",
+          "tags": [
+            "illegal_opcode"
+          ],
+          "visited": true
+        },
+        {
+          "pc": "0x8071",
+          "insn": "STA $002D,Y",
+          "tags": [
+            "indexed_write"
+          ],
+          "visited": true
+        }
+      ],
+      "fuzz_stats": {
+        "trials": 201,
+        "workers": 4,
+        "elapsed_sec": 14.565,
+        "trials_per_sec": 13.8,
+        "frames_per_sec": 759.0,
+        "novel_candidates": 198,
+        "inspected_candidates": 12,
+        "unique_signatures": 153
+      },
+      "hits_preview": [
+        {
+          "trial_id": 146,
+          "anomalies": [
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0029 changed 0 -> 255"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $002A changed 0 -> 254"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0025 changed 64 -> 62"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $003E changed 64 -> 62"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0050 changed 2 -> 49"
+            }
+          ],
+          "new_prg_pcs": 132,
+          "non_rom_pcs": [],
+          "ram_diffs_count": 277,
+          "top_ram_diffs": [
+            "$0000:0->248",
+            "$0001:0->149",
+            "$0002:0->249",
+            "$0003:0->6",
+            "$0004:0->62",
+            "$0005:0->11"
+          ]
+        },
+        {
+          "trial_id": 181,
+          "anomalies": [
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0019 changed 0 -> 8"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0015 changed 0 -> 8"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0017 changed 0 -> 8"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0029 changed 0 -> 255"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $002A changed 0 -> 254"
+            }
+          ],
+          "new_prg_pcs": 60,
+          "non_rom_pcs": [],
+          "ram_diffs_count": 234,
+          "top_ram_diffs": [
+            "$0001:0->148",
+            "$0002:0->116",
+            "$0004:0->62",
+            "$0005:0->16",
+            "$0006:0->104",
+            "$0007:0->128"
+          ]
+        },
+        {
+          "trial_id": 143,
+          "anomalies": [
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0029 changed 0 -> 255"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $002A changed 0 -> 254"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $002B changed 0 -> 255"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0025 changed 64 -> 62"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $003E changed 64 -> 62"
+            }
+          ],
+          "new_prg_pcs": 62,
+          "non_rom_pcs": [],
+          "ram_diffs_count": 226,
+          "top_ram_diffs": [
+            "$0001:0->148",
+            "$0002:0->116",
+            "$0004:0->62",
+            "$0005:0->5",
+            "$0006:0->104",
+            "$0007:0->128"
+          ]
+        },
+        {
+          "trial_id": 114,
+          "anomalies": [
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0029 changed 0 -> 255"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $002A changed 0 -> 254"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0025 changed 64 -> 62"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $003E changed 64 -> 62"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0050 changed 2 -> 49"
+            }
+          ],
+          "new_prg_pcs": 66,
+          "non_rom_pcs": [],
+          "ram_diffs_count": 220,
+          "top_ram_diffs": [
+            "$0001:0->148",
+            "$0002:0->116",
+            "$0004:0->62",
+            "$0006:0->104",
+            "$0007:0->128",
+            "$0012:9->14"
+          ]
+        },
+        {
+          "trial_id": 186,
+          "anomalies": [
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $002A changed 0 -> 2"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $002B changed 0 -> 255"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0025 changed 64 -> 66"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $003E changed 64 -> 66"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0051 changed 3 -> 12"
+            }
+          ],
+          "new_prg_pcs": 107,
+          "non_rom_pcs": [],
+          "ram_diffs_count": 111,
+          "top_ram_diffs": [
+            "$0012:9->14",
+            "$0015:0->20",
+            "$0017:0->128",
+            "$0019:0->20",
+            "$0023:48->32",
+            "$0025:64->134"
+          ]
+        }
+      ],
+      "top_cold_verify": {
+        "trial_id": 146,
+        "passed_10_10": true,
+        "detail": "10/10 cold runs identical (sha256=6125bc9f78dd)",
+        "anomalies": [
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $0029 changed 0 -> 255"
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $002A changed 0 -> 254"
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $0025 changed 64 -> 62"
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $003E changed 64 -> 62"
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $0050 changed 2 -> 49"
+          }
+        ]
+      },
+      "top_hit_screenshot": "/Users/stanislav/\u041f\u0440\u043e\u0435\u043a\u0442\u044b/zevan/.build/mcp-shots/nova_level1_1_ledge_corner_top_hit.png",
+      "amplification": {
+        "chain_depth": 2,
+        "escalated_to_ace": false,
+        "trials_executed": 48,
+        "best_kind": "exploit",
+        "best_events": [
+          "untouched RAM $0001 written: 0 -> 149",
+          "untouched RAM $0002 written: 0 -> 249",
+          "untouched RAM $0003 written: 0 -> 8",
+          "untouched RAM $0004 written: 0 -> 10",
+          "untouched RAM $0005 written: 0 -> 2"
+        ]
+      },
+      "checkpoint_frame": 382,
+      "disasm_instructions": 2500,
+      "hazard_sites": 235,
+      "ram_profile": {
+        "size": 2048,
+        "frames_sampled": 55,
+        "constant_count": 2011,
+        "counter_count": 5,
+        "dynamic_count": 32,
+        "dynamic_addresses": [
+          {
+            "addr": "0x001B",
+            "min": 15,
+            "max": 251,
+            "changes": 54,
+            "max_abs_delta": 126
+          },
+          {
+            "addr": "0x001C",
+            "min": 15,
+            "max": 251,
+            "changes": 54,
+            "max_abs_delta": 126
+          },
+          {
+            "addr": "0x001D",
+            "min": 26,
+            "max": 246,
+            "changes": 54,
+            "max_abs_delta": 123
+          },
+          {
+            "addr": "0x001E",
+            "min": 27,
+            "max": 244,
+            "changes": 54,
+            "max_abs_delta": 122
+          },
+          {
+            "addr": "0x00D9",
+            "min": 191,
+            "max": 217,
+            "changes": 26,
+            "max_abs_delta": 20
+          },
+          {
+            "addr": "0x00DD",
+            "min": 1,
+            "max": 255,
+            "changes": 32,
+            "max_abs_delta": 254
+          },
+          {
+            "addr": "0x00DE",
+            "min": 135,
+            "max": 136,
+            "changes": 5,
+            "max_abs_delta": 1
+          },
+          {
+            "addr": "0x00E1",
+            "min": 18,
+            "max": 35,
+            "changes": 54,
+            "max_abs_delta": 17
+          },
+          {
+            "addr": "0x00E5",
+            "min": 40,
+            "max": 60,
+            "changes": 28,
+            "max_abs_delta": 20
+          },
+          {
+            "addr": "0x00EB",
+            "min": 7,
+            "max": 237,
+            "changes": 54,
+            "max_abs_delta": 194
+          },
+          {
+            "addr": "0x00EC",
+            "min": 242,
+            "max": 255,
+            "changes": 54,
+            "max_abs_delta": 13
+          },
+          {
+            "addr": "0x01F7",
+            "min": 0,
+            "max": 68,
+            "changes": 5,
+            "max_abs_delta": 68
+          },
+          {
+            "addr": "0x01F8",
+            "min": 56,
+            "max": 78,
+            "changes": 3,
+            "max_abs_delta": 22
+          },
+          {
+            "addr": "0x052E",
+            "min": 0,
+            "max": 1,
+            "changes": 4,
+            "max_abs_delta": 1
+          },
+          {
+            "addr": "0x0532",
+            "min": 2,
+            "max": 255,
+            "changes": 5,
+            "max_abs_delta": 253
+          },
+          {
+            "addr": "0x0537",
+            "min": 0,
+            "max": 7,
+            "changes": 26,
+            "max_abs_delta": 7
+          },
+          {
+            "addr": "0x053B",
+            "min": 0,
+            "max": 5,
+            "changes": 32,
+            "max_abs_delta": 5
+          },
+          {
+            "addr": "0x053F",
+            "min": 0,
+            "max": 1,
+            "changes": 5,
+            "max_abs_delta": 1
+          },
+          {
+            "addr": "0x0543",
+            "min": 0,
+            "max": 3,
+            "changes": 6,
+            "max_abs_delta": 3
+          },
+          {
+            "addr": "0x0547",
+            "min": 1,
+            "max": 7,
+            "changes": 6,
+            "max_abs_delta": 1
+          },
+          {
+            "addr": "0x054F",
+            "min": 1,
+            "max": 7,
+            "changes": 6,
+            "max_abs_delta": 1
+          },
+          {
+            "addr": "0x0552",
+            "min": 29,
+            "max": 41,
+            "changes": 4,
+            "max_abs_delta": 12
+          },
+          {
+            "addr": "0x0555",
+            "min": 1,
+            "max": 4,
+            "changes": 51,
+            "max_abs_delta": 3
+          },
+          {
+            "addr": "0x0556",
+            "min": 2,
+            "max": 5,
+            "changes": 1,
+            "max_abs_delta": 3
+          },
+          {
+            "addr": "0x0559",
+            "min": 1,
+            "max": 4,
+            "changes": 28,
+            "max_abs_delta": 3
+          },
+          {
+            "addr": "0x0572",
+            "min": 29,
+            "max": 41,
+            "changes": 4,
+            "max_abs_delta": 12
+          },
+          {
+            "addr": "0x0576",
+            "min": 2,
+            "max": 5,
+            "changes": 1,
+            "max_abs_delta": 3
+          },
+          {
+            "addr": "0x0578",
+            "min": 3,
+            "max": 18,
+            "changes": 54,
+            "max_abs_delta": 15
+          },
+          {
+            "addr": "0x057C",
+            "min": 0,
+            "max": 19,
+            "changes": 28,
+            "max_abs_delta": 19
+          },
+          {
+            "addr": "0x0582",
+            "min": 29,
+            "max": 41,
+            "changes": 4,
+            "max_abs_delta": 12
+          },
+          {
+            "addr": "0x0586",
+            "min": 2,
+            "max": 5,
+            "changes": 1,
+            "max_abs_delta": 3
+          },
+          {
+            "addr": "0x05A8",
+            "min": 49,
+            "max": 55,
+            "changes": 6,
+            "max_abs_delta": 1
+          }
+        ],
+        "object_table_strides": [
+          {
+            "stride": 4,
+            "base": "0x0537",
+            "members": 5
+          },
+          {
+            "stride": 3,
+            "base": "0x054F",
+            "members": 3
+          },
+          {
+            "stride": 6,
+            "base": "0x0576",
+            "members": 3
+          }
+        ]
+      }
+    },
+    {
+      "scene": "level1_1_mid_stage",
+      "mapping_note": "bank16_lo=9 bank16_hi=15 of 16 (8125/10000 trace ops matched)",
+      "disasm_vectors": {
+        "NMI": "0xC92F",
+        "RESET": "0xC973",
+        "IRQ": "0xC96F"
+      },
+      "hazards_count": 100,
+      "hazards_sample": [
+        {
+          "pc": "0x8009",
+          "insn": ".BYTE $80",
+          "tags": [
+            "illegal_opcode"
+          ],
+          "visited": true
+        },
+        {
+          "pc": "0x8012",
+          "insn": ".BYTE $04",
+          "tags": [
+            "illegal_opcode"
+          ],
+          "visited": true
+        },
+        {
+          "pc": "0x8014",
+          "insn": ".BYTE $04",
+          "tags": [
+            "illegal_opcode"
+          ],
+          "visited": true
+        },
+        {
+          "pc": "0x8015",
+          "insn": "STA $79,X",
+          "tags": [
+            "indexed_write"
+          ],
+          "visited": false
+        },
+        {
+          "pc": "0x8017",
+          "insn": "STA $59,X",
+          "tags": [
+            "indexed_write"
+          ],
+          "visited": true
+        },
+        {
+          "pc": "0x802A",
+          "insn": ".BYTE $1F",
+          "tags": [
+            "illegal_opcode"
+          ],
+          "visited": true
+        }
+      ],
+      "fuzz_stats": {
+        "trials": 201,
+        "workers": 4,
+        "elapsed_sec": 14.804,
+        "trials_per_sec": 13.6,
+        "frames_per_sec": 746.7,
+        "novel_candidates": 200,
+        "inspected_candidates": 12,
+        "unique_signatures": 153
+      },
+      "hits_preview": [
+        {
+          "trial_id": 144,
+          "anomalies": [
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $002B changed 0 -> 255"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0050 changed 2 -> 12"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $002C changed 0 -> 176"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0043 changed 0 -> 1"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0019 changed 0 -> 130"
+            }
+          ],
+          "new_prg_pcs": 60,
+          "non_rom_pcs": [],
+          "ram_diffs_count": 279,
+          "top_ram_diffs": [
+            "$0001:0->148",
+            "$0002:0->116",
+            "$0004:0->62",
+            "$0005:0->2",
+            "$0006:0->104",
+            "$0007:0->128"
+          ]
+        },
+        {
+          "trial_id": 152,
+          "anomalies": [
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $002B changed 0 -> 255"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0050 changed 2 -> 16"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $002C changed 0 -> 176"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0042 changed 0 -> 64"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0019 changed 0 -> 196"
+            }
+          ],
+          "new_prg_pcs": 56,
+          "non_rom_pcs": [],
+          "ram_diffs_count": 287,
+          "top_ram_diffs": [
+            "$0001:0->148",
+            "$0002:0->116",
+            "$0004:0->62",
+            "$0005:0->1",
+            "$0006:0->104",
+            "$0007:0->128"
+          ]
+        },
+        {
+          "trial_id": 127,
+          "anomalies": [
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $002B changed 0 -> 255"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0050 changed 2 -> 16"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $002C changed 0 -> 176"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0042 changed 0 -> 64"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0019 changed 0 -> 192"
+            }
+          ],
+          "new_prg_pcs": 44,
+          "non_rom_pcs": [],
+          "ram_diffs_count": 261,
+          "top_ram_diffs": [
+            "$0001:0->148",
+            "$0002:0->116",
+            "$0004:0->62",
+            "$0005:0->193",
+            "$0006:0->104",
+            "$0007:0->128"
+          ]
+        },
+        {
+          "trial_id": 195,
+          "anomalies": [
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0019 changed 0 -> 32"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0015 changed 0 -> 32"
+            },
+            {
+              "kind": "range_outlier",
+              "severity": "warning",
+              "desc": "RAM $0017=32 outside normal [0, 1]"
+            },
+            {
+              "kind": "velocity_or_coord_jump",
+              "severity": "warning",
+              "desc": "RAM $0017 jumped by 32 (0 -> 32, normal max delta 1)"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0029 changed 0 -> 255"
+            }
+          ],
+          "new_prg_pcs": 62,
+          "non_rom_pcs": [],
+          "ram_diffs_count": 287,
+          "top_ram_diffs": [
+            "$0001:0->148",
+            "$0002:0->116",
+            "$0004:0->62",
+            "$0006:0->104",
+            "$0007:0->128",
+            "$0012:9->14"
+          ]
+        },
+        {
+          "trial_id": 91,
+          "anomalies": [
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0050 changed 2 -> 16"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0042 changed 0 -> 64"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0019 changed 0 -> 76"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $0015 changed 0 -> 76"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "constant RAM $002B changed 0 -> 255"
+            }
+          ],
+          "new_prg_pcs": 56,
+          "non_rom_pcs": [],
+          "ram_diffs_count": 270,
+          "top_ram_diffs": [
+            "$0001:0->148",
+            "$0002:0->116",
+            "$0004:0->62",
+            "$0006:0->104",
+            "$0007:0->128",
+            "$0012:9->14"
+          ]
+        }
+      ],
+      "top_cold_verify": {
+        "trial_id": 144,
+        "passed_10_10": true,
+        "detail": "10/10 cold runs identical (sha256=7d9001503d88)",
+        "anomalies": [
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $002B changed 0 -> 255"
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $0050 changed 2 -> 12"
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $002C changed 0 -> 176"
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $0043 changed 0 -> 1"
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "desc": "constant RAM $0019 changed 0 -> 130"
+          }
+        ]
+      },
+      "top_hit_screenshot": "/Users/stanislav/\u041f\u0440\u043e\u0435\u043a\u0442\u044b/zevan/.build/mcp-shots/nova_level1_1_mid_stage_top_hit.png",
+      "amplification": {
+        "chain_depth": 3,
+        "escalated_to_ace": false,
+        "trials_executed": 48,
+        "best_kind": "exploit",
+        "best_events": [
+          "RAM $0002=249 outside normal [0, 10]",
+          "untouched RAM $0003 written: 0 -> 8",
+          "untouched RAM $0004 written: 0 -> 14",
+          "untouched RAM $0005 written: 0 -> 6",
+          "untouched RAM $0006 written: 0 -> 208"
+        ]
+      },
+      "checkpoint_frame": 493,
+      "start_screenshot": "/Users/stanislav/\u041f\u0440\u043e\u0435\u043a\u0442\u044b/zevan/.build/mcp-shots/nova_scene2_start.png"
+    }
+  ]
+}

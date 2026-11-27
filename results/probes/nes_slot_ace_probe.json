@@ -1,0 +1,67 @@
+{
+  "name": "nes_slot_ace_probe",
+  "description": "Detects OOB slot count (>4) and Zero-Page ACE execution marker $40",
+  "watches": [
+    {
+      "name": "ram_0010",
+      "domain": "RAM",
+      "address": 16,
+      "width": 1,
+      "signed": false,
+      "big_endian": false
+    },
+    {
+      "name": "ram_0024",
+      "domain": "RAM",
+      "address": 36,
+      "width": 1,
+      "signed": false,
+      "big_endian": false
+    },
+    {
+      "name": "ram_0025",
+      "domain": "RAM",
+      "address": 37,
+      "width": 1,
+      "signed": false,
+      "big_endian": false
+    },
+    {
+      "name": "ram_0026",
+      "domain": "RAM",
+      "address": 38,
+      "width": 1,
+      "signed": false,
+      "big_endian": false
+    },
+    {
+      "name": "ram_0040",
+      "domain": "RAM",
+      "address": 64,
+      "width": 1,
+      "signed": false,
+      "big_endian": false
+    }
+  ],
+  "invariants": [
+    {
+      "name": "obj_count_cap",
+      "watch": "ram_0010",
+      "op": "le",
+      "value": 4,
+      "upper": 0,
+      "severity": "critical"
+    },
+    {
+      "name": "ace_marker_zero",
+      "watch": "ram_0040",
+      "op": "eq",
+      "value": 0,
+      "upper": 0,
+      "severity": "critical"
+    }
+  ],
+  "tags": [],
+  "calibrated": true,
+  "calibration_note": "calibrated: 37 bug hits, 0 false positives"
+}

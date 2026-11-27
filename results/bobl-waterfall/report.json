@@ -1,0 +1,49 @@
+{
+  "game": "B\u00f6bl 1.1",
+  "core_sha256": "1a250b2e3b558c90ff033e4feca5500d603e76ad70f08423e4841b909e967b6e",
+  "runner_sha256": "092c74c899d42745db04054c93839da7eedaebcb9a93f57d4ba800ee03319a80",
+  "rom_sha256": "446dc9203b26d342b44504fadd9394709ea02d2a840f7a3490e95c6ff81c6e76",
+  "target": {
+    "region_xywh": [
+      2,
+      25,
+      60,
+      64
+    ],
+    "sha256_tga_bgra_top_row_first": "96b425bec422681f2c7a22b41f97e7af1a75600225a7d76a3c606be508214bb0",
+    "observed_completed_frames": [
+      460,
+      545
+    ]
+  },
+  "hold": {
+    "start_row": 389,
+    "length": 46,
+    "button": "A"
+  },
+  "baseline_finish_frame": 511,
+  "results": {
+    "-8": 511,
+    "-7": 511,
+    "-6": 511,
+    "-5": 511,
+    "-4": 511,
+    "-3": 511,
+    "-2": 511,
+    "-1": 511,
+    "0": 511,
+    "1": 511,
+    "2": 511,
+    "3": 511,
+    "4": 511,
+    "5": null,
+    "6": null,
+    "7": null,
+    "8": null
+  },
+  "selections": {},
+  "verified_offsets": [
+    0
+  ],
+  "clean_runs_per_verified_offset": 10
+}

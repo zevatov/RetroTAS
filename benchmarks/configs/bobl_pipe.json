@@ -1,0 +1,30 @@
+{
+  "name": "bobl-transparent-pipe",
+  "game": "~/Downloads/böbl-1.1.nes",
+  "movie": "benchmarks/movies/bobl_pipe_base.txt",
+  "hold": {
+    "column": 8,
+    "start": 1898,
+    "length": 26,
+    "min_offset": -8,
+    "max_offset": 8
+  },
+  "verify": 10,
+  "target": {
+    "kind": "visual_crop",
+    "markers": [
+      {
+        "name": "pipe_entry",
+        "region_xywh": [160, 0, 16, 28],
+        "sha256_tga_bgra_top_row_first": "2d34ef3eabeb9f3be90a8190d0e5f3985e791ce7d017157b33836a44ebb3aca6",
+        "observed_completed_frames": [1980, 2005]
+      },
+      {
+        "name": "pipe_exit",
+        "region_xywh": [160, 48, 24, 32],
+        "sha256_tga_bgra_top_row_first": "8436c83ebf1243440e6995809915acaa78c74f26309a5bfde2907de4f7372ad9",
+        "observed_completed_frames": [2042, 2070]
+      }
+    ]
+  }
+}

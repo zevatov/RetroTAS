@@ -1,0 +1,227 @@
+{
+  "schema": "retrotas.scenario/v1",
+  "name": "bobl-transparent-pipe",
+  "target_kind": "visual_crop",
+  "sha256": {
+    "runner": "092c74c899d42745db04054c93839da7eedaebcb9a93f57d4ba800ee03319a80",
+    "core": "1a250b2e3b558c90ff033e4feca5500d603e76ad70f08423e4841b909e967b6e",
+    "game": "446dc9203b26d342b44504fadd9394709ea02d2a840f7a3490e95c6ff81c6e76",
+    "source_movie": "43204b34f6b9da0375a34e554cdf9addebd8848ae061a0731ccfd8cb41d8c0ea"
+  },
+  "hold": {
+    "column": 8,
+    "zero_based_start": 1898,
+    "length": 26
+  },
+  "baseline_finish_frame": 2049,
+  "cold_runs_per_verified_offset": 10,
+  "verified_offsets": [
+    -8,
+    -7,
+    -6,
+    -5,
+    -4,
+    -3,
+    0
+  ],
+  "measured_offsets": [
+    {
+      "offset": -8,
+      "finish_frame": 2048,
+      "frames_saved": 1
+    },
+    {
+      "offset": -7,
+      "finish_frame": 2048,
+      "frames_saved": 1
+    },
+    {
+      "offset": -6,
+      "finish_frame": 2048,
+      "frames_saved": 1
+    },
+    {
+      "offset": -5,
+      "finish_frame": 2048,
+      "frames_saved": 1
+    },
+    {
+      "offset": -4,
+      "finish_frame": 2048,
+      "frames_saved": 1
+    },
+    {
+      "offset": -3,
+      "finish_frame": 2047,
+      "frames_saved": 2
+    },
+    {
+      "offset": -2,
+      "finish_frame": 2049,
+      "frames_saved": 0
+    },
+    {
+      "offset": -1,
+      "finish_frame": 2049,
+      "frames_saved": 0
+    },
+    {
+      "offset": 0,
+      "finish_frame": 2049,
+      "frames_saved": 0
+    },
+    {
+      "offset": 1,
+      "finish_frame": 2052,
+      "frames_saved": -3
+    },
+    {
+      "offset": 2,
+      "finish_frame": 2052,
+      "frames_saved": -3
+    },
+    {
+      "offset": 3,
+      "finish_frame": 2052,
+      "frames_saved": -3
+    },
+    {
+      "offset": 4,
+      "finish_frame": null,
+      "frames_saved": null
+    },
+    {
+      "offset": 5,
+      "finish_frame": null,
+      "frames_saved": null
+    },
+    {
+      "offset": 6,
+      "finish_frame": null,
+      "frames_saved": null
+    },
+    {
+      "offset": 7,
+      "finish_frame": null,
+      "frames_saved": null
+    },
+    {
+      "offset": 8,
+      "finish_frame": null,
+      "frames_saved": null
+    }
+  ],
+  "selections": {
+    "fastest": {
+      "offset": -3,
+      "finish_frame": 2047,
+      "window": [
+        -3,
+        -3
+      ],
+      "width_frames": 1,
+      "minimum_savings_in_window": 2,
+      "movie": "fastest.txt",
+      "project": "fastest.chimeraProject"
+    },
+    "most_forgiving": {
+      "offset": -6,
+      "finish_frame": 2048,
+      "window": [
+        -8,
+        -3
+      ],
+      "width_frames": 6,
+      "minimum_savings_in_window": 1,
+      "movie": "most_forgiving.txt",
+      "project": "most_forgiving.chimeraProject"
+    }
+  },
+  "stage_breakdown": {
+    "-8": {
+      "pipe_entry": 1987,
+      "pipe_exit": 2048,
+      "delta_between_stages": 61
+    },
+    "-7": {
+      "pipe_entry": 1987,
+      "pipe_exit": 2048,
+      "delta_between_stages": 61
+    },
+    "-6": {
+      "pipe_entry": 1987,
+      "pipe_exit": 2048,
+      "delta_between_stages": 61
+    },
+    "-5": {
+      "pipe_entry": 1987,
+      "pipe_exit": 2048,
+      "delta_between_stages": 61
+    },
+    "-4": {
+      "pipe_entry": 1987,
+      "pipe_exit": 2048,
+      "delta_between_stages": 61
+    },
+    "-3": {
+      "pipe_entry": 1986,
+      "pipe_exit": 2047,
+      "delta_between_stages": 61
+    },
+    "-2": {
+      "pipe_entry": 1988,
+      "pipe_exit": 2049,
+      "delta_between_stages": 61
+    },
+    "-1": {
+      "pipe_entry": 1988,
+      "pipe_exit": 2049,
+      "delta_between_stages": 61
+    },
+    "0": {
+      "pipe_entry": 1988,
+      "pipe_exit": 2049,
+      "delta_between_stages": 61
+    },
+    "1": {
+      "pipe_entry": 1990,
+      "pipe_exit": 2052,
+      "delta_between_stages": 62
+    },
+    "2": {
+      "pipe_entry": 1990,
+      "pipe_exit": 2052,
+      "delta_between_stages": 62
+    },
+    "3": {
+      "pipe_entry": 1990,
+      "pipe_exit": 2052,
+      "delta_between_stages": 62
+    },
+    "4": {
+      "pipe_entry": 1992,
+      "pipe_exit": null,
+      "delta_between_stages": null
+    },
+    "5": {
+      "pipe_entry": null,
+      "pipe_exit": null,
+      "delta_between_stages": null
+    },
+    "6": {
+      "pipe_entry": null,
+      "pipe_exit": null,
+      "delta_between_stages": null
+    },
+    "7": {
+      "pipe_entry": null,
+      "pipe_exit": null,
+      "delta_between_stages": null
+    },
+    "8": {
+      "pipe_entry": null,
+      "pipe_exit": null,
+      "delta_between_stages": null
+    }
+  }
+}

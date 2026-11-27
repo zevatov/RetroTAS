@@ -1,0 +1,341 @@
+"""Dual target oracles for RetroTAS v2: WR (Net Timesave + RTA viability) and ACE (Exploit tier & verification)."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+from retrotas.adapters.ccleste_adapter import CelesteAdapter
+from retrotas.adapters.chimera_client import Checkpoint, ChimeraAdapter, decode_oam
+from retrotas.analysis.coverage import CoverageTracker
+from retrotas.analysis.disasm6502 import AllBankDisassembly
+from retrotas.analysis.ram_tracker import RamProfile, diff_bytes
+from retrotas.analysis.static_flaws import StaticFlaw, scan_static_flaws
+from retrotas.probes.detectors import DetectorConfig, DetectorSuite
+from retrotas.verify.verifier import verify_celeste_cold, verify_chimera_cold
+
+
+@dataclass
+class WrOracleReport:
+    target_kind: str
+    goal_reached: bool
+    baseline_finish_frame: int
+    candidate_finish_frame: int | None
+    net_timesave_frames: int | None
+    rta_window: list[int]
+    rta_window_width: int
+    rta_tier: str  # "RTA-friendly", "RTA-tight", "TAS-only (1f)", "unreached"
+    passing_offsets: list[int]
+    cold_verified: bool | None = None
+    cold_detail: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class AceOracleReport:
+    ace_tier: str  # "full_ace", "control_flow_hijack_primitive", "memory_corruption_primitive", "none"
+    non_rom_pcs: list[str]
+    new_prg_pcs_count: int
+    stack_anomalies: list[tuple[int, int]]
+    oam_diffs_count: int
+    constant_ram_corruptions: list[str]
+    matched_static_flaws: list[dict[str, Any]]
+    anomalies: list[dict[str, Any]]
+    cold_verified: bool | None = None
+    cold_detail: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def _longest_contiguous_zero_window(offsets: list[int]) -> list[int]:
+    if 0 not in offsets:
+        return []
+    s = set(offsets)
+    lo = hi = 0
+    while (lo - 1) in s:
+        lo -= 1
+    while (hi + 1) in s:
+        hi += 1
+    return [lo, hi]
+
+
+def _classify_rta_width(width: int) -> str:
+    if width <= 0:
+        return "unreached"
+    if width == 1:
+        return "TAS-only (1f)"
+    if width <= 4:
+        return "RTA-tight"
+    return "RTA-friendly"
+
+
+def evaluate_wr_celeste(
+    adapter: CelesteAdapter,
+    checkpoint_state: bytes,
+    *,
+    prefix_inputs: list[int],
+    candidate_inputs: list[int],
+    baseline_finish_frame: int,
+    start_level: int | None = None,
+    trigger_frame_idx: int | None = None,
+    rta_radius: int = 8,
+    verify_runs: int = 0,
+) -> WrOracleReport:
+    """Measure Net Timesave and RTA timing window for a Celeste speedrun candidate."""
+    adapter.load_state(checkpoint_state)
+    start_st = adapter.observe()
+    base_deaths = start_st.deaths
+    base_room = start_st.level_index
+
+    def finish_frame_for(seq: list[int]) -> int | None:
+        trace = adapter.run_from_state(checkpoint_state, seq)
+        for idx, st in enumerate(trace):
+            if st.deaths > base_deaths:
+                return None
+            if st.level_index > base_room:
+                return idx
+        return None
+
+    cand_finish = finish_frame_for(candidate_inputs)
+    if cand_finish is None:
+        return WrOracleReport(
+            target_kind="celeste_room_clear",
+            goal_reached=False,
+            baseline_finish_frame=baseline_finish_frame,
+            candidate_finish_frame=None,
+            net_timesave_frames=None,
+            rta_window=[],
+            rta_window_width=0,
+            rta_tier="unreached",
+            passing_offsets=[],
+        )
+
+    # Shift the critical action window [pivot..end] earlier/later by [-rta_radius..+rta_radius]
+    # to measure human RTA forgiveness without altering earlier setup.
+    pivot = trigger_frame_idx if trigger_frame_idx is not None else max(0, cand_finish - min(18, max(4, cand_finish // 3)))
+    pivot = max(0, min(pivot, max(0, len(candidate_inputs) - 1)))
+    passing: list[int] = []
+    for delta in range(-rta_radius, rta_radius + 1):
+        if delta == 0:
+            shifted = list(candidate_inputs)
+        elif delta < 0:
+            cut = -delta
+            head = candidate_inputs[: max(0, pivot - cut)]
+            shifted = head + candidate_inputs[pivot:] + [0] * cut
+        else:
+            fill = candidate_inputs[pivot - 1] if pivot > 0 else 0
+            shifted = candidate_inputs[:pivot] + [fill] * delta + candidate_inputs[pivot:]
+        if finish_frame_for(shifted) is not None:
+            passing.append(delta)
+
+    win = _longest_contiguous_zero_window(passing)
+    width = (win[1] - win[0] + 1) if win else 0
+    cold_ok: bool | None = None
+    cold_detail = ""
+    if verify_runs > 0:
+        full = list(candidate_inputs) if start_level is not None else (list(prefix_inputs) + list(candidate_inputs))
+        ok, _st, digests = verify_celeste_cold(adapter, full, runs=verify_runs, start_level=start_level)
+        cold_ok = ok
+        cold_detail = f"{verify_runs}/{verify_runs} identical ({digests[0]})" if ok else f"mismatch: {digests}"
+
+    return WrOracleReport(
+        target_kind="celeste_room_clear",
+        goal_reached=True,
+        baseline_finish_frame=baseline_finish_frame,
+        candidate_finish_frame=cand_finish,
+        net_timesave_frames=baseline_finish_frame - cand_finish,
+        rta_window=win,
+        rta_window_width=width,
+        rta_tier=_classify_rta_width(width),
+        passing_offsets=passing,
+        cold_verified=cold_ok,
+        cold_detail=cold_detail,
+    )
+
+
+def evaluate_wr_nes(
+    adapter: ChimeraAdapter,
+    checkpoint: Checkpoint,
+    *,
+    candidate_entries: list[str],
+    goal_ram_addr: int,
+    goal_ram_value: int,
+    baseline_finish_frame: int,
+    trigger_frame_idx: int | None = None,
+    rta_radius: int = 8,
+    verify_runs: int = 0,
+) -> WrOracleReport:
+    """Measure Net Timesave and RTA timing window for a NES WR/speedrun candidate."""
+    from retrotas.adapters.base import ProbeWatch
+
+    watch = [ProbeWatch(name="goal", domain="RAM", address=goal_ram_addr, width=1)]
+
+    def finish_frame_for(entries: list[str]) -> int | None:
+        with adapter.spawn_pool(checkpoint, workers=1) as pool:
+            out = pool.run_trial(0, entries, watch, each_frame=True)
+        for idx, row in enumerate(out.watches_per_frame, start=1):
+            if row.get("goal") == goal_ram_value:
+                return idx
+        return None
+
+    cand_finish = finish_frame_for(candidate_entries)
+    if cand_finish is None:
+        return WrOracleReport(
+            target_kind="nes_ram_goal",
+            goal_reached=False,
+            baseline_finish_frame=baseline_finish_frame,
+            candidate_finish_frame=None,
+            net_timesave_frames=None,
+            rta_window=[],
+            rta_window_width=0,
+            rta_tier="unreached",
+            passing_offsets=[],
+        )
+
+    pivot = trigger_frame_idx if trigger_frame_idx is not None else max(0, cand_finish - min(12, max(2, cand_finish // 3)))
+    pivot = max(0, min(pivot, max(0, len(candidate_entries) - 1)))
+
+    passing: list[int] = []
+    # Batch all jitter variants through worker pool for fast RTA sweep
+    variants: list[tuple[int, list[str]]] = []
+    for delta in range(-rta_radius, rta_radius + 1):
+        if delta == 0:
+            shifted = list(candidate_entries)
+        elif delta < 0:
+            cut = -delta
+            shifted = candidate_entries[: max(0, pivot - cut)] + candidate_entries[pivot:] + ["|........|"] * cut
+        else:
+            fill = candidate_entries[pivot - 1] if pivot > 0 else "|........|"
+            shifted = candidate_entries[:pivot] + [fill] * delta + candidate_entries[pivot:]
+        variants.append((delta, shifted))
+
+    with adapter.spawn_pool(checkpoint, workers=4) as pool:
+        outcomes = pool.run_batch(variants, watch, each_frame=True)
+    for out in outcomes:
+        hit = any(r.get("goal") == goal_ram_value for r in out.watches_per_frame)
+        if hit:
+            passing.append(out.trial_id)
+    passing.sort()
+
+    win = _longest_contiguous_zero_window(passing)
+    width = (win[1] - win[0] + 1) if win else 0
+    cold_ok: bool | None = None
+    cold_detail = ""
+    if verify_runs > 0:
+        ver = verify_chimera_cold(adapter, checkpoint.movie_prefix + candidate_entries, runs=verify_runs)
+        cold_ok = ver.passed
+        cold_detail = ver.detail
+
+    return WrOracleReport(
+        target_kind="nes_ram_goal",
+        goal_reached=True,
+        baseline_finish_frame=baseline_finish_frame,
+        candidate_finish_frame=cand_finish,
+        net_timesave_frames=baseline_finish_frame - cand_finish,
+        rta_window=win,
+        rta_window_width=width,
+        rta_tier=_classify_rta_width(width),
+        passing_offsets=passing,
+        cold_verified=cold_ok,
+        cold_detail=cold_detail,
+    )
+
+
+def evaluate_ace_nes(
+    adapter: ChimeraAdapter,
+    checkpoint: Checkpoint,
+    *,
+    baseline_final_ram: bytes,
+    ram_profile: RamProfile,
+    coverage: CoverageTracker,
+    all_banks: AllBankDisassembly,
+    candidate_entries: list[str],
+    verify_runs: int = 0,
+) -> AceOracleReport:
+    """Evaluate NES candidate against ACE predicates: PC<0x8000, pointer tamper, stack hijack, OAM corruption."""
+    cand_ram, trace, regs = adapter.inspect_sequence(checkpoint, candidate_entries, trace_frames=len(candidate_entries))
+    cov = coverage.evaluate_candidate(trace)
+    suite = DetectorSuite(config=DetectorConfig())
+    events = suite.evaluate_full_candidate(
+        ram_profile=ram_profile,
+        baseline_ram=baseline_final_ram,
+        candidate_ram=cand_ram,
+        coverage=cov,
+        registers=regs,
+        trial_id=0,
+    )
+
+    # Check OAM domain diffs as well
+    dom_base, _, _ = adapter.read_domains_at(checkpoint, None, domains=("OAM",))
+    dom_cand, _, _ = adapter.read_domains_at(checkpoint, candidate_entries, domains=("OAM",))
+    oam_diffs = diff_bytes(dom_base.get("OAM", b""), dom_cand.get("OAM", b"")) if ("OAM" in dom_base and "OAM" in dom_cand) else []
+
+    diffs = diff_bytes(baseline_final_ram, cand_ram)
+    diff_addrs = {d.address for d in diffs}
+    const_set = set(ram_profile.constant_addresses)
+    const_corrupt = [f"${d.address:04X}:{d.before}->{d.after}" for d in diffs if d.address in const_set][:24]
+
+    # Cross-link against static ACE flaws (unbounded JMP (ind), indexed writes, stack traps)
+    static_flaws: list[StaticFlaw] = scan_static_flaws(all_banks, oracle_filter="ACE", max_findings=120)
+    exec_pcs = {s.pc for s in trace}
+    matched_flaws: list[dict[str, Any]] = []
+    ptr_tamper = False
+    for f in static_flaws:
+        touched_ram = f.target_ram is not None and f.target_ram in diff_addrs
+        touched_pc = f.pc in exec_pcs
+        if touched_ram or touched_pc:
+            if f.kind in ("unbounded_indirect_jmp", "oam_or_stack_risk") and touched_ram:
+                ptr_tamper = True
+            matched_flaws.append(
+                {
+                    "flaw_id": f.flaw_id,
+                    "kind": f.kind,
+                    "pc": f"0x{f.pc:04X}",
+                    "bank": f.bank_index,
+                    "target_ram": f"0x{f.target_ram:04X}" if f.target_ram is not None else None,
+                    "touched_ram": touched_ram,
+                    "touched_pc": touched_pc,
+                }
+            )
+
+    non_rom = [f"0x{pc:04X}" for pc in cov.non_rom_pcs]
+    if regs.get("PC", 0x8000) < 0x8000 and f"0x{regs['PC']:04X}" not in non_rom:
+        non_rom.append(f"0x{regs['PC']:04X}")
+
+    if non_rom:
+        tier = "full_ace"
+    elif ptr_tamper or cov.stack_pointer_anomalies:
+        tier = "control_flow_hijack_primitive"
+    elif const_corrupt or any(e.kind == "object_slot_overflow" for e in events) or len(oam_diffs) > 0:
+        tier = "memory_corruption_primitive"
+    else:
+        tier = "none"
+
+    cold_ok: bool | None = None
+    cold_detail = ""
+    if verify_runs > 0:
+        ver = verify_chimera_cold(
+            adapter,
+            checkpoint.movie_prefix + candidate_entries,
+            expected_ram=cand_ram,
+            runs=verify_runs,
+            trace_tail_frames=min(len(candidate_entries), 30),
+        )
+        cold_ok = ver.passed
+        cold_detail = ver.detail
+
+    return AceOracleReport(
+        ace_tier=tier,
+        non_rom_pcs=non_rom,
+        new_prg_pcs_count=len(cov.new_prg_pcs),
+        stack_anomalies=cov.stack_pointer_anomalies,
+        oam_diffs_count=len(oam_diffs),
+        constant_ram_corruptions=const_corrupt,
+        matched_static_flaws=matched_flaws[:15],
+        anomalies=[{"kind": e.kind, "severity": e.severity, "desc": e.description} for e in events[:15]],
+        cold_verified=cold_ok,
+        cold_detail=cold_detail,
+    )

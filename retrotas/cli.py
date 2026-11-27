@@ -1,0 +1,464 @@
+"""Unified CLI for RetroTAS (MCP server, static 6502/C scan, beam-search reach, fuzzing, Track B timing, and audits)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+from typing import Any
+
+from retrotas.adapters.ccleste_adapter import CelesteAdapter
+from retrotas.adapters.chimera_client import ChimeraAdapter
+from retrotas.analysis.coverage import CoverageTracker
+from retrotas.analysis.disasm6502 import disassemble_all_banks, disassemble_prg
+from retrotas.analysis.ram_tracker import profile_ram_timeline
+from retrotas.analysis.static_flaws import (
+    analyze_with_radare2,
+    find_code_for_ram,
+    scan_c_source_flaws,
+    scan_static_flaws,
+)
+from retrotas.fuzz.amplifier import amplify_nes_finding
+from retrotas.fuzz.findings import FindingGraph, FindingNode
+from retrotas.fuzz.fuzzer import ChimeraFuzzConfig, ChimeraFuzzer
+from retrotas.fuzz.mutators import NES_BUTTON_CHARS
+from retrotas.fuzz.navigator import (
+    CelesteNavConfig,
+    NesNavConfig,
+    reach_celeste_target,
+    reach_nes_target,
+)
+from retrotas.mcp_server import main as run_mcp_server
+from retrotas.probes.detectors import DetectorConfig, DetectorSuite
+from retrotas.timing.scenario import ScenarioConfig, run_scenario
+from retrotas.verify.verifier import verify_celeste_cold, verify_chimera_cold
+
+
+def _button_mask(chars: str) -> int:
+    mask = 0
+    for i, ch in enumerate(NES_BUTTON_CHARS):
+        if ch in chars:
+            mask |= 1 << i
+    return mask
+
+
+def _parse_int(value: str) -> int:
+    s = value.strip()
+    if s.startswith("$"):
+        return int(s[1:], 16)
+    return int(s, 0)
+
+
+def _load_movie_lines(movie_path: Path | None) -> list[str]:
+    if movie_path is None:
+        return ["|........|"] * 5
+    return movie_path.read_text(encoding="utf-8").splitlines()
+
+
+def _write_json_or_print(payload: dict[str, Any], out: Path | None) -> None:
+    text = json.dumps(payload, indent=2)
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text + "\n", encoding="utf-8")
+    print(text)
+
+
+def _cmd_disasm(args: argparse.Namespace) -> None:
+    lines = _load_movie_lines(args.movie)
+    adapter = ChimeraAdapter(args.game)
+    ckpt = adapter.create_checkpoint(lines, args.frame)
+    try:
+        _, trace, _ = adapter.inspect_sequence(ckpt, ["|........|"] * 5, trace_frames=5)
+        cov = CoverageTracker()
+        cov.ingest_baseline(trace)
+        if args.all_banks:
+            ab = disassemble_all_banks(ckpt.prg_rom, visited_steps=trace)
+            summary = {
+                "total_prg_bytes": ab.total_prg_bytes,
+                "bank_size": ab.bank_size,
+                "num_banks": ab.num_banks,
+                "mapping_note": ab.mapping_note,
+                "vectors": {k: f"0x{v:04X}" for k, v in ab.vectors.items()},
+                "banks": [
+                    {
+                        "bank": b.bank_index,
+                        "cpu_base": f"0x{b.cpu_base:04X}",
+                        "instructions": len(b.instructions),
+                        "cfg_count": b.cfg_count,
+                        "island_count": b.island_count,
+                    }
+                    for b in ab.banks
+                ],
+            }
+            print(json.dumps(summary, indent=2))
+            if args.bank is not None and 0 <= args.bank < ab.num_banks:
+                print("\n" + "\n".join(i.format_line(visited=(i.address in cov.visited_pcs)) for i in ab.banks[args.bank].instructions[: args.limit]))
+        else:
+            rep = disassemble_prg(ckpt.prg_rom, visited_steps=trace)
+            print(rep.format_text(visited_pcs=cov.visited_pcs, limit=args.limit))
+    finally:
+        ckpt.close()
+
+
+def _cmd_scan(args: argparse.Namespace) -> None:
+    if args.celeste_src is not None:
+        flaws = scan_c_source_flaws(args.celeste_src)
+        _write_json_or_print(
+            {"source": str(args.celeste_src), "found": len(flaws), "flaws": flaws},
+            args.out,
+        )
+        return
+
+    if args.game is None:
+        raise SystemExit("scan requires either --game <rom.nes> or --celeste-src <celeste.c>")
+
+    lines = _load_movie_lines(args.movie)
+    adapter = ChimeraAdapter(args.game)
+    ckpt = adapter.create_checkpoint(lines, args.frame)
+    try:
+        _, trace, _ = adapter.inspect_sequence(ckpt, ["|........|"] * 5, trace_frames=5)
+        ab = disassemble_all_banks(ckpt.prg_rom, visited_steps=trace)
+        if args.ram_addr is not None:
+            addr = _parse_int(args.ram_addr)
+            refs = find_code_for_ram(ab, addr, bank_index=args.bank, limit=args.limit)
+            payload: dict[str, Any] = {
+                "ram_address": f"0x{addr:04X}",
+                "num_banks": ab.num_banks,
+                "matches_count": len(refs),
+                "matches": [r.to_dict() for r in refs],
+            }
+            _write_json_or_print(payload, args.out)
+            return
+
+        static_flaws = scan_static_flaws(
+            ab,
+            bank_index=args.bank,
+            oracle_filter=args.oracle,
+            max_findings=args.limit,
+            use_z3=args.z3,
+        )
+        by_kind: dict[str, int] = {}
+        for f in static_flaws:
+            by_kind[f.kind] = by_kind.get(f.kind, 0) + 1
+        payload = {
+            "game": str(args.game),
+            "num_banks": ab.num_banks,
+            "mapping_note": ab.mapping_note,
+            "total_decoded_instructions": sum(len(b.instructions) for b in ab.banks),
+            "total_cfg_instructions": sum(b.cfg_count for b in ab.banks),
+            "flaws_returned": len(static_flaws),
+            "counts_by_kind": by_kind,
+            "flaws": [f.to_dict() for f in static_flaws],
+        }
+        if args.r2:
+            target_bank = args.bank if args.bank is not None else ab.active_hi_idx
+            cpu_base = ab.banks[target_bank].cpu_base if 0 <= target_bank < ab.num_banks else 0xC000
+            payload["radare2"] = analyze_with_radare2(
+                ckpt.prg_rom,
+                bank_index=target_bank,
+                bank_size=ab.bank_size,
+                cpu_base=cpu_base,
+            )
+        _write_json_or_print(payload, args.out)
+    finally:
+        ckpt.close()
+
+
+def _cmd_reach(args: argparse.Namespace) -> None:
+    if args.celeste:
+        adapter_c = CelesteAdapter()
+        if args.level is not None:
+            adapter_c.reset_with_room(args.level)
+        else:
+            adapter_c.reset_with_prefix([])
+        ckpt_state = adapter_c.save_state()
+        res_c = reach_celeste_target(
+            adapter_c,
+            ckpt_state,
+            CelesteNavConfig(
+                goal_kind=args.goal_kind,
+                target_x=args.target_x,
+                target_y=args.target_y,
+                target_object=args.target_obj,
+                tolerance=args.tolerance,
+                forbid_key=args.forbid_key,
+                beam_width=args.beam_width,
+                max_frames=args.max_frames,
+                chunk_frames=args.chunk_frames,
+            ),
+        )
+        cold_ok: bool | None = None
+        cold_detail = ""
+        if args.verify > 0 and res_c.inputs:
+            cold_ok, _st, digests = verify_celeste_cold(
+                adapter_c,
+                res_c.inputs,
+                runs=args.verify,
+                start_level=args.level,
+            )
+            cold_detail = f"{args.verify}/{args.verify} identical ({digests[0]})" if cold_ok else f"mismatch: {digests}"
+        payload_c: dict[str, Any] = {
+            "target": "celeste",
+            "level": args.level,
+            "reached": res_c.reached,
+            "frames_used": res_c.frames_used,
+            "evaluations": res_c.evaluations,
+            "elapsed_sec": res_c.elapsed_sec,
+            "best_distance": res_c.best_distance,
+            "detail": res_c.detail,
+            "trigger_events": res_c.trigger_events,
+            "inputs": res_c.inputs,
+            "cold_verified": cold_ok,
+            "cold_detail": cold_detail,
+        }
+        _write_json_or_print(payload_c, args.out)
+        return
+
+    if args.game is None:
+        raise SystemExit("reach requires --celeste or --game <rom.nes>")
+
+    lines = _load_movie_lines(args.movie)
+    adapter = ChimeraAdapter(args.game)
+    ckpt = adapter.create_checkpoint(lines, args.frame)
+    try:
+        res_n = reach_nes_target(
+            adapter,
+            ckpt,
+            NesNavConfig(
+                goal_kind=args.goal_kind,
+                ram_x_addr=_parse_int(args.ram_x) if args.ram_x else None,
+                ram_y_addr=_parse_int(args.ram_y) if args.ram_y else None,
+                goal_ram_addr=_parse_int(args.goal_ram) if args.goal_ram else None,
+                goal_ram_val=_parse_int(args.goal_val),
+                oam_slot=args.oam_slot,
+                target_x=int(args.target_x),
+                target_y=int(args.target_y),
+                target_val=_parse_int(args.target_val),
+                target_pc=_parse_int(args.target_pc) if args.target_pc else None,
+                tolerance=int(args.tolerance),
+                beam_width=args.beam_width,
+                stage_frames=args.stage_frames,
+                chunk_frames=args.chunk_frames,
+                max_stages=args.max_stages,
+                workers=args.workers,
+                allowed_buttons=_button_mask(args.buttons),
+            ),
+        )
+        cold_ok_n: bool | None = None
+        cold_detail_n = ""
+        if args.verify > 0 and res_n.inputs:
+            ver = verify_chimera_cold(adapter, ckpt.movie_prefix + res_n.inputs, runs=args.verify)
+            cold_ok_n = ver.passed
+            cold_detail_n = ver.detail
+        payload_n: dict[str, Any] = {
+            "target": "nes",
+            "game": str(args.game),
+            "reached": res_n.reached,
+            "frames_used": res_n.frames_used,
+            "evaluations": res_n.evaluations,
+            "elapsed_sec": res_n.elapsed_sec,
+            "best_score": res_n.best_score,
+            "target_pc_hit": res_n.target_pc_hit,
+            "final_watches": res_n.final_watches,
+            "detail": res_n.detail,
+            "inputs": res_n.inputs,
+            "cold_verified": cold_ok_n,
+            "cold_detail": cold_detail_n,
+        }
+        _write_json_or_print(payload_n, args.out)
+    finally:
+        ckpt.close()
+
+
+def _cmd_fuzz(args: argparse.Namespace) -> None:
+    lines = args.movie.read_text(encoding="utf-8").splitlines()
+    rows = [l for l in lines if l.startswith("|")]
+    suffix = rows[args.checkpoint : args.checkpoint + args.horizon]
+    if len(suffix) < args.horizon:
+        width = len(rows[0]) if rows else 10
+        suffix.extend(["|" + "." * (width - 2) + "|"] * (args.horizon - len(suffix)))
+
+    adapter = ChimeraAdapter(args.game)
+    ckpt = adapter.create_checkpoint(lines, args.checkpoint)
+    try:
+        ram_tl = adapter.capture_full_ram_timeline(ckpt, suffix)
+        prof = profile_ram_timeline(ram_tl)
+        _, base_trace, _ = adapter.inspect_sequence(ckpt, suffix, trace_frames=min(len(suffix), 60))
+        cov = CoverageTracker()
+        cov.ingest_baseline(base_trace)
+        suite = DetectorSuite(config=DetectorConfig())
+        fuzzer = ChimeraFuzzer(adapter, ckpt, suffix, prof, detector_suite=suite, coverage_tracker=cov)
+        hits, stats = fuzzer.run(
+            ChimeraFuzzConfig(
+                trials=args.trials,
+                workers=args.workers,
+                seed=args.seed,
+                allowed_buttons=_button_mask(args.buttons),
+            )
+        )
+        graph = FindingGraph()
+        for h in hits:
+            if h.anomalies and h.final_ram is not None:
+                fp = graph.fingerprint_ram(h.final_ram, extra=str(h.coverage.non_rom_pcs if h.coverage else []))
+                node = FindingNode(
+                    node_id=f"n_{fp[:8]}",
+                    title=h.anomalies[0].kind,
+                    kind="ace" if (h.coverage and h.coverage.non_rom_pcs) else "anomaly",
+                    state_fingerprint=fp,
+                    controlled_primitives=[f"${d.address:04X}:{d.before}->{d.after}" for d in h.ram_diffs_vs_baseline[:10]],
+                    checkpoint_frame=args.checkpoint,
+                    suffix_entries=h.entries,
+                    evidence={"events": [a.description for a in h.anomalies]},
+                )
+                graph.add_node(node)
+
+        amp_summary = None
+        if args.amplify and hits:
+            amp = amplify_nes_finding(
+                adapter,
+                ckpt,
+                hits[0].entries,
+                suffix,
+                prof,
+                cov,
+                graph,
+                workers=args.workers,
+                allowed_buttons=_button_mask(args.buttons),
+            )
+            amp_summary = amp.summary
+
+        args.out.mkdir(parents=True, exist_ok=True)
+        for node in list(graph.nodes.values())[:3]:
+            ver = verify_chimera_cold(
+                adapter,
+                ckpt.movie_prefix + node.suffix_entries,
+                runs=args.verify,
+                export_dir=args.out / node.node_id,
+            )
+            node.cold_verified = ver.passed
+            node.verification_detail = ver.detail
+
+        graph.save(args.out / "finding_graph.json")
+        out_report = {"stats": stats, "ram_profile": prof.summary_dict(), "amplification": amp_summary}
+        (args.out / "report.json").write_text(json.dumps(out_report, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(out_report, indent=2))
+    finally:
+        ckpt.close()
+
+
+def _cmd_audit(args: argparse.Namespace) -> None:
+    if args.suite in ("track-a", "all"):
+        from benchmarks.run_track_a import run_all_track_a
+
+        summary = run_all_track_a()
+        print(json.dumps({"track_a_sections": list(summary.keys())}, indent=2))
+    if args.suite in ("v2", "all"):
+        from benchmarks.run_v2_audit import main as run_v2_main
+
+        run_v2_main()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="retrotas", description="RetroTAS glitch-hunting lab & timing analyzer")
+    subs = parser.add_subparsers(dest="cmd", required=True)
+
+    subs.add_parser("mcp", help="Run the retrotas-mcp stdio MCP server")
+
+    dis = subs.add_parser("disasm", help="Disassemble 6502 PRG ROM from a NES game via Chimera")
+    dis.add_argument("--game", type=Path, required=True)
+    dis.add_argument("--movie", type=Path, default=None)
+    dis.add_argument("--frame", type=int, default=0)
+    dis.add_argument("--limit", type=int, default=120)
+    dis.add_argument("--all-banks", action="store_true", help="Summarize all PRG banks instead of active window")
+    dis.add_argument("--bank", type=int, default=None, help="Print disassembly for a specific bank when --all-banks is set")
+
+    sc = subs.add_parser("scan", help="Scan all 6502 PRG banks (or ccleste C source) for WR/ACE static flaws")
+    sc.add_argument("--game", type=Path, default=None)
+    sc.add_argument("--movie", type=Path, default=None)
+    sc.add_argument("--frame", type=int, default=0)
+    sc.add_argument("--oracle", choices=["all", "WR", "ACE"], default="all")
+    sc.add_argument("--bank", type=int, default=None)
+    sc.add_argument("--ram-addr", default=None, help="Find all-bank code xrefs for RAM address (e.g. 0x0025 or $10)")
+    sc.add_argument("--z3", action="store_true", help="Attach Z3 bitvector witnesses when z3-solver is installed")
+    sc.add_argument("--r2", action="store_true", help="Cross-check bank functions via radare2/r2pipe")
+    sc.add_argument("--limit", type=int, default=60)
+    sc.add_argument("--celeste-src", type=Path, default=None, help="Scan celeste.c instead of a NES ROM")
+    sc.add_argument("--out", type=Path, default=None)
+
+    rch = subs.add_parser("reach", help="Beam-search navigator toward NES RAM/OAM/PC targets or Celeste room goals")
+    rch.add_argument("--celeste", action="store_true", help="Run Celeste Classic navigator instead of NES")
+    rch.add_argument("--level", type=int, default=None, help="Celeste room index 0..30")
+    rch.add_argument("--game", type=Path, default=None)
+    rch.add_argument("--movie", type=Path, default=None)
+    rch.add_argument("--frame", type=int, default=0)
+    rch.add_argument("--goal-kind", default="ram_coord", help="NES: ram_value|ram_coord|oam_coord|target_pc; Celeste: coord|object|next_room|platform_wrap")
+    rch.add_argument("--ram-x", default=None)
+    rch.add_argument("--ram-y", default=None)
+    rch.add_argument("--goal-ram", default=None)
+    rch.add_argument("--goal-val", default="1")
+    rch.add_argument("--oam-slot", type=int, default=0)
+    rch.add_argument("--target-x", type=float, default=128.0)
+    rch.add_argument("--target-y", type=float, default=128.0)
+    rch.add_argument("--target-val", default="1")
+    rch.add_argument("--target-pc", default=None)
+    rch.add_argument("--target-obj", default="KEY")
+    rch.add_argument("--forbid-key", action="store_true")
+    rch.add_argument("--tolerance", type=float, default=6.0)
+    rch.add_argument("--beam-width", type=int, default=8)
+    rch.add_argument("--max-frames", type=int, default=240)
+    rch.add_argument("--stage-frames", type=int, default=40)
+    rch.add_argument("--chunk-frames", type=int, default=8)
+    rch.add_argument("--max-stages", type=int, default=4)
+    rch.add_argument("--workers", type=int, default=4)
+    rch.add_argument("--buttons", default="ABUDLR")
+    rch.add_argument("--verify", type=int, default=0, help="Run N cold replays from frame 0 if goal is reached")
+    rch.add_argument("--out", type=Path, default=None)
+
+    fuzz = subs.add_parser("fuzz", help="Run parallel savestate fuzzing + Layer 1 detectors + optional amplification")
+    fuzz.add_argument("--game", type=Path, required=True)
+    fuzz.add_argument("--movie", type=Path, required=True)
+    fuzz.add_argument("--checkpoint", type=int, required=True)
+    fuzz.add_argument("--horizon", type=int, default=30)
+    fuzz.add_argument("--trials", type=int, default=150)
+    fuzz.add_argument("--workers", type=int, default=4)
+    fuzz.add_argument("--seed", type=int, default=42)
+    fuzz.add_argument("--buttons", default="ABsSUDLR")
+    fuzz.add_argument("--amplify", action="store_true")
+    fuzz.add_argument("--verify", type=int, default=10)
+    fuzz.add_argument("--out", type=Path, required=True)
+
+    scen = subs.add_parser("scenario", help="Run a declarative Track B timing scenario")
+    scen.add_argument("--config", type=Path, required=True)
+    scen.add_argument("--out", type=Path, required=True)
+    scen.add_argument("--overwrite", action="store_true")
+
+    aud = subs.add_parser("audit", help="Run Track A and/or v2 multi-game benchmark audit suites")
+    aud.add_argument("--suite", choices=["track-a", "v2", "all"], default="v2")
+
+    args = parser.parse_args()
+    if args.cmd == "mcp":
+        run_mcp_server()
+        return
+    if args.cmd == "scenario":
+        res = run_scenario(ScenarioConfig.from_json(args.config), args.out, overwrite=args.overwrite)
+        print(json.dumps(res.report, indent=2))
+        return
+    if args.cmd == "disasm":
+        _cmd_disasm(args)
+        return
+    if args.cmd == "scan":
+        _cmd_scan(args)
+        return
+    if args.cmd == "reach":
+        _cmd_reach(args)
+        return
+    if args.cmd == "fuzz":
+        _cmd_fuzz(args)
+        return
+    if args.cmd == "audit":
+        _cmd_audit(args)
+        return
+
+
+if __name__ == "__main__":
+    main()

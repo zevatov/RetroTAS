@@ -1,0 +1,6235 @@
+{
+  "node_count": 12,
+  "edge_count": 0,
+  "max_chain_depth": 1,
+  "nodes": [
+    {
+      "node_id": "n_c263ce19",
+      "title": "range_outlier",
+      "kind": "anomaly",
+      "state_fingerprint": "c263ce193b114e52",
+      "controlled_primitives": [
+        "$0002:214->76",
+        "$0003:184->185",
+        "$0007:170->146",
+        "$0008:153->104",
+        "$0009:0->2",
+        "$0012:247->93",
+        "$0013:132->128",
+        "$0015:0->1",
+        "$0017:255->34",
+        "$0018:6->2"
+      ],
+      "checkpoint_frame": 385,
+      "suffix_entries": [
+        "|........|",
+        "|A.....L.|",
+        "|....U..R|",
+        "|........|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|.....DLR|",
+        "|.....DLR|",
+        "|.....DLR|",
+        "|.....DLR|",
+        "|.....DLR|",
+        "|.....DLR|",
+        "|.....DLR|",
+        "|.....DLR|",
+        "|.....DLR|",
+        "|.....DLR|",
+        "|.....DLR|",
+        "|.....DLR|",
+        "|.....DLR|",
+        "|.....DLR|",
+        "|.....DLR|",
+        "|.....DLR|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|"
+      ],
+      "cold_verified": false,
+      "verification_detail": "",
+      "evidence": {
+        "anomalies": [
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": 27,
+            "address": 1804,
+            "description": "RAM $070C=84 outside normal [91, 255]",
+            "details": {
+              "min": 91,
+              "max": 255,
+              "value": 84
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 2,
+            "description": "untouched RAM $0002 written: 214 -> 76",
+            "details": {
+              "baseline": 214,
+              "candidate": 76
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 3,
+            "description": "untouched RAM $0003 written: 184 -> 185",
+            "details": {
+              "baseline": 184,
+              "candidate": 185
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 8,
+            "description": "RAM $0008=104 outside normal [119, 153]",
+            "details": {
+              "min": 119,
+              "max": 153,
+              "value": 104
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 9,
+            "description": "untouched RAM $0009 written: 0 -> 2",
+            "details": {
+              "baseline": 0,
+              "candidate": 2
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 28,
+            "description": "RAM $001C=14 outside normal [24, 26]",
+            "details": {
+              "min": 24,
+              "max": 26,
+              "value": 14
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 36,
+            "description": "untouched RAM $0024 written: 109 -> 127",
+            "details": {
+              "baseline": 109,
+              "candidate": 127
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 37,
+            "description": "untouched RAM $0025 written: 14 -> 15",
+            "details": {
+              "baseline": 14,
+              "candidate": 15
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 64,
+            "description": "untouched RAM $0040 written: 0 -> 25",
+            "details": {
+              "baseline": 0,
+              "candidate": 25
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 65,
+            "description": "untouched RAM $0041 written: 0 -> 25",
+            "details": {
+              "baseline": 0,
+              "candidate": 25
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 82,
+            "description": "RAM $0052=15 outside normal [20, 32]",
+            "details": {
+              "min": 20,
+              "max": 32,
+              "value": 15
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 84,
+            "description": "untouched RAM $0054 written: 1 -> 0",
+            "details": {
+              "baseline": 1,
+              "candidate": 0
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 113,
+            "description": "RAM $0071=253 outside normal [90, 198]",
+            "details": {
+              "min": 90,
+              "max": 198,
+              "value": 253
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 127,
+            "description": "RAM $007F=143 outside normal [167, 173]",
+            "details": {
+              "min": 167,
+              "max": 173,
+              "value": 143
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 648,
+            "description": "untouched RAM $0288 written: 18 -> 110",
+            "details": {
+              "baseline": 18,
+              "candidate": 110
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 662,
+            "description": "untouched RAM $0296 written: 0 -> 2",
+            "details": {
+              "baseline": 0,
+              "candidate": 2
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 676,
+            "description": "untouched RAM $02A4 written: 46 -> 50",
+            "details": {
+              "baseline": 46,
+              "candidate": 50
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 690,
+            "description": "untouched RAM $02B2 written: 0 -> 15",
+            "details": {
+              "baseline": 0,
+              "candidate": 15
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 691,
+            "description": "untouched RAM $02B3 written: 0 -> 15",
+            "details": {
+              "baseline": 0,
+              "candidate": 15
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 692,
+            "description": "untouched RAM $02B4 written: 0 -> 15",
+            "details": {
+              "baseline": 0,
+              "candidate": 15
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 693,
+            "description": "untouched RAM $02B5 written: 0 -> 15",
+            "details": {
+              "baseline": 0,
+              "candidate": 15
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 694,
+            "description": "untouched RAM $02B6 written: 0 -> 15",
+            "details": {
+              "baseline": 0,
+              "candidate": 15
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 707,
+            "description": "untouched RAM $02C3 written: 2 -> 0",
+            "details": {
+              "baseline": 2,
+              "candidate": 0
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 708,
+            "description": "untouched RAM $02C4 written: 2 -> 0",
+            "details": {
+              "baseline": 2,
+              "candidate": 0
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 709,
+            "description": "untouched RAM $02C5 written: 2 -> 0",
+            "details": {
+              "baseline": 2,
+              "candidate": 0
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 729,
+            "description": "untouched RAM $02D9 written: 152 -> 141",
+            "details": {
+              "baseline": 152,
+              "candidate": 141
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 730,
+            "description": "RAM $02DA=143 outside normal [130, 134]",
+            "details": {
+              "min": 130,
+              "max": 134,
+              "value": 143
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 731,
+            "description": "untouched RAM $02DB written: 106 -> 165",
+            "details": {
+              "baseline": 106,
+              "candidate": 165
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 732,
+            "description": "untouched RAM $02DC written: 106 -> 148",
+            "details": {
+              "baseline": 106,
+              "candidate": 148
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 733,
+            "description": "untouched RAM $02DD written: 0 -> 152",
+            "details": {
+              "baseline": 0,
+              "candidate": 152
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 734,
+            "description": "untouched RAM $02DE written: 0 -> 152",
+            "details": {
+              "baseline": 0,
+              "candidate": 152
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 735,
+            "description": "untouched RAM $02DF written: 0 -> 148",
+            "details": {
+              "baseline": 0,
+              "candidate": 148
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 736,
+            "description": "untouched RAM $02E0 written: 0 -> 143",
+            "details": {
+              "baseline": 0,
+              "candidate": 143
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 749,
+            "description": "RAM $02ED=0 outside normal [20, 236]",
+            "details": {
+              "min": 20,
+              "max": 236,
+              "value": 0
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 753,
+            "description": "untouched RAM $02F1 written: 0 -> 64",
+            "details": {
+              "baseline": 0,
+              "candidate": 64
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 754,
+            "description": "untouched RAM $02F2 written: 0 -> 64",
+            "details": {
+              "baseline": 0,
+              "candidate": 64
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 755,
+            "description": "untouched RAM $02F3 written: 0 -> 64",
+            "details": {
+              "baseline": 0,
+              "candidate": 64
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 756,
+            "description": "untouched RAM $02F4 written: 0 -> 64",
+            "details": {
+              "baseline": 0,
+              "candidate": 64
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 757,
+            "description": "untouched RAM $02F5 written: 0 -> 64",
+            "details": {
+              "baseline": 0,
+              "candidate": 64
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 771,
+            "description": "untouched RAM $0303 written: 0 -> 255",
+            "details": {
+              "baseline": 0,
+              "candidate": 255
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 778,
+            "description": "untouched RAM $030A written: 0 -> 255",
+            "details": {
+              "baseline": 0,
+              "candidate": 255
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 792,
+            "description": "untouched RAM $0318 written: 0 -> 64",
+            "details": {
+              "baseline": 0,
+              "candidate": 64
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 795,
+            "description": "untouched RAM $031B written: 0 -> 40",
+            "details": {
+              "baseline": 0,
+              "candidate": 40
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 796,
+            "description": "untouched RAM $031C written: 0 -> 168",
+            "details": {
+              "baseline": 0,
+              "candidate": 168
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 797,
+            "description": "untouched RAM $031D written: 0 -> 168",
+            "details": {
+              "baseline": 0,
+              "candidate": 168
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 798,
+            "description": "untouched RAM $031E written: 0 -> 40",
+            "details": {
+              "baseline": 0,
+              "candidate": 40
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 799,
+            "description": "untouched RAM $031F written: 0 -> 136",
+            "details": {
+              "baseline": 0,
+              "candidate": 136
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 812,
+            "description": "RAM $032C=127 outside normal [96, 117]",
+            "details": {
+              "min": 96,
+              "max": 117,
+              "value": 127
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 813,
+            "description": "RAM $032D=126 outside normal [81, 89]",
+            "details": {
+              "min": 81,
+              "max": 89,
+              "value": 126
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 814,
+            "description": "RAM $032E=131 outside normal [96, 117]",
+            "details": {
+              "min": 96,
+              "max": 117,
+              "value": 131
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 815,
+            "description": "untouched RAM $032F written: 127 -> 130",
+            "details": {
+              "baseline": 127,
+              "candidate": 130
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 816,
+            "description": "untouched RAM $0330 written: 125 -> 132",
+            "details": {
+              "baseline": 125,
+              "candidate": 132
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 817,
+            "description": "untouched RAM $0331 written: 0 -> 129",
+            "details": {
+              "baseline": 0,
+              "candidate": 129
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 818,
+            "description": "untouched RAM $0332 written: 0 -> 124",
+            "details": {
+              "baseline": 0,
+              "candidate": 124
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 819,
+            "description": "untouched RAM $0333 written: 0 -> 121",
+            "details": {
+              "baseline": 0,
+              "candidate": 121
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 820,
+            "description": "untouched RAM $0334 written: 0 -> 122",
+            "details": {
+              "baseline": 0,
+              "candidate": 122
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 833,
+            "description": "RAM $0341=0 outside normal [12, 253]",
+            "details": {
+              "min": 12,
+              "max": 253,
+              "value": 0
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 837,
+            "description": "untouched RAM $0345 written: 0 -> 192",
+            "details": {
+              "baseline": 0,
+              "candidate": 192
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 838,
+            "description": "untouched RAM $0346 written: 0 -> 128",
+            "details": {
+              "baseline": 0,
+              "candidate": 128
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 839,
+            "description": "untouched RAM $0347 written: 0 -> 64",
+            "details": {
+              "baseline": 0,
+              "candidate": 64
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 841,
+            "description": "untouched RAM $0349 written: 0 -> 64",
+            "details": {
+              "baseline": 0,
+              "candidate": 64
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 857,
+            "description": "untouched RAM $0359 written: 0 -> 2",
+            "details": {
+              "baseline": 0,
+              "candidate": 2
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 858,
+            "description": "untouched RAM $035A written: 2 -> 0",
+            "details": {
+              "baseline": 2,
+              "candidate": 0
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 860,
+            "description": "untouched RAM $035C written: 0 -> 255",
+            "details": {
+              "baseline": 0,
+              "candidate": 255
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 861,
+            "description": "untouched RAM $035D written: 0 -> 255",
+            "details": {
+              "baseline": 0,
+              "candidate": 255
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 862,
+            "description": "untouched RAM $035E written: 0 -> 255",
+            "details": {
+              "baseline": 0,
+              "candidate": 255
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 876,
+            "description": "RAM $036C=248 outside normal [6, 228]",
+            "details": {
+              "min": 6,
+              "max": 228,
+              "value": 248
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 879,
+            "description": "untouched RAM $036F written: 0 -> 184",
+            "details": {
+              "baseline": 0,
+              "candidate": 184
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 880,
+            "description": "untouched RAM $0370 written: 0 -> 80",
+            "details": {
+              "baseline": 0,
+              "candidate": 80
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 881,
+            "description": "untouched RAM $0371 written: 0 -> 168",
+            "details": {
+              "baseline": 0,
+              "candidate": 168
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 882,
+            "description": "untouched RAM $0372 written: 0 -> 64",
+            "details": {
+              "baseline": 0,
+              "candidate": 64
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 883,
+            "description": "untouched RAM $0373 written: 0 -> 104",
+            "details": {
+              "baseline": 0,
+              "candidate": 104
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 896,
+            "description": "untouched RAM $0380 written: 188 -> 14",
+            "details": {
+              "baseline": 188,
+              "candidate": 14
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 897,
+            "description": "untouched RAM $0381 written: 188 -> 253",
+            "details": {
+              "baseline": 188,
+              "candidate": 253
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 898,
+            "description": "untouched RAM $0382 written: 188 -> 253",
+            "details": {
+              "baseline": 188,
+              "candidate": 253
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 899,
+            "description": "untouched RAM $0383 written: 14 -> 118",
+            "details": {
+              "baseline": 14,
+              "candidate": 118
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 900,
+            "description": "untouched RAM $0384 written: 118 -> 253",
+            "details": {
+              "baseline": 118,
+              "candidate": 253
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 901,
+            "description": "untouched RAM $0385 written: 0 -> 253",
+            "details": {
+              "baseline": 0,
+              "candidate": 253
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 902,
+            "description": "untouched RAM $0386 written: 0 -> 253",
+            "details": {
+              "baseline": 0,
+              "candidate": 253
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 903,
+            "description": "untouched RAM $0387 written: 0 -> 253",
+            "details": {
+              "baseline": 0,
+              "candidate": 253
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 904,
+            "description": "untouched RAM $0388 written: 0 -> 253",
+            "details": {
+              "baseline": 0,
+              "candidate": 253
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 917,
+            "description": "untouched RAM $0395 written: 183 -> 184",
+            "details": {
+              "baseline": 183,
+              "candidate": 184
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 920,
+            "description": "untouched RAM $0398 written: 184 -> 183",
+            "details": {
+              "baseline": 184,
+              "candidate": 183
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 922,
+            "description": "untouched RAM $039A written: 0 -> 183",
+            "details": {
+              "baseline": 0,
+              "candidate": 183
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 923,
+            "description": "untouched RAM $039B written: 0 -> 183",
+            "details": {
+              "baseline": 0,
+              "candidate": 183
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 924,
+            "description": "untouched RAM $039C written: 0 -> 183",
+            "details": {
+              "baseline": 0,
+              "candidate": 183
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 925,
+            "description": "untouched RAM $039D written: 0 -> 183",
+            "details": {
+              "baseline": 0,
+              "candidate": 183
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 938,
+            "description": "RAM $03AA=12 outside normal [20, 60]",
+            "details": {
+              "min": 20,
+              "max": 60,
+              "value": 12
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 939,
+            "description": "RAM $03AB=4 outside normal [20, 60]",
+            "details": {
+              "min": 20,
+              "max": 60,
+              "value": 4
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 940,
+            "description": "RAM $03AC=4 outside normal [20, 60]",
+            "details": {
+              "min": 20,
+              "max": 60,
+              "value": 4
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 941,
+            "description": "untouched RAM $03AD written: 12 -> 16",
+            "details": {
+              "baseline": 12,
+              "candidate": 16
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 942,
+            "description": "untouched RAM $03AE written: 16 -> 4",
+            "details": {
+              "baseline": 16,
+              "candidate": 4
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 943,
+            "description": "untouched RAM $03AF written: 0 -> 4",
+            "details": {
+              "baseline": 0,
+              "candidate": 4
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 944,
+            "description": "untouched RAM $03B0 written: 0 -> 4",
+            "details": {
+              "baseline": 0,
+              "candidate": 4
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 945,
+            "description": "untouched RAM $03B1 written: 0 -> 4",
+            "details": {
+              "baseline": 0,
+              "candidate": 4
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 946,
+            "description": "untouched RAM $03B2 written: 0 -> 4",
+            "details": {
+              "baseline": 0,
+              "candidate": 4
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 959,
+            "description": "RAM $03BF=32 outside normal [1, 6]",
+            "details": {
+              "min": 1,
+              "max": 6,
+              "value": 32
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 963,
+            "description": "untouched RAM $03C3 written: 32 -> 2",
+            "details": {
+              "baseline": 32,
+              "candidate": 2
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 964,
+            "description": "untouched RAM $03C4 written: 0 -> 2",
+            "details": {
+              "baseline": 0,
+              "candidate": 2
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 965,
+            "description": "untouched RAM $03C5 written: 0 -> 2",
+            "details": {
+              "baseline": 0,
+              "candidate": 2
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 966,
+            "description": "untouched RAM $03C6 written: 0 -> 2",
+            "details": {
+              "baseline": 0,
+              "candidate": 2
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 967,
+            "description": "untouched RAM $03C7 written: 0 -> 2",
+            "details": {
+              "baseline": 0,
+              "candidate": 2
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1025,
+            "description": "untouched RAM $0401 written: 0 -> 3",
+            "details": {
+              "baseline": 0,
+              "candidate": 3
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1026,
+            "description": "untouched RAM $0402 written: 3 -> 1",
+            "details": {
+              "baseline": 3,
+              "candidate": 1
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1027,
+            "description": "untouched RAM $0403 written: 0 -> 1",
+            "details": {
+              "baseline": 0,
+              "candidate": 1
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1028,
+            "description": "untouched RAM $0404 written: 0 -> 1",
+            "details": {
+              "baseline": 0,
+              "candidate": 1
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1029,
+            "description": "untouched RAM $0405 written: 0 -> 1",
+            "details": {
+              "baseline": 0,
+              "candidate": 1
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1030,
+            "description": "untouched RAM $0406 written: 0 -> 1",
+            "details": {
+              "baseline": 0,
+              "candidate": 1
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1034,
+            "description": "untouched RAM $040A written: 1 -> 2",
+            "details": {
+              "baseline": 1,
+              "candidate": 2
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1045,
+            "description": "RAM $0415=34 outside normal [0, 27]",
+            "details": {
+              "min": 0,
+              "max": 27,
+              "value": 34
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1047,
+            "description": "untouched RAM $0417 written: 0 -> 42",
+            "details": {
+              "baseline": 0,
+              "candidate": 42
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1048,
+            "description": "untouched RAM $0418 written: 0 -> 46",
+            "details": {
+              "baseline": 0,
+              "candidate": 46
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1049,
+            "description": "untouched RAM $0419 written: 0 -> 50",
+            "details": {
+              "baseline": 0,
+              "candidate": 50
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1050,
+            "description": "untouched RAM $041A written: 0 -> 22",
+            "details": {
+              "baseline": 0,
+              "candidate": 22
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1051,
+            "description": "untouched RAM $041B written: 0 -> 26",
+            "details": {
+              "baseline": 0,
+              "candidate": 26
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1055,
+            "description": "untouched RAM $041F written: 0 -> 62",
+            "details": {
+              "baseline": 0,
+              "candidate": 62
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1127,
+            "description": "RAM $0467=96 outside normal [52, 67]",
+            "details": {
+              "min": 52,
+              "max": 67,
+              "value": 96
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1133,
+            "description": "untouched RAM $046D written: 11 -> 12",
+            "details": {
+              "baseline": 11,
+              "candidate": 12
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1657,
+            "description": "untouched RAM $0679 written: 8 -> 9",
+            "details": {
+              "baseline": 8,
+              "candidate": 9
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1658,
+            "description": "untouched RAM $067A written: 8 -> 9",
+            "details": {
+              "baseline": 8,
+              "candidate": 9
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1659,
+            "description": "untouched RAM $067B written: 8 -> 9",
+            "details": {
+              "baseline": 8,
+              "candidate": 9
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1661,
+            "description": "untouched RAM $067D written: 8 -> 7",
+            "details": {
+              "baseline": 8,
+              "candidate": 7
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1809,
+            "description": "RAM $0711=33 outside normal [154, 204]",
+            "details": {
+              "min": 154,
+              "max": 204,
+              "value": 33
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1813,
+            "description": "RAM $0715=33 outside normal [40, 189]",
+            "details": {
+              "min": 40,
+              "max": 189,
+              "value": 33
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1815,
+            "description": "RAM $0717=144 outside normal [152, 162]",
+            "details": {
+              "min": 152,
+              "max": 162,
+              "value": 144
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1817,
+            "description": "RAM $0719=33 outside normal [41, 204]",
+            "details": {
+              "min": 41,
+              "max": 204,
+              "value": 33
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1819,
+            "description": "RAM $071B=139 outside normal [144, 170]",
+            "details": {
+              "min": 144,
+              "max": 170,
+              "value": 139
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1821,
+            "description": "RAM $071D=33 outside normal [56, 205]",
+            "details": {
+              "min": 56,
+              "max": 205,
+              "value": 33
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1823,
+            "description": "RAM $071F=137 outside normal [152, 162]",
+            "details": {
+              "min": 152,
+              "max": 162,
+              "value": 137
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1824,
+            "description": "RAM $0720=95 outside normal [110, 255]",
+            "details": {
+              "min": 110,
+              "max": 255,
+              "value": 95
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1825,
+            "description": "RAM $0721=157 outside normal [3, 57]",
+            "details": {
+              "min": 3,
+              "max": 57,
+              "value": 157
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1826,
+            "description": "untouched RAM $0722 written: 0 -> 66",
+            "details": {
+              "baseline": 0,
+              "candidate": 66
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1827,
+            "description": "RAM $0723=138 outside normal [156, 170]",
+            "details": {
+              "min": 156,
+              "max": 170,
+              "value": 138
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1828,
+            "description": "RAM $0724=95 outside normal [110, 255]",
+            "details": {
+              "min": 110,
+              "max": 255,
+              "value": 95
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1829,
+            "description": "RAM $0725=156 outside normal [4, 41]",
+            "details": {
+              "min": 4,
+              "max": 41,
+              "value": 156
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1830,
+            "description": "untouched RAM $0726 written: 0 -> 66",
+            "details": {
+              "baseline": 0,
+              "candidate": 66
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1831,
+            "description": "RAM $0727=146 outside normal [164, 170]",
+            "details": {
+              "min": 164,
+              "max": 170,
+              "value": 146
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1832,
+            "description": "RAM $0728=103 outside normal [118, 255]",
+            "details": {
+              "min": 118,
+              "max": 255,
+              "value": 103
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1833,
+            "description": "RAM $0729=173 outside normal [4, 56]",
+            "details": {
+              "min": 4,
+              "max": 56,
+              "value": 173
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1835,
+            "description": "RAM $072B=138 outside normal [156, 162]",
+            "details": {
+              "min": 156,
+              "max": 162,
+              "value": 138
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1836,
+            "description": "RAM $072C=103 outside normal [118, 255]",
+            "details": {
+              "min": 118,
+              "max": 255,
+              "value": 103
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1837,
+            "description": "RAM $072D=172 outside normal [20, 57]",
+            "details": {
+              "min": 20,
+              "max": 57,
+              "value": 172
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1838,
+            "description": "untouched RAM $072E written: 0 -> 66",
+            "details": {
+              "baseline": 0,
+              "candidate": 66
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1839,
+            "description": "RAM $072F=146 outside normal [164, 170]",
+            "details": {
+              "min": 164,
+              "max": 170,
+              "value": 146
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1841,
+            "description": "untouched RAM $0731 written: 18 -> 172",
+            "details": {
+              "baseline": 18,
+              "candidate": 172
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1842,
+            "description": "untouched RAM $0732 written: 0 -> 66",
+            "details": {
+              "baseline": 0,
+              "candidate": 66
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1843,
+            "description": "untouched RAM $0733 written: 118 -> 146",
+            "details": {
+              "baseline": 118,
+              "candidate": 146
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1997,
+            "description": "untouched RAM $07CD written: 255 -> 204",
+            "details": {
+              "baseline": 255,
+              "candidate": 204
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1998,
+            "description": "untouched RAM $07CE written: 0 -> 66",
+            "details": {
+              "baseline": 0,
+              "candidate": 66
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1999,
+            "description": "untouched RAM $07CF written: 212 -> 146",
+            "details": {
+              "baseline": 212,
+              "candidate": 146
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 2001,
+            "description": "untouched RAM $07D1 written: 18 -> 172",
+            "details": {
+              "baseline": 18,
+              "candidate": 172
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 2002,
+            "description": "untouched RAM $07D2 written: 0 -> 66",
+            "details": {
+              "baseline": 0,
+              "candidate": 66
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 2003,
+            "description": "untouched RAM $07D3 written: 120 -> 146",
+            "details": {
+              "baseline": 120,
+              "candidate": 146
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 2005,
+            "description": "RAM $07D5=172 outside normal [18, 59]",
+            "details": {
+              "min": 18,
+              "max": 59,
+              "value": 172
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 2006,
+            "description": "untouched RAM $07D6 written: 0 -> 66",
+            "details": {
+              "baseline": 0,
+              "candidate": 66
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 2007,
+            "description": "RAM $07D7=146 outside normal [163, 170]",
+            "details": {
+              "min": 163,
+              "max": 170,
+              "value": 146
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 2009,
+            "description": "RAM $07D9=173 outside normal [2, 58]",
+            "details": {
+              "min": 2,
+              "max": 58,
+              "value": 173
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 2011,
+            "description": "RAM $07DB=138 outside normal [155, 162]",
+            "details": {
+              "min": 155,
+              "max": 162,
+              "value": 138
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 2013,
+            "description": "RAM $07DD=156 outside normal [2, 43]",
+            "details": {
+              "min": 2,
+              "max": 43,
+              "value": 156
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 2014,
+            "description": "untouched RAM $07DE written: 0 -> 66",
+            "details": {
+              "baseline": 0,
+              "candidate": 66
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 2015,
+            "description": "RAM $07DF=146 outside normal [163, 170]",
+            "details": {
+              "min": 163,
+              "max": 170,
+              "value": 146
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 2017,
+            "description": "RAM $07E1=157 outside normal [1, 59]",
+            "details": {
+              "min": 1,
+              "max": 59,
+              "value": 157
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 2018,
+            "description": "untouched RAM $07E2 written: 0 -> 66",
+            "details": {
+              "baseline": 0,
+              "candidate": 66
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 2019,
+            "description": "RAM $07E3=138 outside normal [155, 170]",
+            "details": {
+              "min": 155,
+              "max": 170,
+              "value": 138
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 2021,
+            "description": "RAM $07E5=32 outside normal [56, 205]",
+            "details": {
+              "min": 56,
+              "max": 205,
+              "value": 32
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 2023,
+            "description": "RAM $07E7=137 outside normal [152, 162]",
+            "details": {
+              "min": 152,
+              "max": 162,
+              "value": 137
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 2025,
+            "description": "RAM $07E9=32 outside normal [41, 204]",
+            "details": {
+              "min": 41,
+              "max": 204,
+              "value": 32
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 2027,
+            "description": "RAM $07EB=139 outside normal [144, 170]",
+            "details": {
+              "min": 144,
+              "max": 170,
+              "value": 139
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 2029,
+            "description": "RAM $07ED=32 outside normal [40, 189]",
+            "details": {
+              "min": 40,
+              "max": 189,
+              "value": 32
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 2031,
+            "description": "RAM $07EF=144 outside normal [152, 162]",
+            "details": {
+              "min": 152,
+              "max": 162,
+              "value": 144
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": null,
+            "address": 2033,
+            "description": "RAM $07F1=32 outside normal [154, 204]",
+            "details": {
+              "min": 154,
+              "max": 204,
+              "value": 32
+            }
+          },
+          {
+            "kind": "object_slot_overflow",
+            "severity": "critical",
+            "trial_id": 97,
+            "frame": null,
+            "address": 1841,
+            "description": "byte $0731 right past 22-entry stride-2 table changed (18 -> 172)",
+            "details": {
+              "base": 1797,
+              "stride": 2,
+              "members": 22
+            }
+          },
+          {
+            "kind": "stack_anomaly",
+            "severity": "warning",
+            "trial_id": 97,
+            "frame": 1,
+            "address": 261,
+            "description": "abnormal 6502 stack pointer SP=$05 on frame 1",
+            "details": {
+              "samples": [
+                [
+                  1,
+                  5
+                ],
+                [
+                  1,
+                  5
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  7
+                ],
+                [
+                  1,
+                  7
+                ],
+                [
+                  1,
+                  8
+                ],
+                [
+                  1,
+                  8
+                ],
+                [
+                  1,
+                  9
+                ],
+                [
+                  1,
+                  9
+                ],
+                [
+                  1,
+                  10
+                ],
+                [
+                  1,
+                  10
+                ],
+                [
+                  1,
+                  11
+                ],
+                [
+                  1,
+                  11
+                ],
+                [
+                  1,
+                  12
+                ],
+                [
+                  1,
+                  12
+                ],
+                [
+                  1,
+                  13
+                ],
+                [
+                  1,
+                  13
+                ],
+                [
+                  1,
+                  14
+                ],
+                [
+                  1,
+                  14
+                ],
+                [
+                  1,
+                  15
+                ],
+                [
+                  1,
+                  15
+                ],
+                [
+                  1,
+                  16
+                ],
+                [
+                  1,
+                  16
+                ],
+                [
+                  1,
+                  17
+                ],
+                [
+                  1,
+                  17
+                ],
+                [
+                  1,
+                  18
+                ],
+                [
+                  1,
+                  18
+                ],
+                [
+                  1,
+                  19
+                ],
+                [
+                  1,
+                  19
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "node_id": "n_30c2b054",
+      "title": "unexpected_ram_write",
+      "kind": "anomaly",
+      "state_fingerprint": "30c2b054d8da2e0c",
+      "controlled_primitives": [
+        "$0007:170->169",
+        "$0008:153->140",
+        "$0017:255->127",
+        "$001C:24->25",
+        "$0024:109->127",
+        "$0025:14->17",
+        "$0045:28->15",
+        "$0070:4->248",
+        "$007E:154->138",
+        "$007F:172->171"
+      ],
+      "checkpoint_frame": 385,
+      "suffix_entries": [
+        "|........|",
+        "|AB....L.|",
+        "|....U..R|",
+        "|........|",
+        "|A.......|",
+        "|A.......|",
+        "|......L.|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|.B......|",
+        "|A.......|",
+        "|.....DLR|",
+        "|.....DLR|",
+        "|.B...D.R|",
+        "|.....DLR|",
+        "|.....DLR|",
+        "|.B...D..|",
+        "|.B...D..|",
+        "|.B...D..|",
+        "|.B...D..|",
+        "|.B...D..|",
+        "|.B...D..|",
+        "|.B...D..|",
+        "|.B...D..|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A...U...|",
+        "|A.......|"
+      ],
+      "cold_verified": false,
+      "verification_detail": "",
+      "evidence": {
+        "anomalies": [
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 93,
+            "frame": null,
+            "address": 36,
+            "description": "untouched RAM $0024 written: 109 -> 127",
+            "details": {
+              "baseline": 109,
+              "candidate": 127
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 93,
+            "frame": null,
+            "address": 37,
+            "description": "untouched RAM $0025 written: 14 -> 17",
+            "details": {
+              "baseline": 14,
+              "candidate": 17
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 93,
+            "frame": null,
+            "address": 576,
+            "description": "RAM $0240=136 outside normal [0, 128]",
+            "details": {
+              "min": 0,
+              "max": 128,
+              "value": 136
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 93,
+            "frame": null,
+            "address": 647,
+            "description": "untouched RAM $0287 written: 74 -> 116",
+            "details": {
+              "baseline": 74,
+              "candidate": 116
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 93,
+            "frame": null,
+            "address": 648,
+            "description": "untouched RAM $0288 written: 18 -> 119",
+            "details": {
+              "baseline": 18,
+              "candidate": 119
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 93,
+            "frame": null,
+            "address": 675,
+            "description": "untouched RAM $02A3 written: 38 -> 44",
+            "details": {
+              "baseline": 38,
+              "candidate": 44
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 93,
+            "frame": null,
+            "address": 676,
+            "description": "untouched RAM $02A4 written: 46 -> 41",
+            "details": {
+              "baseline": 46,
+              "candidate": 41
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 93,
+            "frame": null,
+            "address": 707,
+            "description": "untouched RAM $02C3 written: 2 -> 0",
+            "details": {
+              "baseline": 2,
+              "candidate": 0
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 93,
+            "frame": null,
+            "address": 749,
+            "description": "RAM $02ED=0 outside normal [20, 236]",
+            "details": {
+              "min": 20,
+              "max": 236,
+              "value": 0
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 93,
+            "frame": null,
+            "address": 812,
+            "description": "RAM $032C=127 outside normal [96, 117]",
+            "details": {
+              "min": 96,
+              "max": 117,
+              "value": 127
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 93,
+            "frame": null,
+            "address": 833,
+            "description": "RAM $0341=0 outside normal [12, 253]",
+            "details": {
+              "min": 12,
+              "max": 253,
+              "value": 0
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 93,
+            "frame": null,
+            "address": 896,
+            "description": "untouched RAM $0380 written: 188 -> 14",
+            "details": {
+              "baseline": 188,
+              "candidate": 14
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 93,
+            "frame": null,
+            "address": 917,
+            "description": "untouched RAM $0395 written: 183 -> 184",
+            "details": {
+              "baseline": 183,
+              "candidate": 184
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 93,
+            "frame": null,
+            "address": 938,
+            "description": "RAM $03AA=12 outside normal [20, 60]",
+            "details": {
+              "min": 20,
+              "max": 60,
+              "value": 12
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 93,
+            "frame": null,
+            "address": 959,
+            "description": "RAM $03BF=32 outside normal [1, 6]",
+            "details": {
+              "min": 1,
+              "max": 6,
+              "value": 32
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 93,
+            "frame": null,
+            "address": 1127,
+            "description": "RAM $0467=82 outside normal [52, 67]",
+            "details": {
+              "min": 52,
+              "max": 67,
+              "value": 82
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 93,
+            "frame": null,
+            "address": 1133,
+            "description": "untouched RAM $046D written: 11 -> 8",
+            "details": {
+              "baseline": 11,
+              "candidate": 8
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 93,
+            "frame": null,
+            "address": 1134,
+            "description": "RAM $046E=127 outside normal [223, 255]",
+            "details": {
+              "min": 223,
+              "max": 255,
+              "value": 127
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 93,
+            "frame": null,
+            "address": 1135,
+            "description": "RAM $046F=136 outside normal [2, 34]",
+            "details": {
+              "min": 2,
+              "max": 34,
+              "value": 136
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 93,
+            "frame": null,
+            "address": 1829,
+            "description": "RAM $0725=59 outside normal [4, 41]",
+            "details": {
+              "min": 4,
+              "max": 41,
+              "value": 59
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 93,
+            "frame": null,
+            "address": 2013,
+            "description": "RAM $07DD=57 outside normal [2, 43]",
+            "details": {
+              "min": 2,
+              "max": 43,
+              "value": 57
+            }
+          },
+          {
+            "kind": "stack_anomaly",
+            "severity": "warning",
+            "trial_id": 93,
+            "frame": 1,
+            "address": 261,
+            "description": "abnormal 6502 stack pointer SP=$05 on frame 1",
+            "details": {
+              "samples": [
+                [
+                  1,
+                  5
+                ],
+                [
+                  1,
+                  5
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  7
+                ],
+                [
+                  1,
+                  7
+                ],
+                [
+                  1,
+                  8
+                ],
+                [
+                  1,
+                  8
+                ],
+                [
+                  1,
+                  9
+                ],
+                [
+                  1,
+                  9
+                ],
+                [
+                  1,
+                  10
+                ],
+                [
+                  1,
+                  10
+                ],
+                [
+                  1,
+                  11
+                ],
+                [
+                  1,
+                  11
+                ],
+                [
+                  1,
+                  12
+                ],
+                [
+                  1,
+                  12
+                ],
+                [
+                  1,
+                  13
+                ],
+                [
+                  1,
+                  13
+                ],
+                [
+                  1,
+                  14
+                ],
+                [
+                  1,
+                  14
+                ],
+                [
+                  1,
+                  15
+                ],
+                [
+                  1,
+                  15
+                ],
+                [
+                  1,
+                  16
+                ],
+                [
+                  1,
+                  16
+                ],
+                [
+                  1,
+                  17
+                ],
+                [
+                  1,
+                  17
+                ],
+                [
+                  1,
+                  18
+                ],
+                [
+                  1,
+                  18
+                ],
+                [
+                  1,
+                  19
+                ],
+                [
+                  1,
+                  19
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "node_id": "n_f1e97386",
+      "title": "range_outlier",
+      "kind": "anomaly",
+      "state_fingerprint": "f1e9738696b0fc92",
+      "controlled_primitives": [
+        "$0007:170->180",
+        "$0008:153->137",
+        "$000C:0->128",
+        "$0012:247->120",
+        "$0013:132->130",
+        "$0015:0->1",
+        "$0017:255->34",
+        "$0018:6->2",
+        "$0019:255->0",
+        "$0045:28->12"
+      ],
+      "checkpoint_frame": 385,
+      "suffix_entries": [
+        "|........|",
+        "|........|",
+        "|........|",
+        "|........|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|.B...D.R|",
+        "|.B...D.R|",
+        "|.B...D.R|",
+        "|.B...D.R|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A...UD..|",
+        "|A...UD..|",
+        "|A...UD..|",
+        "|A...UD..|",
+        "|A.......|",
+        "|A.......|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U...|",
+        "|....U...|",
+        "|A.......|"
+      ],
+      "cold_verified": false,
+      "verification_detail": "",
+      "evidence": {
+        "anomalies": [
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 47,
+            "frame": null,
+            "address": 127,
+            "description": "RAM $007F=183 outside normal [167, 173]",
+            "details": {
+              "min": 167,
+              "max": 173,
+              "value": 183
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 47,
+            "frame": null,
+            "address": 1127,
+            "description": "RAM $0467=123 outside normal [52, 67]",
+            "details": {
+              "min": 52,
+              "max": 67,
+              "value": 123
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 47,
+            "frame": null,
+            "address": 1133,
+            "description": "untouched RAM $046D written: 11 -> 8",
+            "details": {
+              "baseline": 11,
+              "candidate": 8
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 47,
+            "frame": null,
+            "address": 1815,
+            "description": "RAM $0717=172 outside normal [152, 162]",
+            "details": {
+              "min": 152,
+              "max": 162,
+              "value": 172
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 47,
+            "frame": null,
+            "address": 1819,
+            "description": "RAM $071B=180 outside normal [144, 170]",
+            "details": {
+              "min": 144,
+              "max": 170,
+              "value": 180
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 47,
+            "frame": null,
+            "address": 1823,
+            "description": "RAM $071F=172 outside normal [152, 162]",
+            "details": {
+              "min": 152,
+              "max": 162,
+              "value": 172
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 47,
+            "frame": null,
+            "address": 1827,
+            "description": "RAM $0723=180 outside normal [156, 170]",
+            "details": {
+              "min": 156,
+              "max": 170,
+              "value": 180
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 47,
+            "frame": null,
+            "address": 1831,
+            "description": "RAM $0727=175 outside normal [164, 170]",
+            "details": {
+              "min": 164,
+              "max": 170,
+              "value": 175
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 47,
+            "frame": null,
+            "address": 1835,
+            "description": "RAM $072B=167 outside normal [156, 162]",
+            "details": {
+              "min": 156,
+              "max": 162,
+              "value": 167
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 47,
+            "frame": null,
+            "address": 1839,
+            "description": "RAM $072F=175 outside normal [164, 170]",
+            "details": {
+              "min": 164,
+              "max": 170,
+              "value": 175
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 47,
+            "frame": null,
+            "address": 2007,
+            "description": "RAM $07D7=175 outside normal [163, 170]",
+            "details": {
+              "min": 163,
+              "max": 170,
+              "value": 175
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 47,
+            "frame": null,
+            "address": 2011,
+            "description": "RAM $07DB=167 outside normal [155, 162]",
+            "details": {
+              "min": 155,
+              "max": 162,
+              "value": 167
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 47,
+            "frame": null,
+            "address": 2015,
+            "description": "RAM $07DF=175 outside normal [163, 170]",
+            "details": {
+              "min": 163,
+              "max": 170,
+              "value": 175
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 47,
+            "frame": null,
+            "address": 2019,
+            "description": "RAM $07E3=179 outside normal [155, 170]",
+            "details": {
+              "min": 155,
+              "max": 170,
+              "value": 179
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 47,
+            "frame": null,
+            "address": 2021,
+            "description": "RAM $07E5=10 outside normal [56, 205]",
+            "details": {
+              "min": 56,
+              "max": 205,
+              "value": 10
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 47,
+            "frame": null,
+            "address": 2022,
+            "description": "RAM $07E6=192 outside normal [0, 2]",
+            "details": {
+              "min": 0,
+              "max": 2,
+              "value": 192
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 47,
+            "frame": null,
+            "address": 2023,
+            "description": "RAM $07E7=171 outside normal [152, 162]",
+            "details": {
+              "min": 152,
+              "max": 162,
+              "value": 171
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 47,
+            "frame": null,
+            "address": 2025,
+            "description": "RAM $07E9=10 outside normal [41, 204]",
+            "details": {
+              "min": 41,
+              "max": 204,
+              "value": 10
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 47,
+            "frame": null,
+            "address": 2027,
+            "description": "RAM $07EB=179 outside normal [144, 170]",
+            "details": {
+              "min": 144,
+              "max": 170,
+              "value": 179
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 47,
+            "frame": null,
+            "address": 2029,
+            "description": "RAM $07ED=9 outside normal [40, 189]",
+            "details": {
+              "min": 40,
+              "max": 189,
+              "value": 9
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 47,
+            "frame": null,
+            "address": 2031,
+            "description": "RAM $07EF=171 outside normal [152, 162]",
+            "details": {
+              "min": 152,
+              "max": 162,
+              "value": 171
+            }
+          },
+          {
+            "kind": "stack_anomaly",
+            "severity": "warning",
+            "trial_id": 47,
+            "frame": 1,
+            "address": 261,
+            "description": "abnormal 6502 stack pointer SP=$05 on frame 1",
+            "details": {
+              "samples": [
+                [
+                  1,
+                  5
+                ],
+                [
+                  1,
+                  5
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  7
+                ],
+                [
+                  1,
+                  7
+                ],
+                [
+                  1,
+                  8
+                ],
+                [
+                  1,
+                  8
+                ],
+                [
+                  1,
+                  9
+                ],
+                [
+                  1,
+                  9
+                ],
+                [
+                  1,
+                  10
+                ],
+                [
+                  1,
+                  10
+                ],
+                [
+                  1,
+                  11
+                ],
+                [
+                  1,
+                  11
+                ],
+                [
+                  1,
+                  12
+                ],
+                [
+                  1,
+                  12
+                ],
+                [
+                  1,
+                  13
+                ],
+                [
+                  1,
+                  13
+                ],
+                [
+                  1,
+                  14
+                ],
+                [
+                  1,
+                  14
+                ],
+                [
+                  1,
+                  15
+                ],
+                [
+                  1,
+                  15
+                ],
+                [
+                  1,
+                  16
+                ],
+                [
+                  1,
+                  16
+                ],
+                [
+                  1,
+                  17
+                ],
+                [
+                  1,
+                  17
+                ],
+                [
+                  1,
+                  18
+                ],
+                [
+                  1,
+                  18
+                ],
+                [
+                  1,
+                  19
+                ],
+                [
+                  1,
+                  19
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "node_id": "n_b4fe631e",
+      "title": "unexpected_ram_write",
+      "kind": "anomaly",
+      "state_fingerprint": "b4fe631e3a5c0722",
+      "controlled_primitives": [
+        "$0007:170->188",
+        "$0008:153->144",
+        "$000C:0->128",
+        "$0045:28->19",
+        "$0046:0->192",
+        "$0055:32->101",
+        "$007E:154->155",
+        "$007F:172->191",
+        "$0080:156->146",
+        "$01EF:228->183"
+      ],
+      "checkpoint_frame": 385,
+      "suffix_entries": [
+        "|........|",
+        "|........|",
+        "|........|",
+        "|........|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|.B...D.R|",
+        "|.B...D.R|",
+        "|.B...D.R|",
+        "|.B...D.R|",
+        "|.B...D.R|",
+        "|.B...D.R|",
+        "|.B...D.R|",
+        "|.B...D.R|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A...UD..|",
+        "|A...UD..|",
+        "|A...UD..|",
+        "|A...UD..|",
+        "|A.......|",
+        "|A.......|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U...|",
+        "|....U...|",
+        "|A.......|"
+      ],
+      "cold_verified": false,
+      "verification_detail": "",
+      "evidence": {
+        "anomalies": [
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 104,
+            "frame": null,
+            "address": 70,
+            "description": "untouched RAM $0046 written: 0 -> 192",
+            "details": {
+              "baseline": 0,
+              "candidate": 192
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 104,
+            "frame": null,
+            "address": 127,
+            "description": "RAM $007F=191 outside normal [167, 173]",
+            "details": {
+              "min": 167,
+              "max": 173,
+              "value": 191
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 104,
+            "frame": null,
+            "address": 1815,
+            "description": "RAM $0717=180 outside normal [152, 162]",
+            "details": {
+              "min": 152,
+              "max": 162,
+              "value": 180
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 104,
+            "frame": null,
+            "address": 1819,
+            "description": "RAM $071B=188 outside normal [144, 170]",
+            "details": {
+              "min": 144,
+              "max": 170,
+              "value": 188
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 104,
+            "frame": null,
+            "address": 1823,
+            "description": "RAM $071F=180 outside normal [152, 162]",
+            "details": {
+              "min": 152,
+              "max": 162,
+              "value": 180
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 104,
+            "frame": null,
+            "address": 1827,
+            "description": "RAM $0723=188 outside normal [156, 170]",
+            "details": {
+              "min": 156,
+              "max": 170,
+              "value": 188
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 104,
+            "frame": null,
+            "address": 1831,
+            "description": "RAM $0727=183 outside normal [164, 170]",
+            "details": {
+              "min": 164,
+              "max": 170,
+              "value": 183
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 104,
+            "frame": null,
+            "address": 1835,
+            "description": "RAM $072B=175 outside normal [156, 162]",
+            "details": {
+              "min": 156,
+              "max": 162,
+              "value": 175
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 104,
+            "frame": null,
+            "address": 1839,
+            "description": "RAM $072F=183 outside normal [164, 170]",
+            "details": {
+              "min": 164,
+              "max": 170,
+              "value": 183
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 104,
+            "frame": null,
+            "address": 2007,
+            "description": "RAM $07D7=183 outside normal [163, 170]",
+            "details": {
+              "min": 163,
+              "max": 170,
+              "value": 183
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 104,
+            "frame": null,
+            "address": 2011,
+            "description": "RAM $07DB=175 outside normal [155, 162]",
+            "details": {
+              "min": 155,
+              "max": 162,
+              "value": 175
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 104,
+            "frame": null,
+            "address": 2015,
+            "description": "RAM $07DF=183 outside normal [163, 170]",
+            "details": {
+              "min": 163,
+              "max": 170,
+              "value": 183
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 104,
+            "frame": null,
+            "address": 2019,
+            "description": "RAM $07E3=188 outside normal [155, 170]",
+            "details": {
+              "min": 155,
+              "max": 170,
+              "value": 188
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 104,
+            "frame": null,
+            "address": 2021,
+            "description": "RAM $07E5=10 outside normal [56, 205]",
+            "details": {
+              "min": 56,
+              "max": 205,
+              "value": 10
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 104,
+            "frame": null,
+            "address": 2022,
+            "description": "RAM $07E6=192 outside normal [0, 2]",
+            "details": {
+              "min": 0,
+              "max": 2,
+              "value": 192
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 104,
+            "frame": null,
+            "address": 2023,
+            "description": "RAM $07E7=180 outside normal [152, 162]",
+            "details": {
+              "min": 152,
+              "max": 162,
+              "value": 180
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 104,
+            "frame": null,
+            "address": 2025,
+            "description": "RAM $07E9=10 outside normal [41, 204]",
+            "details": {
+              "min": 41,
+              "max": 204,
+              "value": 10
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 104,
+            "frame": null,
+            "address": 2027,
+            "description": "RAM $07EB=188 outside normal [144, 170]",
+            "details": {
+              "min": 144,
+              "max": 170,
+              "value": 188
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 104,
+            "frame": null,
+            "address": 2029,
+            "description": "RAM $07ED=9 outside normal [40, 189]",
+            "details": {
+              "min": 40,
+              "max": 189,
+              "value": 9
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 104,
+            "frame": null,
+            "address": 2031,
+            "description": "RAM $07EF=180 outside normal [152, 162]",
+            "details": {
+              "min": 152,
+              "max": 162,
+              "value": 180
+            }
+          },
+          {
+            "kind": "stack_anomaly",
+            "severity": "warning",
+            "trial_id": 104,
+            "frame": 1,
+            "address": 261,
+            "description": "abnormal 6502 stack pointer SP=$05 on frame 1",
+            "details": {
+              "samples": [
+                [
+                  1,
+                  5
+                ],
+                [
+                  1,
+                  5
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  7
+                ],
+                [
+                  1,
+                  7
+                ],
+                [
+                  1,
+                  8
+                ],
+                [
+                  1,
+                  8
+                ],
+                [
+                  1,
+                  9
+                ],
+                [
+                  1,
+                  9
+                ],
+                [
+                  1,
+                  10
+                ],
+                [
+                  1,
+                  10
+                ],
+                [
+                  1,
+                  11
+                ],
+                [
+                  1,
+                  11
+                ],
+                [
+                  1,
+                  12
+                ],
+                [
+                  1,
+                  12
+                ],
+                [
+                  1,
+                  13
+                ],
+                [
+                  1,
+                  13
+                ],
+                [
+                  1,
+                  14
+                ],
+                [
+                  1,
+                  14
+                ],
+                [
+                  1,
+                  15
+                ],
+                [
+                  1,
+                  15
+                ],
+                [
+                  1,
+                  16
+                ],
+                [
+                  1,
+                  16
+                ],
+                [
+                  1,
+                  17
+                ],
+                [
+                  1,
+                  17
+                ],
+                [
+                  1,
+                  18
+                ],
+                [
+                  1,
+                  18
+                ],
+                [
+                  1,
+                  19
+                ],
+                [
+                  1,
+                  19
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "node_id": "n_ebc405c6",
+      "title": "unexpected_ram_write",
+      "kind": "anomaly",
+      "state_fingerprint": "ebc405c65e79d653",
+      "controlled_primitives": [
+        "$0007:170->181",
+        "$0008:153->150",
+        "$000C:0->128",
+        "$0045:28->25",
+        "$0046:0->224",
+        "$0055:32->101",
+        "$007E:154->155",
+        "$007F:172->184",
+        "$0080:156->152",
+        "$01EF:228->183"
+      ],
+      "checkpoint_frame": 385,
+      "suffix_entries": [
+        "|........|",
+        "|........|",
+        "|........|",
+        "|........|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|.B...D.R|",
+        "|.B...D.R|",
+        "|.B...D.R|",
+        "|.B...D.R|",
+        "|A.......|",
+        "|A.......|",
+        "|.....D.R|",
+        "|......L.|",
+        "|.....D.R|",
+        "|......L.|",
+        "|.....D.R|",
+        "|......L.|",
+        "|.....D.R|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A...UD..|",
+        "|A...UD..|",
+        "|A...UD..|",
+        "|A...UD..|",
+        "|A.......|",
+        "|A.......|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U...|",
+        "|....U...|",
+        "|A.......|"
+      ],
+      "cold_verified": false,
+      "verification_detail": "",
+      "evidence": {
+        "anomalies": [
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 67,
+            "frame": null,
+            "address": 70,
+            "description": "untouched RAM $0046 written: 0 -> 224",
+            "details": {
+              "baseline": 0,
+              "candidate": 224
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 67,
+            "frame": null,
+            "address": 127,
+            "description": "RAM $007F=184 outside normal [167, 173]",
+            "details": {
+              "min": 167,
+              "max": 173,
+              "value": 184
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 67,
+            "frame": null,
+            "address": 1815,
+            "description": "RAM $0717=173 outside normal [152, 162]",
+            "details": {
+              "min": 152,
+              "max": 162,
+              "value": 173
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 67,
+            "frame": null,
+            "address": 1819,
+            "description": "RAM $071B=181 outside normal [144, 170]",
+            "details": {
+              "min": 144,
+              "max": 170,
+              "value": 181
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 67,
+            "frame": null,
+            "address": 1823,
+            "description": "RAM $071F=173 outside normal [152, 162]",
+            "details": {
+              "min": 152,
+              "max": 162,
+              "value": 173
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 67,
+            "frame": null,
+            "address": 1827,
+            "description": "RAM $0723=181 outside normal [156, 170]",
+            "details": {
+              "min": 156,
+              "max": 170,
+              "value": 181
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 67,
+            "frame": null,
+            "address": 1831,
+            "description": "RAM $0727=176 outside normal [164, 170]",
+            "details": {
+              "min": 164,
+              "max": 170,
+              "value": 176
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 67,
+            "frame": null,
+            "address": 1835,
+            "description": "RAM $072B=168 outside normal [156, 162]",
+            "details": {
+              "min": 156,
+              "max": 162,
+              "value": 168
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 67,
+            "frame": null,
+            "address": 1839,
+            "description": "RAM $072F=176 outside normal [164, 170]",
+            "details": {
+              "min": 164,
+              "max": 170,
+              "value": 176
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 67,
+            "frame": null,
+            "address": 2007,
+            "description": "RAM $07D7=176 outside normal [163, 170]",
+            "details": {
+              "min": 163,
+              "max": 170,
+              "value": 176
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 67,
+            "frame": null,
+            "address": 2011,
+            "description": "RAM $07DB=168 outside normal [155, 162]",
+            "details": {
+              "min": 155,
+              "max": 162,
+              "value": 168
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 67,
+            "frame": null,
+            "address": 2015,
+            "description": "RAM $07DF=176 outside normal [163, 170]",
+            "details": {
+              "min": 163,
+              "max": 170,
+              "value": 176
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 67,
+            "frame": null,
+            "address": 2019,
+            "description": "RAM $07E3=180 outside normal [155, 170]",
+            "details": {
+              "min": 155,
+              "max": 170,
+              "value": 180
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 67,
+            "frame": null,
+            "address": 2021,
+            "description": "RAM $07E5=10 outside normal [56, 205]",
+            "details": {
+              "min": 56,
+              "max": 205,
+              "value": 10
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 67,
+            "frame": null,
+            "address": 2022,
+            "description": "RAM $07E6=192 outside normal [0, 2]",
+            "details": {
+              "min": 0,
+              "max": 2,
+              "value": 192
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 67,
+            "frame": null,
+            "address": 2023,
+            "description": "RAM $07E7=172 outside normal [152, 162]",
+            "details": {
+              "min": 152,
+              "max": 162,
+              "value": 172
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 67,
+            "frame": null,
+            "address": 2025,
+            "description": "RAM $07E9=10 outside normal [41, 204]",
+            "details": {
+              "min": 41,
+              "max": 204,
+              "value": 10
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 67,
+            "frame": null,
+            "address": 2027,
+            "description": "RAM $07EB=180 outside normal [144, 170]",
+            "details": {
+              "min": 144,
+              "max": 170,
+              "value": 180
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 67,
+            "frame": null,
+            "address": 2029,
+            "description": "RAM $07ED=9 outside normal [40, 189]",
+            "details": {
+              "min": 40,
+              "max": 189,
+              "value": 9
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 67,
+            "frame": null,
+            "address": 2031,
+            "description": "RAM $07EF=172 outside normal [152, 162]",
+            "details": {
+              "min": 152,
+              "max": 162,
+              "value": 172
+            }
+          },
+          {
+            "kind": "stack_anomaly",
+            "severity": "warning",
+            "trial_id": 67,
+            "frame": 1,
+            "address": 261,
+            "description": "abnormal 6502 stack pointer SP=$05 on frame 1",
+            "details": {
+              "samples": [
+                [
+                  1,
+                  5
+                ],
+                [
+                  1,
+                  5
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  7
+                ],
+                [
+                  1,
+                  7
+                ],
+                [
+                  1,
+                  8
+                ],
+                [
+                  1,
+                  8
+                ],
+                [
+                  1,
+                  9
+                ],
+                [
+                  1,
+                  9
+                ],
+                [
+                  1,
+                  10
+                ],
+                [
+                  1,
+                  10
+                ],
+                [
+                  1,
+                  11
+                ],
+                [
+                  1,
+                  11
+                ],
+                [
+                  1,
+                  12
+                ],
+                [
+                  1,
+                  12
+                ],
+                [
+                  1,
+                  13
+                ],
+                [
+                  1,
+                  13
+                ],
+                [
+                  1,
+                  14
+                ],
+                [
+                  1,
+                  14
+                ],
+                [
+                  1,
+                  15
+                ],
+                [
+                  1,
+                  15
+                ],
+                [
+                  1,
+                  16
+                ],
+                [
+                  1,
+                  16
+                ],
+                [
+                  1,
+                  17
+                ],
+                [
+                  1,
+                  17
+                ],
+                [
+                  1,
+                  18
+                ],
+                [
+                  1,
+                  18
+                ],
+                [
+                  1,
+                  19
+                ],
+                [
+                  1,
+                  19
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "node_id": "n_c8b28fcb",
+      "title": "unexpected_ram_write",
+      "kind": "anomaly",
+      "state_fingerprint": "c8b28fcb0764f3e7",
+      "controlled_primitives": [
+        "$0007:170->175",
+        "$0046:0->128",
+        "$007E:154->155",
+        "$007F:172->177",
+        "$02CF:170->175",
+        "$02E4:20->76",
+        "$0338:10->82",
+        "$0717:162->167",
+        "$071B:170->175",
+        "$071F:162->167"
+      ],
+      "checkpoint_frame": 385,
+      "suffix_entries": [
+        "|........|",
+        "|........|",
+        "|........|",
+        "|........|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|.B...D.R|",
+        "|.B...D.R|",
+        "|.B...D.R|",
+        "|.B...D.R|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A...UD..|",
+        "|A...UD..|",
+        "|A...UD..|",
+        "|A...UD..|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|"
+      ],
+      "cold_verified": false,
+      "verification_detail": "",
+      "evidence": {
+        "anomalies": [
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 5,
+            "frame": null,
+            "address": 70,
+            "description": "untouched RAM $0046 written: 0 -> 128",
+            "details": {
+              "baseline": 0,
+              "candidate": 128
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 5,
+            "frame": null,
+            "address": 1815,
+            "description": "RAM $0717=167 outside normal [152, 162]",
+            "details": {
+              "min": 152,
+              "max": 162,
+              "value": 167
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 5,
+            "frame": null,
+            "address": 1819,
+            "description": "RAM $071B=175 outside normal [144, 170]",
+            "details": {
+              "min": 144,
+              "max": 170,
+              "value": 175
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 5,
+            "frame": null,
+            "address": 1823,
+            "description": "RAM $071F=167 outside normal [152, 162]",
+            "details": {
+              "min": 152,
+              "max": 162,
+              "value": 167
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 5,
+            "frame": null,
+            "address": 1827,
+            "description": "RAM $0723=175 outside normal [156, 170]",
+            "details": {
+              "min": 156,
+              "max": 170,
+              "value": 175
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 5,
+            "frame": null,
+            "address": 1831,
+            "description": "RAM $0727=175 outside normal [164, 170]",
+            "details": {
+              "min": 164,
+              "max": 170,
+              "value": 175
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 5,
+            "frame": null,
+            "address": 1835,
+            "description": "RAM $072B=167 outside normal [156, 162]",
+            "details": {
+              "min": 156,
+              "max": 162,
+              "value": 167
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 5,
+            "frame": null,
+            "address": 1839,
+            "description": "RAM $072F=175 outside normal [164, 170]",
+            "details": {
+              "min": 164,
+              "max": 170,
+              "value": 175
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 5,
+            "frame": null,
+            "address": 2007,
+            "description": "RAM $07D7=175 outside normal [163, 170]",
+            "details": {
+              "min": 163,
+              "max": 170,
+              "value": 175
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 5,
+            "frame": null,
+            "address": 2011,
+            "description": "RAM $07DB=167 outside normal [155, 162]",
+            "details": {
+              "min": 155,
+              "max": 162,
+              "value": 167
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 5,
+            "frame": null,
+            "address": 2015,
+            "description": "RAM $07DF=175 outside normal [163, 170]",
+            "details": {
+              "min": 163,
+              "max": 170,
+              "value": 175
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 5,
+            "frame": null,
+            "address": 2019,
+            "description": "RAM $07E3=175 outside normal [155, 170]",
+            "details": {
+              "min": 155,
+              "max": 170,
+              "value": 175
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 5,
+            "frame": null,
+            "address": 2023,
+            "description": "RAM $07E7=167 outside normal [152, 162]",
+            "details": {
+              "min": 152,
+              "max": 162,
+              "value": 167
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 5,
+            "frame": null,
+            "address": 2027,
+            "description": "RAM $07EB=175 outside normal [144, 170]",
+            "details": {
+              "min": 144,
+              "max": 170,
+              "value": 175
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 5,
+            "frame": null,
+            "address": 2031,
+            "description": "RAM $07EF=167 outside normal [152, 162]",
+            "details": {
+              "min": 152,
+              "max": 162,
+              "value": 167
+            }
+          },
+          {
+            "kind": "stack_anomaly",
+            "severity": "warning",
+            "trial_id": 5,
+            "frame": 1,
+            "address": 261,
+            "description": "abnormal 6502 stack pointer SP=$05 on frame 1",
+            "details": {
+              "samples": [
+                [
+                  1,
+                  5
+                ],
+                [
+                  1,
+                  5
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  7
+                ],
+                [
+                  1,
+                  7
+                ],
+                [
+                  1,
+                  8
+                ],
+                [
+                  1,
+                  8
+                ],
+                [
+                  1,
+                  9
+                ],
+                [
+                  1,
+                  9
+                ],
+                [
+                  1,
+                  10
+                ],
+                [
+                  1,
+                  10
+                ],
+                [
+                  1,
+                  11
+                ],
+                [
+                  1,
+                  11
+                ],
+                [
+                  1,
+                  12
+                ],
+                [
+                  1,
+                  12
+                ],
+                [
+                  1,
+                  13
+                ],
+                [
+                  1,
+                  13
+                ],
+                [
+                  1,
+                  14
+                ],
+                [
+                  1,
+                  14
+                ],
+                [
+                  1,
+                  15
+                ],
+                [
+                  1,
+                  15
+                ],
+                [
+                  1,
+                  16
+                ],
+                [
+                  1,
+                  16
+                ],
+                [
+                  1,
+                  17
+                ],
+                [
+                  1,
+                  17
+                ],
+                [
+                  1,
+                  18
+                ],
+                [
+                  1,
+                  18
+                ],
+                [
+                  1,
+                  19
+                ],
+                [
+                  1,
+                  19
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "node_id": "n_1c08e868",
+      "title": "unexpected_ram_write",
+      "kind": "anomaly",
+      "state_fingerprint": "1c08e8688620f9f3",
+      "controlled_primitives": [
+        "$0007:170->166",
+        "$0008:153->151",
+        "$000C:0->2",
+        "$000D:128->66",
+        "$001C:24->22",
+        "$0042:1->0",
+        "$0045:28->27",
+        "$0046:0->128",
+        "$0052:32->12",
+        "$0055:32->101"
+      ],
+      "checkpoint_frame": 385,
+      "suffix_entries": [
+        "|........|",
+        "|........|",
+        "|A....DL.|",
+        "|A....DL.|",
+        "|A....DL.|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A...U.L.|",
+        "|A...U.L.|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|.B.....R|",
+        "|.B.....R|",
+        "|.B....L.|"
+      ],
+      "cold_verified": false,
+      "verification_detail": "",
+      "evidence": {
+        "anomalies": [
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 69,
+            "frame": null,
+            "address": 70,
+            "description": "untouched RAM $0046 written: 0 -> 128",
+            "details": {
+              "baseline": 0,
+              "candidate": 128
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 69,
+            "frame": null,
+            "address": 82,
+            "description": "RAM $0052=12 outside normal [20, 32]",
+            "details": {
+              "min": 20,
+              "max": 32,
+              "value": 12
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 69,
+            "frame": null,
+            "address": 113,
+            "description": "RAM $0071=60 outside normal [90, 198]",
+            "details": {
+              "min": 90,
+              "max": 198,
+              "value": 60
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 69,
+            "frame": null,
+            "address": 887,
+            "description": "RAM $0377=60 outside normal [90, 198]",
+            "details": {
+              "min": 90,
+              "max": 198,
+              "value": 60
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 69,
+            "frame": null,
+            "address": 950,
+            "description": "RAM $03B6=29 outside normal [1, 5]",
+            "details": {
+              "min": 1,
+              "max": 5,
+              "value": 29
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 69,
+            "frame": null,
+            "address": 1661,
+            "description": "untouched RAM $067D written: 8 -> 9",
+            "details": {
+              "baseline": 8,
+              "candidate": 9
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 69,
+            "frame": null,
+            "address": 1813,
+            "description": "RAM $0715=1 outside normal [40, 189]",
+            "details": {
+              "min": 40,
+              "max": 189,
+              "value": 1
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 69,
+            "frame": null,
+            "address": 1817,
+            "description": "RAM $0719=2 outside normal [41, 204]",
+            "details": {
+              "min": 41,
+              "max": 204,
+              "value": 2
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 69,
+            "frame": null,
+            "address": 1821,
+            "description": "RAM $071D=2 outside normal [56, 205]",
+            "details": {
+              "min": 56,
+              "max": 205,
+              "value": 2
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 69,
+            "frame": null,
+            "address": 1822,
+            "description": "RAM $071E=192 outside normal [0, 2]",
+            "details": {
+              "min": 0,
+              "max": 2,
+              "value": 192
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 69,
+            "frame": null,
+            "address": 2021,
+            "description": "RAM $07E5=2 outside normal [56, 205]",
+            "details": {
+              "min": 56,
+              "max": 205,
+              "value": 2
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 69,
+            "frame": null,
+            "address": 2022,
+            "description": "RAM $07E6=192 outside normal [0, 2]",
+            "details": {
+              "min": 0,
+              "max": 2,
+              "value": 192
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 69,
+            "frame": null,
+            "address": 2025,
+            "description": "RAM $07E9=2 outside normal [41, 204]",
+            "details": {
+              "min": 41,
+              "max": 204,
+              "value": 2
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 69,
+            "frame": null,
+            "address": 2029,
+            "description": "RAM $07ED=1 outside normal [40, 189]",
+            "details": {
+              "min": 40,
+              "max": 189,
+              "value": 1
+            }
+          },
+          {
+            "kind": "stack_anomaly",
+            "severity": "warning",
+            "trial_id": 69,
+            "frame": 1,
+            "address": 261,
+            "description": "abnormal 6502 stack pointer SP=$05 on frame 1",
+            "details": {
+              "samples": [
+                [
+                  1,
+                  5
+                ],
+                [
+                  1,
+                  5
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  7
+                ],
+                [
+                  1,
+                  7
+                ],
+                [
+                  1,
+                  8
+                ],
+                [
+                  1,
+                  8
+                ],
+                [
+                  1,
+                  9
+                ],
+                [
+                  1,
+                  9
+                ],
+                [
+                  1,
+                  10
+                ],
+                [
+                  1,
+                  10
+                ],
+                [
+                  1,
+                  11
+                ],
+                [
+                  1,
+                  11
+                ],
+                [
+                  1,
+                  12
+                ],
+                [
+                  1,
+                  12
+                ],
+                [
+                  1,
+                  13
+                ],
+                [
+                  1,
+                  13
+                ],
+                [
+                  1,
+                  14
+                ],
+                [
+                  1,
+                  14
+                ],
+                [
+                  1,
+                  15
+                ],
+                [
+                  1,
+                  15
+                ],
+                [
+                  1,
+                  16
+                ],
+                [
+                  1,
+                  16
+                ],
+                [
+                  1,
+                  17
+                ],
+                [
+                  1,
+                  17
+                ],
+                [
+                  1,
+                  18
+                ],
+                [
+                  1,
+                  18
+                ],
+                [
+                  1,
+                  19
+                ],
+                [
+                  1,
+                  19
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "node_id": "n_da207cc7",
+      "title": "unexpected_ram_write",
+      "kind": "anomaly",
+      "state_fingerprint": "da207cc78037b1dc",
+      "controlled_primitives": [
+        "$0007:170->164",
+        "$0008:153->150",
+        "$000C:0->128",
+        "$0045:28->25",
+        "$0046:0->128",
+        "$0055:32->101",
+        "$007F:172->167",
+        "$0080:156->152",
+        "$01EF:228->183",
+        "$01F1:31->201"
+      ],
+      "checkpoint_frame": 385,
+      "suffix_entries": [
+        "|........|",
+        "|........|",
+        "|........|",
+        "|........|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.....LR|",
+        "|A.....LR|",
+        "|A.....LR|",
+        "|A.....LR|",
+        "|A.....LR|",
+        "|A.....LR|",
+        "|A.....LR|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|......LR|",
+        "|......LR|",
+        "|......LR|",
+        "|.......R|",
+        "|.......R|",
+        "|.......R|",
+        "|.......R|",
+        "|.......R|",
+        "|.......R|",
+        "|A.......|"
+      ],
+      "cold_verified": false,
+      "verification_detail": "",
+      "evidence": {
+        "anomalies": [
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 27,
+            "frame": null,
+            "address": 70,
+            "description": "untouched RAM $0046 written: 0 -> 128",
+            "details": {
+              "baseline": 0,
+              "candidate": 128
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 27,
+            "frame": null,
+            "address": 2021,
+            "description": "RAM $07E5=10 outside normal [56, 205]",
+            "details": {
+              "min": 56,
+              "max": 205,
+              "value": 10
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 27,
+            "frame": null,
+            "address": 2022,
+            "description": "RAM $07E6=192 outside normal [0, 2]",
+            "details": {
+              "min": 0,
+              "max": 2,
+              "value": 192
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 27,
+            "frame": null,
+            "address": 2025,
+            "description": "RAM $07E9=10 outside normal [41, 204]",
+            "details": {
+              "min": 41,
+              "max": 204,
+              "value": 10
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 27,
+            "frame": null,
+            "address": 2029,
+            "description": "RAM $07ED=9 outside normal [40, 189]",
+            "details": {
+              "min": 40,
+              "max": 189,
+              "value": 9
+            }
+          },
+          {
+            "kind": "stack_anomaly",
+            "severity": "warning",
+            "trial_id": 27,
+            "frame": 1,
+            "address": 261,
+            "description": "abnormal 6502 stack pointer SP=$05 on frame 1",
+            "details": {
+              "samples": [
+                [
+                  1,
+                  5
+                ],
+                [
+                  1,
+                  5
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  7
+                ],
+                [
+                  1,
+                  7
+                ],
+                [
+                  1,
+                  8
+                ],
+                [
+                  1,
+                  8
+                ],
+                [
+                  1,
+                  9
+                ],
+                [
+                  1,
+                  9
+                ],
+                [
+                  1,
+                  10
+                ],
+                [
+                  1,
+                  10
+                ],
+                [
+                  1,
+                  11
+                ],
+                [
+                  1,
+                  11
+                ],
+                [
+                  1,
+                  12
+                ],
+                [
+                  1,
+                  12
+                ],
+                [
+                  1,
+                  13
+                ],
+                [
+                  1,
+                  13
+                ],
+                [
+                  1,
+                  14
+                ],
+                [
+                  1,
+                  14
+                ],
+                [
+                  1,
+                  15
+                ],
+                [
+                  1,
+                  15
+                ],
+                [
+                  1,
+                  16
+                ],
+                [
+                  1,
+                  16
+                ],
+                [
+                  1,
+                  17
+                ],
+                [
+                  1,
+                  17
+                ],
+                [
+                  1,
+                  18
+                ],
+                [
+                  1,
+                  18
+                ],
+                [
+                  1,
+                  19
+                ],
+                [
+                  1,
+                  19
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "node_id": "n_266481c9",
+      "title": "unexpected_ram_write",
+      "kind": "anomaly",
+      "state_fingerprint": "266481c9ceb31e00",
+      "controlled_primitives": [
+        "$0007:170->160",
+        "$0008:153->152",
+        "$001C:24->23",
+        "$0046:0->128",
+        "$0055:32->101",
+        "$007F:172->162",
+        "$0080:156->149",
+        "$012E:1->3",
+        "$01ED:201->183",
+        "$01EE:1->253"
+      ],
+      "checkpoint_frame": 385,
+      "suffix_entries": [
+        "|........|",
+        "|A.....L.|",
+        "|....U..R|",
+        "|........|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|.....DLR|",
+        "|.....DLR|",
+        "|.....DLR|",
+        "|.....DLR|",
+        "|.....DLR|",
+        "|.....DLR|",
+        "|.....DLR|",
+        "|.....DLR|",
+        "|.....DLR|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|"
+      ],
+      "cold_verified": false,
+      "verification_detail": "",
+      "evidence": {
+        "anomalies": [
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 56,
+            "frame": null,
+            "address": 70,
+            "description": "untouched RAM $0046 written: 0 -> 128",
+            "details": {
+              "baseline": 0,
+              "candidate": 128
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 56,
+            "frame": null,
+            "address": 127,
+            "description": "RAM $007F=162 outside normal [167, 173]",
+            "details": {
+              "min": 167,
+              "max": 173,
+              "value": 162
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 56,
+            "frame": null,
+            "address": 740,
+            "description": "RAM $02E4=0 outside normal [16, 248]",
+            "details": {
+              "min": 16,
+              "max": 248,
+              "value": 0
+            }
+          },
+          {
+            "kind": "stack_anomaly",
+            "severity": "warning",
+            "trial_id": 56,
+            "frame": 1,
+            "address": 261,
+            "description": "abnormal 6502 stack pointer SP=$05 on frame 1",
+            "details": {
+              "samples": [
+                [
+                  1,
+                  5
+                ],
+                [
+                  1,
+                  5
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  7
+                ],
+                [
+                  1,
+                  7
+                ],
+                [
+                  1,
+                  8
+                ],
+                [
+                  1,
+                  8
+                ],
+                [
+                  1,
+                  9
+                ],
+                [
+                  1,
+                  9
+                ],
+                [
+                  1,
+                  10
+                ],
+                [
+                  1,
+                  10
+                ],
+                [
+                  1,
+                  11
+                ],
+                [
+                  1,
+                  11
+                ],
+                [
+                  1,
+                  12
+                ],
+                [
+                  1,
+                  12
+                ],
+                [
+                  1,
+                  13
+                ],
+                [
+                  1,
+                  13
+                ],
+                [
+                  1,
+                  14
+                ],
+                [
+                  1,
+                  14
+                ],
+                [
+                  1,
+                  15
+                ],
+                [
+                  1,
+                  15
+                ],
+                [
+                  1,
+                  16
+                ],
+                [
+                  1,
+                  16
+                ],
+                [
+                  1,
+                  17
+                ],
+                [
+                  1,
+                  17
+                ],
+                [
+                  1,
+                  18
+                ],
+                [
+                  1,
+                  18
+                ],
+                [
+                  1,
+                  19
+                ],
+                [
+                  1,
+                  19
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "node_id": "n_244b6953",
+      "title": "unexpected_ram_write",
+      "kind": "anomaly",
+      "state_fingerprint": "244b69532dec0a8c",
+      "controlled_primitives": [
+        "$0007:170->166",
+        "$0008:153->152",
+        "$001C:24->23",
+        "$0045:28->29",
+        "$0046:0->128",
+        "$0055:32->101",
+        "$007F:172->168",
+        "$0080:156->149",
+        "$012E:1->3",
+        "$01ED:201->183"
+      ],
+      "checkpoint_frame": 385,
+      "suffix_entries": [
+        "|........|",
+        "|A.....L.|",
+        "|....U..R|",
+        "|........|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|.....DLR|",
+        "|.....DLR|",
+        "|.....DLR|",
+        "|.....DLR|",
+        "|.....DLR|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|"
+      ],
+      "cold_verified": false,
+      "verification_detail": "",
+      "evidence": {
+        "anomalies": [
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 21,
+            "frame": null,
+            "address": 70,
+            "description": "untouched RAM $0046 written: 0 -> 128",
+            "details": {
+              "baseline": 0,
+              "candidate": 128
+            }
+          },
+          {
+            "kind": "stack_anomaly",
+            "severity": "warning",
+            "trial_id": 21,
+            "frame": 1,
+            "address": 261,
+            "description": "abnormal 6502 stack pointer SP=$05 on frame 1",
+            "details": {
+              "samples": [
+                [
+                  1,
+                  5
+                ],
+                [
+                  1,
+                  5
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  7
+                ],
+                [
+                  1,
+                  7
+                ],
+                [
+                  1,
+                  8
+                ],
+                [
+                  1,
+                  8
+                ],
+                [
+                  1,
+                  9
+                ],
+                [
+                  1,
+                  9
+                ],
+                [
+                  1,
+                  10
+                ],
+                [
+                  1,
+                  10
+                ],
+                [
+                  1,
+                  11
+                ],
+                [
+                  1,
+                  11
+                ],
+                [
+                  1,
+                  12
+                ],
+                [
+                  1,
+                  12
+                ],
+                [
+                  1,
+                  13
+                ],
+                [
+                  1,
+                  13
+                ],
+                [
+                  1,
+                  14
+                ],
+                [
+                  1,
+                  14
+                ],
+                [
+                  1,
+                  15
+                ],
+                [
+                  1,
+                  15
+                ],
+                [
+                  1,
+                  16
+                ],
+                [
+                  1,
+                  16
+                ],
+                [
+                  1,
+                  17
+                ],
+                [
+                  1,
+                  17
+                ],
+                [
+                  1,
+                  18
+                ],
+                [
+                  1,
+                  18
+                ],
+                [
+                  1,
+                  19
+                ],
+                [
+                  1,
+                  19
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "node_id": "n_8c5ad883",
+      "title": "unexpected_ram_write",
+      "kind": "anomaly",
+      "state_fingerprint": "8c5ad883a742b550",
+      "controlled_primitives": [
+        "$0000:0->1",
+        "$0007:170->163",
+        "$0008:153->152",
+        "$0045:28->27",
+        "$0046:0->128",
+        "$007F:172->165",
+        "$0080:156->155",
+        "$01F2:139->209",
+        "$01F3:183->167",
+        "$0231:36->51"
+      ],
+      "checkpoint_frame": 385,
+      "suffix_entries": [
+        "|........|",
+        "|........|",
+        "|........|",
+        "|........|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.....LR|",
+        "|A.....LR|",
+        "|A.....LR|",
+        "|A.....LR|",
+        "|A.....LR|",
+        "|A.....LR|",
+        "|A.....LR|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|.....D..|",
+        "|.....D..|",
+        "|.....D..|",
+        "|.....D..|",
+        "|A.......|",
+        "|A.......|"
+      ],
+      "cold_verified": false,
+      "verification_detail": "",
+      "evidence": {
+        "anomalies": [
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 1,
+            "frame": null,
+            "address": 70,
+            "description": "untouched RAM $0046 written: 0 -> 128",
+            "details": {
+              "baseline": 0,
+              "candidate": 128
+            }
+          },
+          {
+            "kind": "stack_anomaly",
+            "severity": "warning",
+            "trial_id": 1,
+            "frame": 1,
+            "address": 261,
+            "description": "abnormal 6502 stack pointer SP=$05 on frame 1",
+            "details": {
+              "samples": [
+                [
+                  1,
+                  5
+                ],
+                [
+                  1,
+                  5
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  7
+                ],
+                [
+                  1,
+                  7
+                ],
+                [
+                  1,
+                  8
+                ],
+                [
+                  1,
+                  8
+                ],
+                [
+                  1,
+                  9
+                ],
+                [
+                  1,
+                  9
+                ],
+                [
+                  1,
+                  10
+                ],
+                [
+                  1,
+                  10
+                ],
+                [
+                  1,
+                  11
+                ],
+                [
+                  1,
+                  11
+                ],
+                [
+                  1,
+                  12
+                ],
+                [
+                  1,
+                  12
+                ],
+                [
+                  1,
+                  13
+                ],
+                [
+                  1,
+                  13
+                ],
+                [
+                  1,
+                  14
+                ],
+                [
+                  1,
+                  14
+                ],
+                [
+                  1,
+                  15
+                ],
+                [
+                  1,
+                  15
+                ],
+                [
+                  1,
+                  16
+                ],
+                [
+                  1,
+                  16
+                ],
+                [
+                  1,
+                  17
+                ],
+                [
+                  1,
+                  17
+                ],
+                [
+                  1,
+                  18
+                ],
+                [
+                  1,
+                  18
+                ],
+                [
+                  1,
+                  19
+                ],
+                [
+                  1,
+                  19
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "node_id": "n_ae53352d",
+      "title": "unexpected_ram_write",
+      "kind": "anomaly",
+      "state_fingerprint": "ae53352dd16b3c82",
+      "controlled_primitives": [
+        "$0007:170->172",
+        "$0008:153->149",
+        "$0045:28->24",
+        "$0046:0->128",
+        "$007F:172->174",
+        "$0080:156->152",
+        "$01F2:139->209",
+        "$01F3:183->167",
+        "$02CF:170->172",
+        "$02E4:20->108"
+      ],
+      "checkpoint_frame": 385,
+      "suffix_entries": [
+        "|........|",
+        "|........|",
+        "|........|",
+        "|........|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|.B......|",
+        "|.B......|",
+        "|.B......|",
+        "|.B......|",
+        "|.B......|",
+        "|.B......|",
+        "|.B......|",
+        "|.B......|",
+        "|.B.....R|",
+        "|.B.....R|",
+        "|.B.....R|",
+        "|.B.....R|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|"
+      ],
+      "cold_verified": false,
+      "verification_detail": "",
+      "evidence": {
+        "anomalies": [
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 2,
+            "frame": null,
+            "address": 70,
+            "description": "untouched RAM $0046 written: 0 -> 128",
+            "details": {
+              "baseline": 0,
+              "candidate": 128
+            }
+          },
+          {
+            "kind": "stack_anomaly",
+            "severity": "warning",
+            "trial_id": 2,
+            "frame": 1,
+            "address": 261,
+            "description": "abnormal 6502 stack pointer SP=$05 on frame 1",
+            "details": {
+              "samples": [
+                [
+                  1,
+                  5
+                ],
+                [
+                  1,
+                  5
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  6
+                ],
+                [
+                  1,
+                  7
+                ],
+                [
+                  1,
+                  7
+                ],
+                [
+                  1,
+                  8
+                ],
+                [
+                  1,
+                  8
+                ],
+                [
+                  1,
+                  9
+                ],
+                [
+                  1,
+                  9
+                ],
+                [
+                  1,
+                  10
+                ],
+                [
+                  1,
+                  10
+                ],
+                [
+                  1,
+                  11
+                ],
+                [
+                  1,
+                  11
+                ],
+                [
+                  1,
+                  12
+                ],
+                [
+                  1,
+                  12
+                ],
+                [
+                  1,
+                  13
+                ],
+                [
+                  1,
+                  13
+                ],
+                [
+                  1,
+                  14
+                ],
+                [
+                  1,
+                  14
+                ],
+                [
+                  1,
+                  15
+                ],
+                [
+                  1,
+                  15
+                ],
+                [
+                  1,
+                  16
+                ],
+                [
+                  1,
+                  16
+                ],
+                [
+                  1,
+                  17
+                ],
+                [
+                  1,
+                  17
+                ],
+                [
+                  1,
+                  18
+                ],
+                [
+                  1,
+                  18
+                ],
+                [
+                  1,
+                  19
+                ],
+                [
+                  1,
+                  19
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "edges": []
+}

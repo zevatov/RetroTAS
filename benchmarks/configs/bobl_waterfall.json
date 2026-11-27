@@ -1,0 +1,20 @@
+{
+  "name": "bobl-waterfall-visual",
+  "game": "~/Downloads/böbl-1.1.nes",
+  "movie": "results/bobl-waterfall/offset-+0.txt",
+  "hold": {
+    "column": 1,
+    "start": 389,
+    "length": 46,
+    "min_offset": -8,
+    "max_offset": 8
+  },
+  "pad_idle_to_frame": 545,
+  "verify": 10,
+  "target": {
+    "kind": "visual_crop",
+    "region_xywh": [2, 25, 60, 64],
+    "sha256_tga_bgra_top_row_first": "96b425bec422681f2c7a22b41f97e7af1a75600225a7d76a3c606be508214bb0",
+    "observed_completed_frames": [460, 545]
+  }
+}

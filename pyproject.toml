@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "retrotas"
+version = "0.2.0"
+description = "Universal emulator connector, 6502 static-to-TAS bridge, and automated speedrun glitch hunter"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+dependencies = [
+    "mcp>=1.0",
+]
+
+[project.optional-dependencies]
+analysis = [
+    "z3-solver>=4.12",
+    "r2pipe>=1.9",
+    "capstone>=5.0",
+]
+dev = [
+    "mypy>=1.10",
+]
+
+[project.scripts]
+retrotas = "retrotas.cli:main"
+retrotas-mcp = "retrotas.mcp_server:main"
+
+[tool.setuptools]
+py-modules = ["timing_sweep"]
+
+[tool.setuptools.packages.find]
+include = ["retrotas*"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+warn_unused_ignores = true

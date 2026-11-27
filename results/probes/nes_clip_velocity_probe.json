@@ -1,0 +1,59 @@
+{
+  "name": "nes_clip_velocity_probe",
+  "description": "Detects horizontal velocity jump / wall-clip flag anomaly in clip-bounds.nes",
+  "watches": [
+    {
+      "name": "ram_0010",
+      "domain": "RAM",
+      "address": 16,
+      "width": 1,
+      "signed": false,
+      "big_endian": false
+    },
+    {
+      "name": "ram_0011",
+      "domain": "RAM",
+      "address": 17,
+      "width": 1,
+      "signed": false,
+      "big_endian": false
+    },
+    {
+      "name": "ram_0013",
+      "domain": "RAM",
+      "address": 19,
+      "width": 1,
+      "signed": false,
+      "big_endian": false
+    },
+    {
+      "name": "ram_0014",
+      "domain": "RAM",
+      "address": 20,
+      "width": 1,
+      "signed": false,
+      "big_endian": false
+    }
+  ],
+  "invariants": [
+    {
+      "name": "max_vx_normal",
+      "watch": "ram_0011",
+      "op": "le",
+      "value": 3,
+      "upper": 0,
+      "severity": "warning"
+    },
+    {
+      "name": "no_clip_flag",
+      "watch": "ram_0014",
+      "op": "eq",
+      "value": 0,
+      "upper": 0,
+      "severity": "critical"
+    }
+  ],
+  "tags": [],
+  "calibrated": true,
+  "calibration_note": "calibrated: 10 bug hits, 0 false positives"
+}

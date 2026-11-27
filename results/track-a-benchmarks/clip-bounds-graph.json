@@ -1,0 +1,1817 @@
+{
+  "node_count": 12,
+  "edge_count": 0,
+  "max_chain_depth": 1,
+  "nodes": [
+    {
+      "node_id": "n_c3514f69",
+      "title": "range_outlier",
+      "kind": "anomaly",
+      "state_fingerprint": "c3514f695bc07467",
+      "controlled_primitives": [
+        "$0000:30->29",
+        "$0002:1->193",
+        "$0010:63->80",
+        "$0011:0->3",
+        "$0012:0->1",
+        "$0013:0->1",
+        "$0014:0->1",
+        "$0015:16->9"
+      ],
+      "checkpoint_frame": 15,
+      "suffix_entries": [
+        "|AB......|",
+        "|AB......|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|.......R|",
+        "|.......R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|AB.....R|",
+        "|AB.....R|"
+      ],
+      "cold_verified": false,
+      "verification_detail": "",
+      "evidence": {
+        "anomalies": [
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 380,
+            "frame": 14,
+            "address": 16,
+            "description": "RAM $0010=71 outside normal [59, 63]",
+            "details": {
+              "min": 59,
+              "max": 63,
+              "value": 71
+            }
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "trial_id": 380,
+            "frame": 14,
+            "address": 16,
+            "description": "RAM $0010 jumped by 8 (63 -> 71, normal max delta 3)",
+            "details": {
+              "prev": 63,
+              "value": 71,
+              "delta": 8,
+              "normal_max_delta": 3
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 380,
+            "frame": 14,
+            "address": 17,
+            "description": "RAM $0011=8 outside normal [0, 3]",
+            "details": {
+              "min": 0,
+              "max": 3,
+              "value": 8
+            }
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "trial_id": 380,
+            "frame": 14,
+            "address": 17,
+            "description": "RAM $0011 jumped by 8 (0 -> 8, normal max delta 3)",
+            "details": {
+              "prev": 0,
+              "value": 8,
+              "delta": 8,
+              "normal_max_delta": 3
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 380,
+            "frame": null,
+            "address": 2,
+            "description": "untouched RAM $0002 written: 1 -> 193",
+            "details": {
+              "baseline": 1,
+              "candidate": 193
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 380,
+            "frame": null,
+            "address": 18,
+            "description": "untouched RAM $0012 written: 0 -> 1",
+            "details": {
+              "baseline": 0,
+              "candidate": 1
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 380,
+            "frame": null,
+            "address": 19,
+            "description": "untouched RAM $0013 written: 0 -> 1",
+            "details": {
+              "baseline": 0,
+              "candidate": 1
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 380,
+            "frame": null,
+            "address": 20,
+            "description": "untouched RAM $0014 written: 0 -> 1",
+            "details": {
+              "baseline": 0,
+              "candidate": 1
+            }
+          },
+          {
+            "kind": "new_code_coverage",
+            "severity": "info",
+            "trial_id": 380,
+            "frame": null,
+            "address": 49254,
+            "description": "12 new PRG PCs reached (first $C066)",
+            "details": {
+              "new_pcs": [
+                49254,
+                49256,
+                49258,
+                49260,
+                49262,
+                49264,
+                49266,
+                49268,
+                49324,
+                49326,
+                49334,
+                49336
+              ],
+              "count": 12
+            }
+          }
+        ]
+      }
+    },
+    {
+      "node_id": "n_0e3ef534",
+      "title": "range_outlier",
+      "kind": "anomaly",
+      "state_fingerprint": "0e3ef53448abe85f",
+      "controlled_primitives": [
+        "$0000:30->22",
+        "$0002:1->193",
+        "$0010:63->80",
+        "$0011:0->3",
+        "$0012:0->3",
+        "$0013:0->1",
+        "$0014:0->1",
+        "$0015:16->1"
+      ],
+      "checkpoint_frame": 15,
+      "suffix_entries": [
+        "|AB......|",
+        "|AB......|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|.B......|",
+        "|AB.....R|",
+        "|A......R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|.......R|",
+        "|.......R|",
+        "|.......R|",
+        "|.......R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|"
+      ],
+      "cold_verified": false,
+      "verification_detail": "",
+      "evidence": {
+        "anomalies": [
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 392,
+            "frame": 7,
+            "address": 16,
+            "description": "RAM $0010=71 outside normal [59, 63]",
+            "details": {
+              "min": 59,
+              "max": 63,
+              "value": 71
+            }
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "trial_id": 392,
+            "frame": 7,
+            "address": 16,
+            "description": "RAM $0010 jumped by 8 (63 -> 71, normal max delta 3)",
+            "details": {
+              "prev": 63,
+              "value": 71,
+              "delta": 8,
+              "normal_max_delta": 3
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 392,
+            "frame": 7,
+            "address": 17,
+            "description": "RAM $0011=8 outside normal [0, 3]",
+            "details": {
+              "min": 0,
+              "max": 3,
+              "value": 8
+            }
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "trial_id": 392,
+            "frame": 7,
+            "address": 17,
+            "description": "RAM $0011 jumped by 8 (0 -> 8, normal max delta 3)",
+            "details": {
+              "prev": 0,
+              "value": 8,
+              "delta": 8,
+              "normal_max_delta": 3
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 392,
+            "frame": null,
+            "address": 2,
+            "description": "untouched RAM $0002 written: 1 -> 193",
+            "details": {
+              "baseline": 1,
+              "candidate": 193
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 392,
+            "frame": null,
+            "address": 18,
+            "description": "untouched RAM $0012 written: 0 -> 3",
+            "details": {
+              "baseline": 0,
+              "candidate": 3
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 392,
+            "frame": null,
+            "address": 19,
+            "description": "untouched RAM $0013 written: 0 -> 1",
+            "details": {
+              "baseline": 0,
+              "candidate": 1
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 392,
+            "frame": null,
+            "address": 20,
+            "description": "untouched RAM $0014 written: 0 -> 1",
+            "details": {
+              "baseline": 0,
+              "candidate": 1
+            }
+          },
+          {
+            "kind": "new_code_coverage",
+            "severity": "info",
+            "trial_id": 392,
+            "frame": null,
+            "address": 49254,
+            "description": "8 new PRG PCs reached (first $C066)",
+            "details": {
+              "new_pcs": [
+                49254,
+                49256,
+                49258,
+                49260,
+                49262,
+                49264,
+                49266,
+                49268
+              ],
+              "count": 8
+            }
+          }
+        ]
+      }
+    },
+    {
+      "node_id": "n_f41482ca",
+      "title": "range_outlier",
+      "kind": "anomaly",
+      "state_fingerprint": "f41482ca854a8502",
+      "controlled_primitives": [
+        "$0000:30->26",
+        "$0002:1->129",
+        "$0010:63->80",
+        "$0011:0->3",
+        "$0013:0->1",
+        "$0014:0->1",
+        "$0015:16->6"
+      ],
+      "checkpoint_frame": 15,
+      "suffix_entries": [
+        "|AB......|",
+        "|AB......|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|"
+      ],
+      "cold_verified": false,
+      "verification_detail": "",
+      "evidence": {
+        "anomalies": [
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 31,
+            "frame": 11,
+            "address": 16,
+            "description": "RAM $0010=71 outside normal [59, 63]",
+            "details": {
+              "min": 59,
+              "max": 63,
+              "value": 71
+            }
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "trial_id": 31,
+            "frame": 11,
+            "address": 16,
+            "description": "RAM $0010 jumped by 8 (63 -> 71, normal max delta 3)",
+            "details": {
+              "prev": 63,
+              "value": 71,
+              "delta": 8,
+              "normal_max_delta": 3
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 31,
+            "frame": 11,
+            "address": 17,
+            "description": "RAM $0011=8 outside normal [0, 3]",
+            "details": {
+              "min": 0,
+              "max": 3,
+              "value": 8
+            }
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "trial_id": 31,
+            "frame": 11,
+            "address": 17,
+            "description": "RAM $0011 jumped by 8 (0 -> 8, normal max delta 3)",
+            "details": {
+              "prev": 0,
+              "value": 8,
+              "delta": 8,
+              "normal_max_delta": 3
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 31,
+            "frame": null,
+            "address": 2,
+            "description": "untouched RAM $0002 written: 1 -> 129",
+            "details": {
+              "baseline": 1,
+              "candidate": 129
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 31,
+            "frame": null,
+            "address": 19,
+            "description": "untouched RAM $0013 written: 0 -> 1",
+            "details": {
+              "baseline": 0,
+              "candidate": 1
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 31,
+            "frame": null,
+            "address": 20,
+            "description": "untouched RAM $0014 written: 0 -> 1",
+            "details": {
+              "baseline": 0,
+              "candidate": 1
+            }
+          },
+          {
+            "kind": "new_code_coverage",
+            "severity": "info",
+            "trial_id": 31,
+            "frame": null,
+            "address": 49254,
+            "description": "8 new PRG PCs reached (first $C066)",
+            "details": {
+              "new_pcs": [
+                49254,
+                49256,
+                49258,
+                49260,
+                49262,
+                49264,
+                49266,
+                49268
+              ],
+              "count": 8
+            }
+          }
+        ]
+      }
+    },
+    {
+      "node_id": "n_3fcae3aa",
+      "title": "range_outlier",
+      "kind": "anomaly",
+      "state_fingerprint": "3fcae3aa07aceae3",
+      "controlled_primitives": [
+        "$0000:30->22",
+        "$0002:1->129",
+        "$0010:63->80",
+        "$0011:0->3",
+        "$0013:0->1",
+        "$0014:0->1",
+        "$0015:16->3"
+      ],
+      "checkpoint_frame": 15,
+      "suffix_entries": [
+        "|AB.....R|",
+        "|.B......|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|A......R|",
+        "|A......R|",
+        "|AB.....R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|........|",
+        "|........|",
+        "|........|",
+        "|........|"
+      ],
+      "cold_verified": false,
+      "verification_detail": "",
+      "evidence": {
+        "anomalies": [
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 399,
+            "frame": 7,
+            "address": 16,
+            "description": "RAM $0010=71 outside normal [59, 63]",
+            "details": {
+              "min": 59,
+              "max": 63,
+              "value": 71
+            }
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "trial_id": 399,
+            "frame": 7,
+            "address": 16,
+            "description": "RAM $0010 jumped by 8 (63 -> 71, normal max delta 3)",
+            "details": {
+              "prev": 63,
+              "value": 71,
+              "delta": 8,
+              "normal_max_delta": 3
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 399,
+            "frame": 7,
+            "address": 17,
+            "description": "RAM $0011=8 outside normal [0, 3]",
+            "details": {
+              "min": 0,
+              "max": 3,
+              "value": 8
+            }
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "trial_id": 399,
+            "frame": 7,
+            "address": 17,
+            "description": "RAM $0011 jumped by 8 (0 -> 8, normal max delta 3)",
+            "details": {
+              "prev": 0,
+              "value": 8,
+              "delta": 8,
+              "normal_max_delta": 3
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 399,
+            "frame": null,
+            "address": 2,
+            "description": "untouched RAM $0002 written: 1 -> 129",
+            "details": {
+              "baseline": 1,
+              "candidate": 129
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 399,
+            "frame": null,
+            "address": 19,
+            "description": "untouched RAM $0013 written: 0 -> 1",
+            "details": {
+              "baseline": 0,
+              "candidate": 1
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 399,
+            "frame": null,
+            "address": 20,
+            "description": "untouched RAM $0014 written: 0 -> 1",
+            "details": {
+              "baseline": 0,
+              "candidate": 1
+            }
+          },
+          {
+            "kind": "new_code_coverage",
+            "severity": "info",
+            "trial_id": 399,
+            "frame": null,
+            "address": 49254,
+            "description": "8 new PRG PCs reached (first $C066)",
+            "details": {
+              "new_pcs": [
+                49254,
+                49256,
+                49258,
+                49260,
+                49262,
+                49264,
+                49266,
+                49268
+              ],
+              "count": 8
+            }
+          }
+        ]
+      }
+    },
+    {
+      "node_id": "n_5257002d",
+      "title": "range_outlier",
+      "kind": "anomaly",
+      "state_fingerprint": "5257002d79c51e20",
+      "controlled_primitives": [
+        "$0000:30->23",
+        "$0002:1->129",
+        "$0010:63->80",
+        "$0011:0->3",
+        "$0013:0->1",
+        "$0014:0->1",
+        "$0015:16->5"
+      ],
+      "checkpoint_frame": 15,
+      "suffix_entries": [
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|........|",
+        "|........|",
+        "|........|"
+      ],
+      "cold_verified": false,
+      "verification_detail": "",
+      "evidence": {
+        "anomalies": [
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 396,
+            "frame": 8,
+            "address": 16,
+            "description": "RAM $0010=71 outside normal [59, 63]",
+            "details": {
+              "min": 59,
+              "max": 63,
+              "value": 71
+            }
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "trial_id": 396,
+            "frame": 8,
+            "address": 16,
+            "description": "RAM $0010 jumped by 8 (63 -> 71, normal max delta 3)",
+            "details": {
+              "prev": 63,
+              "value": 71,
+              "delta": 8,
+              "normal_max_delta": 3
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 396,
+            "frame": 8,
+            "address": 17,
+            "description": "RAM $0011=8 outside normal [0, 3]",
+            "details": {
+              "min": 0,
+              "max": 3,
+              "value": 8
+            }
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "trial_id": 396,
+            "frame": 8,
+            "address": 17,
+            "description": "RAM $0011 jumped by 8 (0 -> 8, normal max delta 3)",
+            "details": {
+              "prev": 0,
+              "value": 8,
+              "delta": 8,
+              "normal_max_delta": 3
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 396,
+            "frame": null,
+            "address": 2,
+            "description": "untouched RAM $0002 written: 1 -> 129",
+            "details": {
+              "baseline": 1,
+              "candidate": 129
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 396,
+            "frame": null,
+            "address": 19,
+            "description": "untouched RAM $0013 written: 0 -> 1",
+            "details": {
+              "baseline": 0,
+              "candidate": 1
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 396,
+            "frame": null,
+            "address": 20,
+            "description": "untouched RAM $0014 written: 0 -> 1",
+            "details": {
+              "baseline": 0,
+              "candidate": 1
+            }
+          },
+          {
+            "kind": "new_code_coverage",
+            "severity": "info",
+            "trial_id": 396,
+            "frame": null,
+            "address": 49254,
+            "description": "8 new PRG PCs reached (first $C066)",
+            "details": {
+              "new_pcs": [
+                49254,
+                49256,
+                49258,
+                49260,
+                49262,
+                49264,
+                49266,
+                49268
+              ],
+              "count": 8
+            }
+          }
+        ]
+      }
+    },
+    {
+      "node_id": "n_de2c892d",
+      "title": "range_outlier",
+      "kind": "anomaly",
+      "state_fingerprint": "de2c892dd252dee2",
+      "controlled_primitives": [
+        "$0000:30->28",
+        "$0002:1->129",
+        "$0010:63->80",
+        "$0011:0->3",
+        "$0013:0->1",
+        "$0014:0->1",
+        "$0015:16->6"
+      ],
+      "checkpoint_frame": 15,
+      "suffix_entries": [
+        "|AB......|",
+        "|AB......|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|A......R|",
+        "|A.......|",
+        "|A.......|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|"
+      ],
+      "cold_verified": false,
+      "verification_detail": "",
+      "evidence": {
+        "anomalies": [
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 381,
+            "frame": 11,
+            "address": 16,
+            "description": "RAM $0010=71 outside normal [59, 63]",
+            "details": {
+              "min": 59,
+              "max": 63,
+              "value": 71
+            }
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "trial_id": 381,
+            "frame": 11,
+            "address": 16,
+            "description": "RAM $0010 jumped by 8 (63 -> 71, normal max delta 3)",
+            "details": {
+              "prev": 63,
+              "value": 71,
+              "delta": 8,
+              "normal_max_delta": 3
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 381,
+            "frame": 11,
+            "address": 17,
+            "description": "RAM $0011=8 outside normal [0, 3]",
+            "details": {
+              "min": 0,
+              "max": 3,
+              "value": 8
+            }
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "trial_id": 381,
+            "frame": 11,
+            "address": 17,
+            "description": "RAM $0011 jumped by 8 (0 -> 8, normal max delta 3)",
+            "details": {
+              "prev": 0,
+              "value": 8,
+              "delta": 8,
+              "normal_max_delta": 3
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 381,
+            "frame": null,
+            "address": 2,
+            "description": "untouched RAM $0002 written: 1 -> 129",
+            "details": {
+              "baseline": 1,
+              "candidate": 129
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 381,
+            "frame": null,
+            "address": 19,
+            "description": "untouched RAM $0013 written: 0 -> 1",
+            "details": {
+              "baseline": 0,
+              "candidate": 1
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 381,
+            "frame": null,
+            "address": 20,
+            "description": "untouched RAM $0014 written: 0 -> 1",
+            "details": {
+              "baseline": 0,
+              "candidate": 1
+            }
+          },
+          {
+            "kind": "new_code_coverage",
+            "severity": "info",
+            "trial_id": 381,
+            "frame": null,
+            "address": 49254,
+            "description": "8 new PRG PCs reached (first $C066)",
+            "details": {
+              "new_pcs": [
+                49254,
+                49256,
+                49258,
+                49260,
+                49262,
+                49264,
+                49266,
+                49268
+              ],
+              "count": 8
+            }
+          }
+        ]
+      }
+    },
+    {
+      "node_id": "n_e367349f",
+      "title": "range_outlier",
+      "kind": "anomaly",
+      "state_fingerprint": "e367349f98ffb70e",
+      "controlled_primitives": [
+        "$0000:30->26",
+        "$0002:1->129",
+        "$0010:63->80",
+        "$0011:0->3",
+        "$0013:0->1",
+        "$0014:0->1",
+        "$0015:16->5"
+      ],
+      "checkpoint_frame": 15,
+      "suffix_entries": [
+        "|AB......|",
+        "|AB......|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB......|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|"
+      ],
+      "cold_verified": false,
+      "verification_detail": "",
+      "evidence": {
+        "anomalies": [
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 378,
+            "frame": 11,
+            "address": 16,
+            "description": "RAM $0010=71 outside normal [59, 63]",
+            "details": {
+              "min": 59,
+              "max": 63,
+              "value": 71
+            }
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "trial_id": 378,
+            "frame": 11,
+            "address": 16,
+            "description": "RAM $0010 jumped by 8 (63 -> 71, normal max delta 3)",
+            "details": {
+              "prev": 63,
+              "value": 71,
+              "delta": 8,
+              "normal_max_delta": 3
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 378,
+            "frame": 11,
+            "address": 17,
+            "description": "RAM $0011=8 outside normal [0, 3]",
+            "details": {
+              "min": 0,
+              "max": 3,
+              "value": 8
+            }
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "trial_id": 378,
+            "frame": 11,
+            "address": 17,
+            "description": "RAM $0011 jumped by 8 (0 -> 8, normal max delta 3)",
+            "details": {
+              "prev": 0,
+              "value": 8,
+              "delta": 8,
+              "normal_max_delta": 3
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 378,
+            "frame": null,
+            "address": 2,
+            "description": "untouched RAM $0002 written: 1 -> 129",
+            "details": {
+              "baseline": 1,
+              "candidate": 129
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 378,
+            "frame": null,
+            "address": 19,
+            "description": "untouched RAM $0013 written: 0 -> 1",
+            "details": {
+              "baseline": 0,
+              "candidate": 1
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 378,
+            "frame": null,
+            "address": 20,
+            "description": "untouched RAM $0014 written: 0 -> 1",
+            "details": {
+              "baseline": 0,
+              "candidate": 1
+            }
+          },
+          {
+            "kind": "new_code_coverage",
+            "severity": "info",
+            "trial_id": 378,
+            "frame": null,
+            "address": 49254,
+            "description": "8 new PRG PCs reached (first $C066)",
+            "details": {
+              "new_pcs": [
+                49254,
+                49256,
+                49258,
+                49260,
+                49262,
+                49264,
+                49266,
+                49268
+              ],
+              "count": 8
+            }
+          }
+        ]
+      }
+    },
+    {
+      "node_id": "n_da6de457",
+      "title": "range_outlier",
+      "kind": "anomaly",
+      "state_fingerprint": "da6de457b573dff1",
+      "controlled_primitives": [
+        "$0002:1->129",
+        "$0010:63->80",
+        "$0011:0->3",
+        "$0013:0->1",
+        "$0014:0->1",
+        "$0015:16->3"
+      ],
+      "checkpoint_frame": 15,
+      "suffix_entries": [
+        "|........|",
+        "|........|",
+        "|........|",
+        "|........|",
+        "|AB......|",
+        "|.......R|",
+        "|........|",
+        "|........|",
+        "|........|",
+        "|........|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|"
+      ],
+      "cold_verified": false,
+      "verification_detail": "",
+      "evidence": {
+        "anomalies": [
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 393,
+            "frame": 15,
+            "address": 16,
+            "description": "RAM $0010=71 outside normal [59, 63]",
+            "details": {
+              "min": 59,
+              "max": 63,
+              "value": 71
+            }
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "trial_id": 393,
+            "frame": 15,
+            "address": 16,
+            "description": "RAM $0010 jumped by 8 (63 -> 71, normal max delta 3)",
+            "details": {
+              "prev": 63,
+              "value": 71,
+              "delta": 8,
+              "normal_max_delta": 3
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 393,
+            "frame": 15,
+            "address": 17,
+            "description": "RAM $0011=8 outside normal [0, 3]",
+            "details": {
+              "min": 0,
+              "max": 3,
+              "value": 8
+            }
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "trial_id": 393,
+            "frame": 15,
+            "address": 17,
+            "description": "RAM $0011 jumped by 8 (0 -> 8, normal max delta 3)",
+            "details": {
+              "prev": 0,
+              "value": 8,
+              "delta": 8,
+              "normal_max_delta": 3
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 393,
+            "frame": null,
+            "address": 2,
+            "description": "untouched RAM $0002 written: 1 -> 129",
+            "details": {
+              "baseline": 1,
+              "candidate": 129
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 393,
+            "frame": null,
+            "address": 19,
+            "description": "untouched RAM $0013 written: 0 -> 1",
+            "details": {
+              "baseline": 0,
+              "candidate": 1
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 393,
+            "frame": null,
+            "address": 20,
+            "description": "untouched RAM $0014 written: 0 -> 1",
+            "details": {
+              "baseline": 0,
+              "candidate": 1
+            }
+          },
+          {
+            "kind": "new_code_coverage",
+            "severity": "info",
+            "trial_id": 393,
+            "frame": null,
+            "address": 49324,
+            "description": "2 new PRG PCs reached (first $C0AC)",
+            "details": {
+              "new_pcs": [
+                49324,
+                49326
+              ],
+              "count": 2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "node_id": "n_01889fb8",
+      "title": "range_outlier",
+      "kind": "anomaly",
+      "state_fingerprint": "01889fb8de06ec6a",
+      "controlled_primitives": [
+        "$0002:1->129",
+        "$0010:63->77",
+        "$0011:0->3",
+        "$0014:0->1",
+        "$0015:16->6"
+      ],
+      "checkpoint_frame": 15,
+      "suffix_entries": [
+        "|AB......|",
+        "|AB......|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|A......R|",
+        "|........|",
+        "|........|",
+        "|........|",
+        "|........|",
+        "|........|",
+        "|A......R|",
+        "|A......R|"
+      ],
+      "cold_verified": false,
+      "verification_detail": "",
+      "evidence": {
+        "anomalies": [
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 395,
+            "frame": 11,
+            "address": 16,
+            "description": "RAM $0010=71 outside normal [59, 63]",
+            "details": {
+              "min": 59,
+              "max": 63,
+              "value": 71
+            }
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "trial_id": 395,
+            "frame": 11,
+            "address": 16,
+            "description": "RAM $0010 jumped by 8 (63 -> 71, normal max delta 3)",
+            "details": {
+              "prev": 63,
+              "value": 71,
+              "delta": 8,
+              "normal_max_delta": 3
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 395,
+            "frame": 11,
+            "address": 17,
+            "description": "RAM $0011=8 outside normal [0, 3]",
+            "details": {
+              "min": 0,
+              "max": 3,
+              "value": 8
+            }
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "trial_id": 395,
+            "frame": 11,
+            "address": 17,
+            "description": "RAM $0011 jumped by 8 (0 -> 8, normal max delta 3)",
+            "details": {
+              "prev": 0,
+              "value": 8,
+              "delta": 8,
+              "normal_max_delta": 3
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 395,
+            "frame": null,
+            "address": 2,
+            "description": "untouched RAM $0002 written: 1 -> 129",
+            "details": {
+              "baseline": 1,
+              "candidate": 129
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 395,
+            "frame": null,
+            "address": 20,
+            "description": "untouched RAM $0014 written: 0 -> 1",
+            "details": {
+              "baseline": 0,
+              "candidate": 1
+            }
+          },
+          {
+            "kind": "new_code_coverage",
+            "severity": "info",
+            "trial_id": 395,
+            "frame": null,
+            "address": 49254,
+            "description": "10 new PRG PCs reached (first $C066)",
+            "details": {
+              "new_pcs": [
+                49254,
+                49256,
+                49258,
+                49260,
+                49262,
+                49264,
+                49266,
+                49268,
+                49324,
+                49326
+              ],
+              "count": 10
+            }
+          }
+        ]
+      }
+    },
+    {
+      "node_id": "n_08626264",
+      "title": "range_outlier",
+      "kind": "anomaly",
+      "state_fingerprint": "0862626494881435",
+      "controlled_primitives": [
+        "$0002:1->129",
+        "$0010:63->77",
+        "$0011:0->3",
+        "$0014:0->1",
+        "$0015:16->11"
+      ],
+      "checkpoint_frame": 15,
+      "suffix_entries": [
+        "|AB......|",
+        "|AB......|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|"
+      ],
+      "cold_verified": false,
+      "verification_detail": "",
+      "evidence": {
+        "anomalies": [
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 388,
+            "frame": 16,
+            "address": 16,
+            "description": "RAM $0010=71 outside normal [59, 63]",
+            "details": {
+              "min": 59,
+              "max": 63,
+              "value": 71
+            }
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "trial_id": 388,
+            "frame": 16,
+            "address": 16,
+            "description": "RAM $0010 jumped by 8 (63 -> 71, normal max delta 3)",
+            "details": {
+              "prev": 63,
+              "value": 71,
+              "delta": 8,
+              "normal_max_delta": 3
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 388,
+            "frame": 16,
+            "address": 17,
+            "description": "RAM $0011=8 outside normal [0, 3]",
+            "details": {
+              "min": 0,
+              "max": 3,
+              "value": 8
+            }
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "trial_id": 388,
+            "frame": 16,
+            "address": 17,
+            "description": "RAM $0011 jumped by 8 (0 -> 8, normal max delta 3)",
+            "details": {
+              "prev": 0,
+              "value": 8,
+              "delta": 8,
+              "normal_max_delta": 3
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 388,
+            "frame": null,
+            "address": 2,
+            "description": "untouched RAM $0002 written: 1 -> 129",
+            "details": {
+              "baseline": 1,
+              "candidate": 129
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 388,
+            "frame": null,
+            "address": 20,
+            "description": "untouched RAM $0014 written: 0 -> 1",
+            "details": {
+              "baseline": 0,
+              "candidate": 1
+            }
+          },
+          {
+            "kind": "new_code_coverage",
+            "severity": "info",
+            "trial_id": 388,
+            "frame": null,
+            "address": 49254,
+            "description": "10 new PRG PCs reached (first $C066)",
+            "details": {
+              "new_pcs": [
+                49254,
+                49256,
+                49258,
+                49260,
+                49262,
+                49264,
+                49266,
+                49268,
+                49324,
+                49326
+              ],
+              "count": 10
+            }
+          }
+        ]
+      }
+    },
+    {
+      "node_id": "n_5f4fa56b",
+      "title": "range_outlier",
+      "kind": "anomaly",
+      "state_fingerprint": "5f4fa56b8540c210",
+      "controlled_primitives": [
+        "$0002:1->128",
+        "$0010:63->71",
+        "$0014:0->1",
+        "$0015:16->3"
+      ],
+      "checkpoint_frame": 15,
+      "suffix_entries": [
+        "|AB......|",
+        "|AB......|",
+        "|AB......|",
+        "|AB......|",
+        "|AB......|",
+        "|AB......|",
+        "|AB......|",
+        "|AB......|",
+        "|AB......|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|A......R|",
+        "|A.......|",
+        "|A.......|",
+        "|A.......|"
+      ],
+      "cold_verified": false,
+      "verification_detail": "",
+      "evidence": {
+        "anomalies": [
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 379,
+            "frame": 15,
+            "address": 16,
+            "description": "RAM $0010=71 outside normal [59, 63]",
+            "details": {
+              "min": 59,
+              "max": 63,
+              "value": 71
+            }
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "trial_id": 379,
+            "frame": 15,
+            "address": 16,
+            "description": "RAM $0010 jumped by 8 (63 -> 71, normal max delta 3)",
+            "details": {
+              "prev": 63,
+              "value": 71,
+              "delta": 8,
+              "normal_max_delta": 3
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 379,
+            "frame": 15,
+            "address": 17,
+            "description": "RAM $0011=8 outside normal [0, 3]",
+            "details": {
+              "min": 0,
+              "max": 3,
+              "value": 8
+            }
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "trial_id": 379,
+            "frame": 15,
+            "address": 17,
+            "description": "RAM $0011 jumped by 8 (0 -> 8, normal max delta 3)",
+            "details": {
+              "prev": 0,
+              "value": 8,
+              "delta": 8,
+              "normal_max_delta": 3
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 379,
+            "frame": null,
+            "address": 2,
+            "description": "untouched RAM $0002 written: 1 -> 128",
+            "details": {
+              "baseline": 1,
+              "candidate": 128
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 379,
+            "frame": null,
+            "address": 20,
+            "description": "untouched RAM $0014 written: 0 -> 1",
+            "details": {
+              "baseline": 0,
+              "candidate": 1
+            }
+          },
+          {
+            "kind": "new_code_coverage",
+            "severity": "info",
+            "trial_id": 379,
+            "frame": null,
+            "address": 49254,
+            "description": "10 new PRG PCs reached (first $C066)",
+            "details": {
+              "new_pcs": [
+                49254,
+                49256,
+                49258,
+                49260,
+                49262,
+                49264,
+                49266,
+                49268,
+                49324,
+                49326
+              ],
+              "count": 10
+            }
+          }
+        ]
+      }
+    },
+    {
+      "node_id": "n_e88b04cc",
+      "title": "range_outlier",
+      "kind": "anomaly",
+      "state_fingerprint": "e88b04ccc28db12d",
+      "controlled_primitives": [
+        "$0002:1->0",
+        "$0010:63->74",
+        "$0014:0->1",
+        "$0015:16->6"
+      ],
+      "checkpoint_frame": 15,
+      "suffix_entries": [
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|A......R|",
+        "|AB......|",
+        "|.B......|",
+        "|AB......|",
+        "|........|",
+        "|........|",
+        "|........|",
+        "|A......R|",
+        "|........|",
+        "|........|"
+      ],
+      "cold_verified": false,
+      "verification_detail": "",
+      "evidence": {
+        "anomalies": [
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 376,
+            "frame": 9,
+            "address": 16,
+            "description": "RAM $0010=71 outside normal [59, 63]",
+            "details": {
+              "min": 59,
+              "max": 63,
+              "value": 71
+            }
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "trial_id": 376,
+            "frame": 9,
+            "address": 16,
+            "description": "RAM $0010 jumped by 8 (63 -> 71, normal max delta 3)",
+            "details": {
+              "prev": 63,
+              "value": 71,
+              "delta": 8,
+              "normal_max_delta": 3
+            }
+          },
+          {
+            "kind": "range_outlier",
+            "severity": "warning",
+            "trial_id": 376,
+            "frame": 9,
+            "address": 17,
+            "description": "RAM $0011=8 outside normal [0, 3]",
+            "details": {
+              "min": 0,
+              "max": 3,
+              "value": 8
+            }
+          },
+          {
+            "kind": "velocity_or_coord_jump",
+            "severity": "warning",
+            "trial_id": 376,
+            "frame": 9,
+            "address": 17,
+            "description": "RAM $0011 jumped by 8 (0 -> 8, normal max delta 3)",
+            "details": {
+              "prev": 0,
+              "value": 8,
+              "delta": 8,
+              "normal_max_delta": 3
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 376,
+            "frame": null,
+            "address": 2,
+            "description": "untouched RAM $0002 written: 1 -> 0",
+            "details": {
+              "baseline": 1,
+              "candidate": 0
+            }
+          },
+          {
+            "kind": "unexpected_ram_write",
+            "severity": "warning",
+            "trial_id": 376,
+            "frame": null,
+            "address": 20,
+            "description": "untouched RAM $0014 written: 0 -> 1",
+            "details": {
+              "baseline": 0,
+              "candidate": 1
+            }
+          },
+          {
+            "kind": "new_code_coverage",
+            "severity": "info",
+            "trial_id": 376,
+            "frame": null,
+            "address": 49254,
+            "description": "10 new PRG PCs reached (first $C066)",
+            "details": {
+              "new_pcs": [
+                49254,
+                49256,
+                49258,
+                49260,
+                49262,
+                49264,
+                49266,
+                49268,
+                49324,
+                49326
+              ],
+              "count": 10
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "edges": []
+}

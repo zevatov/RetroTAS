@@ -1,0 +1,108 @@
+{
+  "schema": "retrotas.timing/v1",
+  "baseline_finish_frame": 65,
+  "goal": "RAM:16:1",
+  "goal_from_completed_frame": 1,
+  "hold": {
+    "column": 1,
+    "zero_based_start": 32,
+    "length": 2
+  },
+  "sha256": {
+    "runner": "092c74c899d42745db04054c93839da7eedaebcb9a93f57d4ba800ee03319a80",
+    "core": "1a250b2e3b558c90ff033e4feca5500d603e76ad70f08423e4841b909e967b6e",
+    "game": "32146a09ee63bbf7a32c4c069ba41ff85bab9acba8e6144ee125470da0733e2f",
+    "source_movie": "b147922c194de6bfaaf9df1113643b9072db931f415f6f24d1dfbacd809e0d5b"
+  },
+  "cold_runs_per_verified_offset": 10,
+  "verified_offsets": [
+    0,
+    -2,
+    1,
+    2,
+    3
+  ],
+  "measured_offsets": [
+    {
+      "offset": -5,
+      "finish_frame": 65,
+      "frames_saved": 0
+    },
+    {
+      "offset": -4,
+      "finish_frame": 65,
+      "frames_saved": 0
+    },
+    {
+      "offset": -3,
+      "finish_frame": 65,
+      "frames_saved": 0
+    },
+    {
+      "offset": -2,
+      "finish_frame": 48,
+      "frames_saved": 17
+    },
+    {
+      "offset": -1,
+      "finish_frame": 65,
+      "frames_saved": 0
+    },
+    {
+      "offset": 0,
+      "finish_frame": 65,
+      "frames_saved": 0
+    },
+    {
+      "offset": 1,
+      "finish_frame": 57,
+      "frames_saved": 8
+    },
+    {
+      "offset": 2,
+      "finish_frame": 57,
+      "frames_saved": 8
+    },
+    {
+      "offset": 3,
+      "finish_frame": 57,
+      "frames_saved": 8
+    },
+    {
+      "offset": 4,
+      "finish_frame": 65,
+      "frames_saved": 0
+    },
+    {
+      "offset": 5,
+      "finish_frame": 65,
+      "frames_saved": 0
+    }
+  ],
+  "selections": {
+    "fastest": {
+      "offset": -2,
+      "finish_frame": 48,
+      "window": [
+        -2,
+        -2
+      ],
+      "width_frames": 1,
+      "minimum_savings_in_window": 17,
+      "movie": "fastest.txt",
+      "project": "fastest.chimeraProject"
+    },
+    "most_forgiving": {
+      "offset": 2,
+      "finish_frame": 57,
+      "window": [
+        1,
+        3
+      ],
+      "width_frames": 3,
+      "minimum_savings_in_window": 8,
+      "movie": "most_forgiving.txt",
+      "project": "most_forgiving.chimeraProject"
+    }
+  }
+}
