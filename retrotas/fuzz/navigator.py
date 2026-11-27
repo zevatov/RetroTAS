@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+import heapq
 import math
 from pathlib import Path
 import time
@@ -34,6 +35,7 @@ class CelesteNavConfig:
     beam_width: int = 48
     max_frames: int = 240
     chunk_frames: int = 6
+    fallback_chunk_frames: int | None = 4
     allowed_mask: int = 0x3F
 
 
@@ -75,6 +77,17 @@ def _celeste_macro_chunks(
         add([h | BTN_JUMP] * chunk_len)
         if chunk_len >= 2:
             add([h] + [h | BTN_JUMP] * (chunk_len - 1))
+        if chunk_len >= 4:
+            half = chunk_len // 2
+            add([h] * half + [h | BTN_JUMP] * (chunk_len - half))
+            add([h | BTN_JUMP] * half + [h] * (chunk_len - half))
+
+    # Reverse wall-kick / tight shaft climbs
+    if chunk_len >= 4:
+        for h, opp in ((BTN_LEFT, BTN_RIGHT), (BTN_RIGHT, BTN_LEFT)):
+            add([h | BTN_JUMP, h | BTN_JUMP] + [opp] * (chunk_len - 2))
+            add([h | BTN_JUMP, 0] + [opp | BTN_JUMP] * (chunk_len - 2))
+            add([h | BTN_JUMP, h] + [opp | BTN_JUMP] * (chunk_len - 2))
 
     # Dash bursts (only when player actually has a dash charge!)
     if state.djump > 0 and (allowed_mask & BTN_DASH):
@@ -90,6 +103,8 @@ def _celeste_macro_chunks(
         for d in dash_dirs:
             seq = [d | BTN_DASH] + [d] * max(0, chunk_len - 1)
             add(seq)
+            if chunk_len >= 3:
+                add([d | BTN_DASH, d] + [0] * (chunk_len - 2))
             if chunk_len >= 4:
                 # Hyper/super dash-jump setup inside one chunk
                 h = d & (BTN_LEFT | BTN_RIGHT)
@@ -98,21 +113,27 @@ def _celeste_macro_chunks(
     return chunks
 
 
-def _bfs_tile_dist(tilemap: list[str], tx: int, ty: int) -> list[list[int]]:
-    """Compute shortest 4-neighbor tile distance on 16x16 room grid avoiding solid '#' walls."""
-    dist = [[999] * 16 for _ in range(16)]
+def _bfs_tile_dist(tilemap: list[str], tx: int, ty: int) -> list[list[float]]:
+    """Compute shortest 4-neighbor tile distance on 16x16 room grid avoiding '#' walls and penalizing '^' spikes."""
+    dist = [[999.0] * 16 for _ in range(16)]
     gx = max(0, min(15, tx))
     gy = max(0, min(15, ty))
-    dist[gy][gx] = 0
-    q: list[tuple[int, int]] = [(gx, gy)]
-    while q:
-        cx, cy = q.pop(0)
-        cd = dist[cy][cx]
+    dist[gy][gx] = 0.0
+    pq: list[tuple[float, int, int]] = [(0.0, gx, gy)]
+    while pq:
+        cd, cx, cy = heapq.heappop(pq)
+        if cd > dist[cy][cx]:
+            continue
         for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
-            if 0 <= nx < 16 and 0 <= ny < 16 and dist[ny][nx] > cd + 1:
-                if tilemap[ny][nx] != "#":
-                    dist[ny][nx] = cd + 1
-                    q.append((nx, ny))
+            if 0 <= nx < 16 and 0 <= ny < 16:
+                ch = tilemap[ny][nx]
+                if ch == "#":
+                    continue
+                step_cost = 4.0 if ch == "^" else 1.0
+                nd = cd + step_cost
+                if nd < dist[ny][nx]:
+                    dist[ny][nx] = nd
+                    heapq.heappush(pq, (nd, nx, ny))
     return dist
 
 
@@ -129,17 +150,26 @@ def reach_celeste_target(
     start_room = start_st.level_index
     tmap = adapter.tilemap()
 
-    bfs_cache: dict[tuple[int, int], list[list[int]]] = {}
+    bfs_cache: dict[tuple[int, int], list[list[float]]] = {}
 
     def tile_aware_dist(px: float, py: float, tx: float, ty: float) -> float:
         gx, gy = max(0, min(15, int(tx // 8))), max(0, min(15, int(ty // 8)))
         key = (gx, gy)
         if key not in bfs_cache:
             bfs_cache[key] = _bfs_tile_dist(tmap, gx, gy)
-        cx, cy = max(0, min(15, int(px // 8))), max(0, min(15, int(py // 8)))
+        cx, cy = max(0, min(15, int((px + 4.0) // 8))), max(0, min(15, int((py + 4.0) // 8)))
         td = bfs_cache[key][cy][cx]
+        if td >= 999.0:
+            # If hitbox center grazed a solid corner, pick best adjacent walkable tile distance + 1.
+            adj = [
+                bfs_cache[key][ny][nx] + 1.0
+                for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1))
+                if 0 <= nx < 16 and 0 <= ny < 16 and bfs_cache[key][ny][nx] < 999.0
+            ]
+            if adj:
+                td = min(adj)
         euclid = math.hypot(px - tx, py - ty)
-        return euclid if td >= 999 else (td * 8.0 + 0.25 * euclid)
+        return (2000.0 + euclid) if td >= 999.0 else (td * 8.0 + 0.25 * euclid)
 
     def eval_goal(st: CelesteState, trace: list[CelesteState]) -> tuple[bool, float, list[dict[str, Any]]]:
         if st.deaths > base_deaths or (cfg.forbid_key and any(s.has_key for s in trace)):
@@ -147,15 +177,17 @@ def reach_celeste_target(
         if cfg.goal_kind == "next_room":
             if st.level_index > start_room:
                 return True, 0.0, [{"event": "next_room", "level_index": st.level_index, "has_key": st.has_key}]
-            # Blend BFS exit distance with raw upward progress so overhangs don't trap the beam.
-            exit_cols = [cx for cx in range(16) if tmap[0][cx] != "#"]
+            # Follow true BFS corridor around walls; prefer '.' exit columns over spike columns.
+            exit_cols = [cx for cx in range(16) if tmap[0][cx] == "."]
+            if not exit_cols:
+                exit_cols = [cx for cx in range(16) if tmap[0][cx] != "#"]
             y_dist = max(0.0, st.y + 4.0)
             if exit_cols:
                 bfs_d = min(tile_aware_dist(st.x, st.y, cx * 8.0 + 4.0, 0.0) for cx in exit_cols)
-                dist = y_dist if bfs_d >= 999 else (0.5 * bfs_d + 0.5 * y_dist)
+                dist = y_dist if bfs_d >= 2000.0 else (0.9 * bfs_d + 0.1 * y_dist)
             else:
                 dist = y_dist
-            dist += 0.0 if st.djump > 0 else 4.0
+            dist += 0.0 if (st.djump > 0 or st.y <= 20.0) else 16.0
             return False, dist, []
         if cfg.goal_kind == "coord":
             euclid = math.hypot(st.x - cfg.target_x, st.y - cfg.target_y)
@@ -240,6 +272,11 @@ def reach_celeste_target(
                         detail=f"goal '{cfg.goal_kind}' reached in {len(new_seq)}f ({evals} evals)",
                         trigger_events=trigs,
                     )
+                obj_sig = tuple(
+                    (o.slot, o.state)
+                    for o in adapter.objects()
+                    if o.type_name in ("BALLOON", "FALL_FLOOR", "SPRING", "CHEST")
+                )
                 cell = (
                     fin.level_index,
                     int(fin.x // 2),
@@ -248,6 +285,7 @@ def reach_celeste_target(
                     int(round(fin.vy)),
                     fin.djump,
                     1 if fin.has_key else 0,
+                    hash(obj_sig),
                 )
                 if cell in seen_cells:
                     continue
@@ -265,23 +303,59 @@ def reach_celeste_target(
             break
         next_candidates.sort(key=lambda item: item[0])
         novel_candidates.sort(key=lambda item: item[0])
-        # Mix 70% lowest-score + 30% newly explored tile cells to bypass wall local minima
-        top_k = max(1, (cfg.beam_width * 7) // 10)
-        chosen = list(next_candidates[:top_k])
-        chosen_seqs = {tuple(item[2]) for item in chosen}
+        # Mix 65% lowest-score (capped per 8x8 tile so the beam cannot pile into one corner) + 35% novel tiles
+        top_k = max(1, (cfg.beam_width * 65) // 100)
+        chosen: list[tuple[float, bytes, list[int], CelesteState, bool, list[dict[str, Any]]]] = []
+        chosen_seqs: set[tuple[int, ...]] = set()
+        tile_counts: dict[tuple[int, int, int], int] = {}
+        for cand in next_candidates:
+            if len(chosen) >= top_k:
+                break
+            st_c = cand[3]
+            tb = (int(st_c.x // 8), int(st_c.y // 8), 1 if st_c.djump > 0 else 0)
+            if tile_counts.get(tb, 0) >= 2:
+                continue
+            tile_counts[tb] = tile_counts.get(tb, 0) + 1
+            chosen.append(cand)
+            chosen_seqs.add(tuple(cand[2]))
         for nc in novel_candidates:
             if len(chosen) >= cfg.beam_width:
                 break
             if tuple(nc[2]) not in chosen_seqs:
                 chosen.append(nc)
                 chosen_seqs.add(tuple(nc[2]))
-        for nc in next_candidates[top_k:]:
+        for nc in next_candidates:
             if len(chosen) >= cfg.beam_width:
                 break
             if tuple(nc[2]) not in chosen_seqs:
                 chosen.append(nc)
                 chosen_seqs.add(tuple(nc[2]))
         beam = chosen
+
+    if (
+        cfg.fallback_chunk_frames is not None
+        and cfg.fallback_chunk_frames != cfg.chunk_frames
+        and cfg.max_frames >= 120
+        and cfg.goal_kind in ("next_room", "object")
+    ):
+        alt_cfg = CelesteNavConfig(
+            goal_kind=cfg.goal_kind,
+            target_x=cfg.target_x,
+            target_y=cfg.target_y,
+            target_object=cfg.target_object,
+            tolerance=cfg.tolerance,
+            forbid_key=cfg.forbid_key,
+            beam_width=max(cfg.beam_width, 80),
+            max_frames=cfg.max_frames,
+            chunk_frames=cfg.fallback_chunk_frames,
+            fallback_chunk_frames=None,
+            allowed_mask=cfg.allowed_mask,
+        )
+        alt_res = reach_celeste_target(adapter, checkpoint_state, alt_cfg)
+        if alt_res.reached:
+            alt_res.evaluations += evals
+            alt_res.elapsed_sec = round(time.perf_counter() - t0, 3)
+            return alt_res
 
     return CelesteNavResult(
         reached=False,
@@ -297,14 +371,80 @@ def reach_celeste_target(
     )
 
 
+def solve_celeste_key_chest_baseline(
+    adapter: CelesteAdapter,
+    checkpoint_state: bytes,
+    *,
+    max_frames: int = 320,
+    beam_width: int = 48,
+    chunk_frames: int = 6,
+) -> CelesteNavResult:
+    """Two-phase honest Celeste baseline route: collect KEY first, then climb to next_room."""
+    key_res = reach_celeste_target(
+        adapter,
+        checkpoint_state,
+        CelesteNavConfig(
+            goal_kind="object",
+            target_object="KEY",
+            tolerance=10.0,
+            forbid_key=False,
+            beam_width=beam_width,
+            max_frames=max_frames // 2,
+            chunk_frames=chunk_frames,
+        ),
+    )
+    if not key_res.reached:
+        return reach_celeste_target(
+            adapter,
+            checkpoint_state,
+            CelesteNavConfig(
+                goal_kind="next_room",
+                forbid_key=False,
+                beam_width=beam_width,
+                max_frames=max_frames,
+                chunk_frames=chunk_frames,
+            ),
+        )
+    exit_res = reach_celeste_target(
+        adapter,
+        key_res.final_checkpoint_state,
+        CelesteNavConfig(
+            goal_kind="next_room",
+            forbid_key=False,
+            beam_width=beam_width,
+            max_frames=max(60, max_frames - key_res.frames_used),
+            chunk_frames=chunk_frames,
+        ),
+    )
+    combined_inputs = key_res.inputs + exit_res.inputs
+    return CelesteNavResult(
+        reached=exit_res.reached,
+        frames_used=len(combined_inputs),
+        evaluations=key_res.evaluations + exit_res.evaluations,
+        elapsed_sec=round(key_res.elapsed_sec + exit_res.elapsed_sec, 3),
+        best_distance=exit_res.best_distance,
+        final_state=exit_res.final_state,
+        inputs=combined_inputs,
+        final_checkpoint_state=exit_res.final_checkpoint_state,
+        detail=f"KEY({key_res.frames_used}f)->exit({exit_res.frames_used}f): {exit_res.detail}",
+        trigger_events=key_res.trigger_events + exit_res.trigger_events,
+    )
+
+
 @dataclass
 class NesNavConfig:
-    goal_kind: str = "ram_value"  # "ram_value", "ram_coord", "oam_coord", "target_pc"
+    goal_kind: str = "ram_value"  # "ram_value", "ram_coord", "oam_coord", "oam_tile", "target_pc"
     ram_x_addr: int | None = None
     ram_y_addr: int | None = None
+    ram_x_hi_addr: int | None = None
+    ram_y_hi_addr: int | None = None
     goal_ram_addr: int | None = None
     goal_ram_val: int = 1
     oam_slot: int = 0
+    oam_tile_id: int | None = None
+    oam_tile_ids: tuple[int, ...] = ()
+    oam_attr_mask: int | None = None
+    oam_max_slots: int = 64
     target_x: int = 128
     target_y: int = 128
     target_val: int = 1
@@ -392,40 +532,96 @@ def reach_nes_target(
     checkpoint: Checkpoint,
     cfg: NesNavConfig,
 ) -> NesNavResult:
-    """Multi-stage beam-search navigator on NES using ChimeraWorkerPool + rare intermediate checkpoints."""
+    """Multi-stage beam-search navigator on NES using ChimeraWorkerPool + incremental savestate anchors."""
     t0 = time.perf_counter()
     watches: list[ProbeWatch] = []
     if cfg.goal_kind in ("ram_value", "ram_coord", "target_pc"):
         if cfg.ram_x_addr is not None:
             watches.append(ProbeWatch("nav_x", "RAM", cfg.ram_x_addr, 1))
+        if cfg.ram_x_hi_addr is not None:
+            watches.append(ProbeWatch("nav_x_hi", "RAM", cfg.ram_x_hi_addr, 1))
         if cfg.ram_y_addr is not None and cfg.ram_y_addr != cfg.ram_x_addr:
             watches.append(ProbeWatch("nav_y", "RAM", cfg.ram_y_addr, 1))
+        if cfg.ram_y_hi_addr is not None and cfg.ram_y_hi_addr != cfg.ram_x_hi_addr:
+            watches.append(ProbeWatch("nav_y_hi", "RAM", cfg.ram_y_hi_addr, 1))
     elif cfg.goal_kind == "oam_coord":
         slot = max(0, min(63, cfg.oam_slot))
         watches.append(ProbeWatch("nav_y", "OAM", slot * 4 + 0, 1))
         watches.append(ProbeWatch("nav_x", "OAM", slot * 4 + 3, 1))
+    elif cfg.goal_kind == "oam_tile":
+        n_slots = max(1, min(64, cfg.oam_max_slots))
+        for s in range(n_slots):
+            watches.append(ProbeWatch(f"oam_{s}", "OAM", s * 4, 4, signed=False))
     if cfg.goal_ram_addr is not None:
         watches.append(ProbeWatch("nav_goal", "RAM", cfg.goal_ram_addr, 1))
     if not watches:
         watches.append(ProbeWatch("nav_x", "RAM", 0x00, 1))
+
+    def _decode_xy(w: dict[str, int]) -> tuple[int, int]:
+        vx = w.get("nav_x", 0)
+        if cfg.ram_x_hi_addr is not None:
+            vx = (w.get("nav_x_hi", 0) << 8) | (vx & 0xFF)
+        vy = w.get("nav_y", 0) if "nav_y" in w else cfg.target_y
+        if cfg.ram_y_hi_addr is not None and "nav_y" in w:
+            vy = (w.get("nav_y_hi", 0) << 8) | (vy & 0xFF)
+        return vx, vy
+
+    allowed_tiles: set[int] = set(cfg.oam_tile_ids)
+    if cfg.oam_tile_id is not None:
+        allowed_tiles.add(cfg.oam_tile_id)
+
+    def _best_oam_tile_match(w: dict[str, int]) -> tuple[float, int, int, int]:
+        best_d = 500.0
+        best_x = -1
+        best_y = -1
+        matches = 0
+        for s in range(max(1, min(64, cfg.oam_max_slots))):
+            raw = w.get(f"oam_{s}", 0xFFFFFFFF)
+            y_raw = raw & 0xFF
+            if y_raw >= 0xEF:
+                continue
+            tile = (raw >> 8) & 0xFF
+            attr = (raw >> 16) & 0xFF
+            x = (raw >> 24) & 0xFF
+            if allowed_tiles and tile not in allowed_tiles:
+                continue
+            if cfg.oam_attr_mask is not None and (attr & cfg.oam_attr_mask) != cfg.oam_attr_mask:
+                continue
+            matches += 1
+            y = (y_raw + 1) & 0xFF
+            d = math.hypot(x - cfg.target_x, y - cfg.target_y)
+            if d < best_d:
+                best_d = d
+                best_x = x
+                best_y = y
+        return best_d, best_x, best_y, matches
 
     def score_watches(w: dict[str, int]) -> tuple[bool, float]:
         if cfg.goal_ram_addr is not None and w.get("nav_goal") == cfg.goal_ram_val:
             return True, 0.0
         if cfg.goal_kind == "ram_value":
             val = w.get("nav_x", 0)
+            if cfg.ram_x_hi_addr is not None:
+                val = (w.get("nav_x_hi", 0) << 8) | (val & 0xFF)
             dist = float(abs(val - cfg.target_val))
             return (dist <= cfg.tolerance) if cfg.goal_ram_addr is None else False, dist
         if cfg.goal_kind in ("ram_coord", "oam_coord"):
-            vx = w.get("nav_x", 0)
-            vy = w.get("nav_y", 0) if "nav_y" in w else cfg.target_y
+            vx, vy = _decode_xy(w)
             dist = math.hypot(vx - cfg.target_x, vy - cfg.target_y)
             return (dist <= cfg.tolerance) if cfg.goal_ram_addr is None else False, dist
+        if cfg.goal_kind == "oam_tile":
+            dist, _, _, matches = _best_oam_tile_match(w)
+            return (matches > 0 and dist <= cfg.tolerance) if cfg.goal_ram_addr is None else False, dist
         if cfg.goal_kind == "target_pc":
-            vx = w.get("nav_x", 0)
-            vy = w.get("nav_y", 0) if "nav_y" in w else cfg.target_y
+            vx, vy = _decode_xy(w)
             return False, math.hypot(vx - cfg.target_x, vy - cfg.target_y)
         raise ValueError(f"unsupported NES goal_kind: {cfg.goal_kind}")
+
+    def watch_sig(w: dict[str, int]) -> tuple[int, ...]:
+        if cfg.goal_kind == "oam_tile":
+            _, bx, by, cnt = _best_oam_tile_match(w)
+            return (bx, by, cnt, w.get("nav_goal", -1))
+        return tuple(w.get(watch.name, 0) for watch in watches)
 
     chunks = _nes_macro_chunks(cfg.chunk_frames, cfg.allowed_buttons)
     evals = 0
@@ -459,7 +655,7 @@ def reach_nes_target(
                         seen_w: set[tuple[int, ...]] = set()
                         for out in outcomes:
                             reached, dist = score_watches(out.watches_final)
-                            sig = tuple(out.watches_final.get(w.name, 0) for w in watches)
+                            sig = watch_sig(out.watches_final)
                             if sig in seen_w and not reached:
                                 continue
                             seen_w.add(sig)
@@ -512,13 +708,14 @@ def reach_nes_target(
             if stage + 1 >= cfg.max_stages or not stage_candidates:
                 break
             stage_candidates.sort(key=lambda item: item[0])
-            # Materialize top 2 diverse stage anchors as real savestate checkpoints for the next horizon window
+            # Materialize top 2 diverse stage anchors incrementally via --state-file instead of replaying from frame 0
             new_anchors: list[tuple[Checkpoint, list[str], bool]] = []
-            for dist, _anc, _rel_s, full_rel, _wf, _r in stage_candidates[:2]:
-                full_movie = checkpoint.movie_prefix + full_rel
-                abs_frame = checkpoint.frame + len(full_rel)
-                ckpt_next = adapter.create_checkpoint(full_movie, abs_frame)
-                temp_ckpts.append(ckpt_next)
+            for dist, anc_ckpt, rel_s, full_rel, _wf, _r in stage_candidates[:2]:
+                if rel_s:
+                    ckpt_next = adapter.advance_checkpoint(anc_ckpt, rel_s)
+                    temp_ckpts.append(ckpt_next)
+                else:
+                    ckpt_next = anc_ckpt
                 new_anchors.append((ckpt_next, full_rel, False))
             stage_anchors = new_anchors
     finally:

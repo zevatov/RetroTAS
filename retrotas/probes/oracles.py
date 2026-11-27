@@ -7,11 +7,11 @@ from typing import Any
 
 from retrotas.adapters.ccleste_adapter import CelesteAdapter
 from retrotas.adapters.chimera_client import Checkpoint, ChimeraAdapter, decode_oam
-from retrotas.analysis.coverage import CoverageTracker
+from retrotas.analysis.coverage import CoverageReport, CoverageTracker
 from retrotas.analysis.disasm6502 import AllBankDisassembly
 from retrotas.analysis.ram_tracker import RamProfile, diff_bytes
 from retrotas.analysis.static_flaws import StaticFlaw, scan_static_flaws
-from retrotas.probes.detectors import DetectorConfig, DetectorSuite
+from retrotas.probes.detectors import AnomalyEvent, DetectorConfig, DetectorSuite
 from retrotas.verify.verifier import verify_celeste_cold, verify_chimera_cold
 
 
@@ -338,4 +338,177 @@ def evaluate_ace_nes(
         anomalies=[{"kind": e.kind, "severity": e.severity, "desc": e.description} for e in events[:15]],
         cold_verified=cold_ok,
         cold_detail=cold_detail,
+    )
+
+
+@dataclass
+class UnexpectedProgressResult:
+    triggered: bool
+    reasons: list[str]
+    progress_addrs: list[str]
+    likely_death_or_softlock: bool
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def unexpected_progress_probe(
+    *,
+    ram_profile: RamProfile,
+    baseline_ram: bytes,
+    candidate_ram: bytes,
+    coverage: CoverageReport,
+    events: list[AnomalyEvent],
+    oam_diffs_count: int = 0,
+    death_addrs: tuple[int, ...] = (),
+    progress_addrs: tuple[int, ...] = (),
+) -> UnexpectedProgressResult:
+    """Detect non-standard state/room/progress jumps without death or softlock."""
+    diffs = diff_bytes(baseline_ram, candidate_ram)
+    const_set = set(ram_profile.constant_addresses)
+    const_diffs = [d for d in diffs if d.address in const_set and not (0x0100 <= d.address <= 0x01FF)]
+
+    # Softlock / death heuristics:
+    # - explicit death counter incremented
+    # - candidate executed 0 new PRG PCs and only 1-2 static RAM diffs (frozen loop)
+    death_hit = any(candidate_ram[a] > baseline_ram[a] for a in death_addrs if a < len(candidate_ram))
+    softlock_hit = (
+        coverage.candidate_pcs > 0
+        and coverage.candidate_pcs <= 6
+        and len(coverage.new_prg_pcs) == 0
+        and not coverage.non_rom_pcs
+        and len(diffs) <= 2
+    )
+    likely_bad = death_hit or softlock_hit
+
+    reasons: list[str] = []
+    prog_hits: list[str] = []
+    for d in diffs:
+        if d.address in progress_addrs:
+            prog_hits.append(f"${d.address:04X}:{d.before}->{d.after}")
+    if prog_hits and not likely_bad:
+        reasons.append(f"monitored progress variable changed: {', '.join(prog_hits[:4])}")
+    if len(coverage.new_prg_pcs) >= 40 and len(const_diffs) >= 2 and not likely_bad:
+        reasons.append(f"major unvisited code/state transition (+{len(coverage.new_prg_pcs)} PRG PCs, {len(const_diffs)} const RAM diffs)")
+    if any(e.kind in ("coord_wrap_or_teleport", "object_slot_overflow", "velocity_or_coord_outlier") for e in events) and not likely_bad:
+        reasons.append("physics/slot invariant jump survived without death/softlock")
+    if coverage.non_rom_pcs:
+        reasons.append(f"non-ROM execution reached: {[f'0x{pc:04X}' for pc in coverage.non_rom_pcs[:4]]}")
+
+    return UnexpectedProgressResult(
+        triggered=bool(reasons) and not likely_bad,
+        reasons=reasons,
+        progress_addrs=prog_hits or [f"${d.address:04X}" for d in const_diffs[:8]],
+        likely_death_or_softlock=likely_bad,
+    )
+
+
+@dataclass
+class DiscoveryReport:
+    tier: str  # "TIER-1 NEW_WR_SKIP", "TIER-2 NEW_TECH_OR_CLIP", "TIER-3 CONTROLLED_ACE", "FILTERED_NOISE"
+    title: str
+    mechanism_explanation: str
+    bank_index: int | None
+    pc: str | None
+    flaw_kind: str | None
+    target_ram: str | None
+    net_timesave_frames: int | None
+    rta_window: list[int]
+    ace_tier: str
+    cold_verified: bool
+    cold_detail: str
+    trigger_inputs: list[str]
+    evidence: dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def build_discovery_report(
+    *,
+    flaw: StaticFlaw | None,
+    candidate_entries: list[str],
+    ace_report: AceOracleReport | None,
+    wr_report: WrOracleReport | None,
+    progress_res: UnexpectedProgressResult | None,
+    cold_verified: bool,
+    cold_detail: str,
+    ram_diffs_sample: list[str] | None = None,
+) -> DiscoveryReport:
+    """Rank a cold-verified discovery into TIER-1..3, suppress softlocks/noise, and explain the mechanism."""
+    is_bad = progress_res.likely_death_or_softlock if progress_res else False
+    ace_tier = ace_report.ace_tier if ace_report else "none"
+    net_ts = wr_report.net_timesave_frames if (wr_report and wr_report.goal_reached) else None
+    rta_win = wr_report.rta_window if wr_report else []
+
+    has_pointer_hijack = bool(
+        ace_report is not None
+        and any(
+            m.get("touched_ram") and m.get("kind") in ("unbounded_indirect_jmp", "nmi_main_desync", "ram_exec_target")
+            for m in ace_report.matched_static_flaws
+        )
+    )
+
+    if is_bad and ace_tier != "full_ace":
+        tier = "FILTERED_NOISE"
+        title = "Filtered death/softlock state"
+    elif wr_report is not None and wr_report.goal_reached and (net_ts or 0) > 0 and cold_verified:
+        tier = "TIER-1 NEW_WR_SKIP"
+        title = f"Verified WR Skip (+{net_ts}f, RTA {rta_win})"
+    elif (
+        ace_tier == "full_ace"
+        or (
+            ace_report is not None
+            and ace_tier == "control_flow_hijack_primitive"
+            and has_pointer_hijack
+            and len(ace_report.constant_ram_corruptions) >= 2
+        )
+    ) and cold_verified:
+        tier = "TIER-3 CONTROLLED_ACE"
+        title = f"Controlled ACE / Hijack ({ace_tier})"
+    elif (
+        (progress_res is not None and progress_res.triggered)
+        or (ace_report is not None and ace_tier in ("control_flow_hijack_primitive", "memory_corruption_primitive") and (ace_report.new_prg_pcs_count >= 10 or len(ace_report.anomalies) > 0))
+    ) and cold_verified:
+        tier = "TIER-2 NEW_TECH_OR_CLIP"
+        title = f"Verified Tech / Clip / State Anomaly ({ace_tier})"
+    else:
+        tier = "FILTERED_NOISE"
+        title = "Unconfirmed or cosmetic state change"
+
+    bank_idx = flaw.bank_index if flaw else None
+    pc_str = f"0x{flaw.pc:04X}" if flaw else (ace_report.non_rom_pcs[0] if (ace_report and ace_report.non_rom_pcs) else None)
+    flaw_kind = flaw.kind if flaw else None
+    tram_str = f"0x{flaw.target_ram:04X}" if (flaw and flaw.target_ram is not None) else None
+    diffs_txt = ", ".join((ram_diffs_sample or [])[:4]) or "no direct RAM diff sample"
+    if flaw is not None:
+        mech = (
+            f"In bank {flaw.bank_index} at ${flaw.pc:04X} ({flaw.kind}): {flaw.rationale} "
+            f"Controller sequence ({len(candidate_entries)}f) produced RAM changes [{diffs_txt}] -> {tier} ({cold_detail})."
+        )
+    else:
+        mech = (
+            f"Controller sequence ({len(candidate_entries)}f) triggered {ace_tier} "
+            f"with RAM changes [{diffs_txt}] -> {tier} ({cold_detail})."
+        )
+
+    return DiscoveryReport(
+        tier=tier,
+        title=title,
+        mechanism_explanation=mech,
+        bank_index=bank_idx,
+        pc=pc_str,
+        flaw_kind=flaw_kind,
+        target_ram=tram_str,
+        net_timesave_frames=net_ts,
+        rta_window=rta_win,
+        ace_tier=ace_tier,
+        cold_verified=cold_verified,
+        cold_detail=cold_detail,
+        trigger_inputs=list(candidate_entries),
+        evidence={
+            "progress": progress_res.to_dict() if progress_res else None,
+            "ace": ace_report.to_dict() if ace_report else None,
+            "wr": wr_report.to_dict() if wr_report else None,
+        },
     )

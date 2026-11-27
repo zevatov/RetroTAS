@@ -33,10 +33,14 @@ def _score_escalation(
     new_prg_pcs: list[int],
     ram_diffs_count: int,
     target_val: int | None,
+    taint_hits: int,
+    stack_anomalies: int,
     critical_events: int,
-) -> tuple[int, int, int, int, int]:
+) -> tuple[int, int, int, int, int, int, int]:
     return (
         1 if non_rom_pcs else 0,
+        1 if stack_anomalies > 0 else 0,
+        taint_hits,
         critical_events,
         target_val if target_val is not None else 0,
         len(new_prg_pcs),
@@ -54,13 +58,15 @@ def amplify_nes_finding(
     graph: FindingGraph,
     *,
     target_watch: ProbeWatch | None = None,
+    taint_targets: list[int] | None = None,
+    forbid_ram_changes: dict[int, int] | None = None,
     generations: int = 3,
     trials_per_gen: int = 40,
     workers: int = 4,
     seed: int = 101,
     allowed_buttons: int = 0xFF,
 ) -> AmplificationResult:
-    """Iteratively mutate and extend a seed anomaly to amplify control over RAM/slots/PC."""
+    """Iteratively mutate and extend a seed anomaly, optionally steered by taint sink addresses."""
     rng = random.Random(seed)
     base_ram, _, _ = adapter.inspect_sequence(
         checkpoint, baseline_entries, trace_frames=min(len(baseline_entries), 60)
@@ -71,15 +77,16 @@ def amplify_nes_finding(
     seed_cov = coverage_tracker.evaluate_candidate(seed_trace)
     seed_diffs = diff_bytes(base_ram, seed_ram)
 
-    watches = ram_profile.suggest_watches(
-        31, extra_addresses=[d.address for d in seed_diffs[:12]]
-    )
+    taint_addr_set = set(taint_targets or [])
+    extra_addrs = list(dict.fromkeys([*(taint_targets or []), *(d.address for d in seed_diffs[:12])]))
+    watches = ram_profile.suggest_watches(31, extra_addresses=extra_addrs)
     if target_watch is not None:
         watches = [target_watch, *[w for w in watches if w.address != target_watch.address]][:32]
 
     suite = DetectorSuite(config=DetectorConfig())
     const_addr_set = set(ram_profile.constant_addresses)
     const_watch_names = {w.name for w in watches if w.address in const_addr_set}
+    taint_watch_names = {w.name for w in watches if w.address in taint_addr_set}
     seed_events = suite.evaluate_full_candidate(
         ram_profile=ram_profile,
         baseline_ram=base_ram,
@@ -101,17 +108,21 @@ def amplify_nes_finding(
             "events": [e.description for e in seed_events],
             "non_rom_pcs": [f"0x{pc:04X}" for pc in seed_cov.non_rom_pcs],
             "new_prg_pcs": len(seed_cov.new_prg_pcs),
+            "taint_targets": [f"0x{a:04X}" for a in sorted(taint_addr_set)],
         },
     )
     root_node, root_added = graph.add_node(root_node)
     nodes_added = 1 if root_added else 0
 
+    seed_taint_hits = sum(1 for d in seed_diffs if d.address in taint_addr_set)
     best_node = root_node
     best_score = _score_escalation(
         non_rom_pcs=seed_cov.non_rom_pcs,
         new_prg_pcs=seed_cov.new_prg_pcs,
         ram_diffs_count=len(seed_diffs),
         target_val=seed_ram[target_watch.address] if target_watch else None,
+        taint_hits=seed_taint_hits,
+        stack_anomalies=len(seed_cov.stack_pointer_anomalies),
         critical_events=sum(1 for e in seed_events if e.severity == "critical"),
     )
 
@@ -148,10 +159,11 @@ def amplify_nes_finding(
                 seen_watch_sigs.add(sig)
                 candidates_to_inspect.append((out.trial_id, seq, parent_node, out.watches_final))
 
-            # Inspect most promising unique watch states: target watch > newly corrupted constants > distinct diffs.
+            # Inspect most promising unique watch states: target watch > taint targets > corrupted constants > distinct diffs.
             candidates_to_inspect.sort(
                 key=lambda item: (
                     item[3].get(target_watch.name, 0) if target_watch else 0,
+                    sum(1 for k, v in item[3].items() if k in taint_watch_names and v != base_watch_vals.get(k, v)),
                     sum(1 for k, v in item[3].items() if k in const_watch_names and v != base_watch_vals.get(k, v)),
                     sum(1 for k, v in item[3].items() if v != base_watch_vals.get(k, v)),
                     sum(abs(v) for v in item[3].values()),
@@ -163,6 +175,8 @@ def amplify_nes_finding(
                 cand_ram, cand_trace, cand_regs = adapter.inspect_sequence(
                     checkpoint, seq, trace_frames=min(len(seq), 120)
                 )
+                if forbid_ram_changes and any(cand_ram[a] != expected for a, expected in forbid_ram_changes.items()):
+                    continue
                 cand_cov = coverage_tracker.evaluate_candidate(cand_trace)
                 cand_diffs = diff_bytes(base_ram, cand_ram)
                 cand_events = suite.evaluate_full_candidate(
@@ -173,11 +187,14 @@ def amplify_nes_finding(
                     registers=cand_regs,
                     trial_id=tid,
                 )
+                taint_hits = sum(1 for d in cand_diffs if d.address in taint_addr_set)
                 score = _score_escalation(
                     non_rom_pcs=cand_cov.non_rom_pcs,
                     new_prg_pcs=cand_cov.new_prg_pcs,
                     ram_diffs_count=len(cand_diffs),
                     target_val=cand_ram[target_watch.address] if target_watch else None,
+                    taint_hits=taint_hits,
+                    stack_anomalies=len(cand_cov.stack_pointer_anomalies),
                     critical_events=sum(1 for e in cand_events if e.severity == "critical"),
                 )
                 if score > best_score or cand_cov.non_rom_pcs:

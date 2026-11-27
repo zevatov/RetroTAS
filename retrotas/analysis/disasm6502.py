@@ -4,9 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import struct
-from typing import Iterable
+from typing import Any, Iterable
 
 from retrotas.adapters.base import CpuStep
+
+# Mappers that switch 8 KB PRG-ROM windows ($8000/$A000/$C000/$E000):
+# 4=MMC3, 5=MMC5, 19=Namco163, 21..26=Konami VRC, 69=Sunsoft FME-7, 118/119=TxSROM/TQROM.
+EIGHT_KB_MAPPERS: frozenset[int] = frozenset({4, 5, 19, 21, 22, 23, 24, 25, 26, 69, 118, 119})
 
 # Addressing modes:
 # imp, acc, imm, zp, zpx, zpy, izx, izy, abs, abx, aby, ind, rel
@@ -171,6 +175,59 @@ class BankDisassembly:
         return {i.address: i for i in self.instructions}
 
 
+@dataclass(frozen=True)
+class INesHeader:
+    mapper_id: int
+    prg_rom_bytes: int
+    chr_rom_bytes: int
+    prg_bank_size: int
+    is_nes2: bool = False
+
+
+def parse_ines_header(data: bytes) -> INesHeader | None:
+    """Parse a 16-byte iNES / NES 2.0 header and determine default PRG bank granularity (8KB vs 16KB)."""
+    if len(data) < 16 or data[:4] != b"NES\x1a":
+        return None
+    prg_16k = data[4]
+    chr_8k = data[5]
+    flags6 = data[6]
+    flags7 = data[7]
+    is_nes2 = (flags7 & 0x0C) == 0x08
+    mapper = ((flags6 >> 4) & 0x0F) | (flags7 & 0xF0)
+    if is_nes2:
+        mapper |= (data[8] & 0x0F) << 8
+    prg_bytes = prg_16k * 16384
+    chr_bytes = chr_8k * 8192
+    bank_size = 8192 if (mapper in EIGHT_KB_MAPPERS and prg_bytes > 32768) else 16384
+    return INesHeader(
+        mapper_id=mapper,
+        prg_rom_bytes=prg_bytes,
+        chr_rom_bytes=chr_bytes,
+        prg_bank_size=bank_size,
+        is_nes2=is_nes2,
+    )
+
+
+@dataclass(frozen=True)
+class PointerTableInfo:
+    kind: str  # "split_lo_hi", "rts_trampoline"
+    bank_index: int
+    dispatch_pc: int
+    lo_table_addr: int
+    hi_table_addr: int
+    targets: list[int] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "bank": self.bank_index,
+            "dispatch_pc": f"0x{self.dispatch_pc:04X}",
+            "lo_table": f"0x{self.lo_table_addr:04X}",
+            "hi_table": f"0x{self.hi_table_addr:04X}",
+            "targets": [f"0x{t:04X}" for t in self.targets],
+        }
+
+
 @dataclass
 class AllBankDisassembly:
     total_prg_bytes: int
@@ -181,6 +238,9 @@ class AllBankDisassembly:
     active_hi_idx: int
     mapping_note: str
     banks: list[BankDisassembly]
+    mapper_id: int = 0
+    active_slots: tuple[int, ...] = ()
+    pointer_tables: list[PointerTableInfo] = field(default_factory=list)
 
 
 def _format_insn(
@@ -435,7 +495,7 @@ def _probe_subroutine_island(
 ) -> list[DisassembledInsn] | None:
     """Validate whether undecoded `start_off` forms a clean 6502 routine terminated by RTS/RTI/JMP."""
     first_op = bank_bytes[start_off]
-    if first_op in (0x00, 0x40, 0x60) or first_op not in _OPCODES:
+    if first_op in (0x00, 0x40, 0x60, 0xEA) or first_op not in _OPCODES:
         return None
     local: dict[int, DisassembledInsn] = {}
     queue = [cpu_base + start_off]
@@ -443,6 +503,7 @@ def _probe_subroutine_island(
     clean_terminators = 0
     control_ops = 0
     zp_or_abs_ops = 0
+    nop_run = 0
 
     while queue and len(local) < max_insns:
         pc = queue.pop(0)
@@ -452,9 +513,15 @@ def _probe_subroutine_island(
         if not (cpu_base <= pc < end_addr):
             continue
         insn = _format_insn(pc, bank_bytes, off, bank_index=bank_index, confidence="island")
-        # Real code islands never rely on BRK ($00) or illegal opcodes or jumping below $8000.
+        # Real code islands never rely on BRK ($00), illegal opcodes, long NOP sleds, or jumping below $8000.
         if insn.mnemonic in (".BYTE", "BRK"):
             return None
+        if insn.mnemonic == "NOP":
+            nop_run += 1
+            if nop_run > 8:
+                return None
+        else:
+            nop_run = 0
         if insn.mnemonic in ("JMP", "JSR") and insn.target_address is not None and insn.target_address < 0x8000:
             return None
         local[pc] = insn
@@ -623,16 +690,170 @@ def disassemble_bank(
     )
 
 
+def _resolve_8kb_bank_slots(
+    prg_bytes: bytes,
+    visited_steps: list[CpuStep],
+) -> tuple[tuple[int, int, int, int], str]:
+    """Resolve active 8KB PRG bank slots for $8000/$A000/$C000/$E000 (MMC3/VRC/FME-7)."""
+    banks8 = [prg_bytes[i : i + 8192] for i in range(0, len(prg_bytes), 8192) if i + 8192 <= len(prg_bytes)]
+    num = len(banks8)
+    windows = (0x8000, 0xA000, 0xC000, 0xE000)
+    defaults = (0, min(1, num - 1), max(0, num - 2), max(0, num - 1))
+    slots: list[int] = []
+    matched = 0
+    total = 0
+    for w_idx, w_base in enumerate(windows):
+        samples = [(s.pc - w_base, s.opcode) for s in visited_steps if w_base <= s.pc < w_base + 8192]
+        total += len(samples)
+        best_idx = defaults[w_idx]
+        if samples:
+            best_score = sum(1 for off, op in samples if 0 <= off < 8192 and banks8[best_idx][off] == op)
+            for b_idx in range(num - 1, -1, -1):
+                sc = sum(1 for off, op in samples if 0 <= off < 8192 and banks8[b_idx][off] == op)
+                if sc > best_score:
+                    best_score = sc
+                    best_idx = b_idx
+            matched += best_score
+        slots.append(best_idx)
+    s_tuple = (slots[0], slots[1], slots[2], slots[3])
+    note = f"bank8_slots={list(s_tuple)} of {num}"
+    if total:
+        note += f" ({matched}/{total} trace ops matched)"
+    return s_tuple, note
+
+
+def _extract_bank_pointer_tables(
+    bank_bytes: bytes,
+    insns: list[DisassembledInsn],
+    *,
+    bank_index: int,
+    cpu_base: int,
+    all_raw_banks: list[bytes],
+    bank_bases: list[int],
+    max_entries: int = 32,
+) -> list[PointerTableInfo]:
+    """Find split .lobytes/.hibytes JMP(ind) and PHA/PHA/RTS jump tables inside one bank."""
+    tables: list[PointerTableInfo] = []
+    end_addr = cpu_base + len(bank_bytes)
+    seen_dispatch: set[int] = set()
+
+    def read_byte_at_cpu(cpu_addr: int, local_only: bool = True) -> int | None:
+        if cpu_base <= cpu_addr < end_addr:
+            return bank_bytes[cpu_addr - cpu_base]
+        if not local_only:
+            for b_bytes, b_base in zip(all_raw_banks, bank_bases, strict=True):
+                if b_base <= cpu_addr < b_base + len(b_bytes):
+                    return b_bytes[cpu_addr - b_base]
+        return None
+
+    def validate_target(target_pc: int) -> bool:
+        if target_pc < 0x8000:
+            return False
+        if cpu_base <= target_pc < end_addr:
+            return _validate_entry_cfg(bank_bytes, target_pc, cpu_base, bank_index=bank_index, max_insns=64)
+        for idx_b, (b_bytes, b_base) in enumerate(zip(all_raw_banks, bank_bases, strict=True)):
+            if b_base <= target_pc < b_base + len(b_bytes):
+                if _validate_entry_cfg(b_bytes, target_pc, b_base, bank_index=idx_b, max_insns=64):
+                    return True
+        return False
+
+    for i, insn in enumerate(insns):
+        win = insns[max(0, i - 10) : i]
+        # Pattern 1: LDA lo_tbl,X; STA zp; LDA hi_tbl,X; STA zp+1; JMP (zp)
+        if insn.mnemonic == "JMP" and insn.mode == "ind" and insn.memory_address is not None:
+            ptr = insn.memory_address
+            lo_tbl: int | None = None
+            hi_tbl: int | None = None
+            for k, w in enumerate(win):
+                if w.mnemonic == "STA" and w.memory_address == ptr and k > 0:
+                    prev = win[k - 1]
+                    if prev.mnemonic == "LDA" and prev.mode in ("abx", "aby") and prev.memory_address is not None:
+                        lo_tbl = prev.memory_address
+                elif w.mnemonic == "STA" and w.memory_address == ((ptr + 1) & 0xFFFF) and k > 0:
+                    prev = win[k - 1]
+                    if prev.mnemonic == "LDA" and prev.mode in ("abx", "aby") and prev.memory_address is not None:
+                        hi_tbl = prev.memory_address
+            if lo_tbl is not None and hi_tbl is not None and insn.address not in seen_dispatch:
+                targets: list[int] = []
+                for idx_e in range(max_entries):
+                    lo_b = read_byte_at_cpu(lo_tbl + idx_e, local_only=False)
+                    hi_b = read_byte_at_cpu(hi_tbl + idx_e, local_only=False)
+                    if lo_b is None or hi_b is None:
+                        break
+                    tgt = lo_b | (hi_b << 8)
+                    if not validate_target(tgt):
+                        break
+                    targets.append(tgt)
+                if len(targets) >= 2:
+                    seen_dispatch.add(insn.address)
+                    tables.append(
+                        PointerTableInfo(
+                            kind="split_lo_hi",
+                            bank_index=bank_index,
+                            dispatch_pc=insn.address,
+                            lo_table_addr=lo_tbl,
+                            hi_table_addr=hi_tbl,
+                            targets=targets,
+                        )
+                    )
+
+        # Pattern 2: RTS dispatch table (LDA hi_tbl,X; PHA; LDA lo_tbl,X; PHA; RTS) -> (word + 1)
+        if insn.mnemonic == "RTS" and i >= 4 and insn.address not in seen_dispatch:
+            pha_indices = [idx_w for idx_w, w in enumerate(win) if w.mnemonic == "PHA"]
+            if len(pha_indices) >= 2:
+                loads = [
+                    w
+                    for w in win
+                    if w.mnemonic in ("LDA", "LDX", "LDY")
+                    and w.mode in ("abx", "aby")
+                    and w.memory_address is not None
+                    and w.memory_address >= 0x8000
+                ]
+                if len(loads) >= 2:
+                    hi_tbl = loads[-2].memory_address or 0
+                    lo_tbl = loads[-1].memory_address or 0
+                    targets_rts: list[int] = []
+                    for idx_e in range(max_entries):
+                        lo_b = read_byte_at_cpu(lo_tbl + idx_e, local_only=False)
+                        hi_b = read_byte_at_cpu(hi_tbl + idx_e, local_only=False)
+                        if lo_b is None or hi_b is None:
+                            break
+                        tgt = ((lo_b | (hi_b << 8)) + 1) & 0xFFFF
+                        if not validate_target(tgt):
+                            break
+                        targets_rts.append(tgt)
+                    if len(targets_rts) >= 2:
+                        seen_dispatch.add(insn.address)
+                        tables.append(
+                            PointerTableInfo(
+                                kind="rts_trampoline",
+                                bank_index=bank_index,
+                                dispatch_pc=insn.address,
+                                lo_table_addr=lo_tbl,
+                                hi_table_addr=hi_tbl,
+                                targets=targets_rts,
+                            )
+                        )
+    return tables
+
+
 def disassemble_all_banks(
     prg_bytes: bytes,
     *,
     visited_steps: Iterable[CpuStep] | None = None,
-    bank_size: int = 16384,
+    bank_size: int | None = None,
+    mapper_id: int | None = None,
+    ines_header: bytes | None = None,
     max_instructions_per_bank: int = 8000,
     recover_islands: bool = True,
 ) -> AllBankDisassembly:
-    """Disassemble every PRG bank in a NES ROM (NROM or multi-bank MMC1/UxROM/MMC3)."""
+    """Disassemble every PRG bank in a NES ROM (NROM, 16KB MMC1/UxROM, or 8KB MMC3/VRC/FME-7)."""
     steps_list = list(visited_steps or [])
+    hdr = parse_ines_header(ines_header) if ines_header else None
+    resolved_mapper = mapper_id if mapper_id is not None else (hdr.mapper_id if hdr is not None else 0)
+    resolved_bsize = bank_size if bank_size is not None else (
+        8192 if (resolved_mapper in EIGHT_KB_MAPPERS and len(prg_bytes) > 32768) else 16384
+    )
     n = len(prg_bytes)
     if n <= 16384:
         b = disassemble_bank(
@@ -643,6 +864,20 @@ def disassemble_all_banks(
             max_instructions=max_instructions_per_bank,
             recover_islands=recover_islands,
         )
+        tbls = _extract_bank_pointer_tables(
+            prg_bytes, b.instructions, bank_index=0, cpu_base=0xC000, all_raw_banks=[prg_bytes], bank_bases=[0xC000]
+        )
+        if tbls:
+            extra_eps = [t for tbl in tbls for t in tbl.targets]
+            b = disassemble_bank(
+                prg_bytes,
+                bank_index=0,
+                cpu_base=0xC000,
+                entry_points=extra_eps,
+                visited_steps=steps_list,
+                max_instructions=max_instructions_per_bank,
+                recover_islands=recover_islands,
+            )
         return AllBankDisassembly(
             total_prg_bytes=n,
             bank_size=n,
@@ -652,6 +887,9 @@ def disassemble_all_banks(
             active_hi_idx=0,
             mapping_note="nrom-128 (16KB)",
             banks=[b],
+            mapper_id=resolved_mapper,
+            active_slots=(0,),
+            pointer_tables=tbls,
         )
     if n <= 32768:
         b = disassemble_bank(
@@ -662,6 +900,20 @@ def disassemble_all_banks(
             max_instructions=max_instructions_per_bank,
             recover_islands=recover_islands,
         )
+        tbls = _extract_bank_pointer_tables(
+            prg_bytes, b.instructions, bank_index=0, cpu_base=0x8000, all_raw_banks=[prg_bytes], bank_bases=[0x8000]
+        )
+        if tbls:
+            extra_eps = [t for tbl in tbls for t in tbl.targets]
+            b = disassemble_bank(
+                prg_bytes,
+                bank_index=0,
+                cpu_base=0x8000,
+                entry_points=extra_eps,
+                visited_steps=steps_list,
+                max_instructions=max_instructions_per_bank,
+                recover_islands=recover_islands,
+            )
         return AllBankDisassembly(
             total_prg_bytes=n,
             bank_size=n,
@@ -671,51 +923,144 @@ def disassemble_all_banks(
             active_hi_idx=0,
             mapping_note="nrom-256 (32KB)",
             banks=[b],
+            mapper_id=resolved_mapper,
+            active_slots=(0,),
+            pointer_tables=tbls,
         )
 
-    raw_banks = [prg_bytes[i : i + bank_size] for i in range(0, n, bank_size) if i + bank_size <= n]
-    lo_idx, hi_idx, mapping_note = resolve_active_bank_indices(prg_bytes, steps_list)
-
-    # First pass: disassemble fixed top bank (or detected hi bank) to harvest cross-bank $8000..$BFFF call targets.
-    hi_bank = disassemble_bank(
-        raw_banks[hi_idx],
-        bank_index=hi_idx,
-        cpu_base=0xC000,
-        visited_steps=steps_list,
-        max_instructions=max_instructions_per_bank,
-        recover_islands=recover_islands,
-    )
-    cross_targets = [
-        insn.target_address
-        for insn in hi_bank.instructions
-        if insn.target_address is not None and 0x8000 <= insn.target_address < 0xC000
-    ]
-
-    banks_out: list[BankDisassembly] = []
-    for idx, chunk in enumerate(raw_banks):
-        if idx == hi_idx:
-            banks_out.append(hi_bank)
-            continue
-        b = disassemble_bank(
-            chunk,
-            bank_index=idx,
-            cpu_base=0x8000,
-            speculative_entries=cross_targets,
+    raw_banks = [prg_bytes[i : i + resolved_bsize] for i in range(0, n, resolved_bsize) if i + resolved_bsize <= n]
+    slots: tuple[int, ...]
+    if resolved_bsize == 8192:
+        slots, mapping_note = _resolve_8kb_bank_slots(prg_bytes, steps_list)
+        lo_idx, hi_idx = slots[0], slots[3]
+        # Determine best cpu_base per 8KB bank ($E000 for top fixed, $C000 for penultimate/slot2, else $8000/$A000 via trace)
+        bank_bases: list[int] = []
+        for idx, chunk in enumerate(raw_banks):
+            if idx == slots[3] or idx == len(raw_banks) - 1:
+                bank_bases.append(0xE000)
+            elif idx == slots[2] or idx == len(raw_banks) - 2:
+                bank_bases.append(0xC000)
+            elif idx == slots[1]:
+                bank_bases.append(0xA000)
+            else:
+                s8000 = sum(1 for s in steps_list if 0x8000 <= s.pc < 0xA000 and chunk[s.pc - 0x8000] == s.opcode)
+                sA000 = sum(1 for s in steps_list if 0xA000 <= s.pc < 0xC000 and chunk[s.pc - 0xA000] == s.opcode)
+                bank_bases.append(0xA000 if sA000 > s8000 else 0x8000)
+        fixed_top = disassemble_bank(
+            raw_banks[hi_idx],
+            bank_index=hi_idx,
+            cpu_base=bank_bases[hi_idx],
             visited_steps=steps_list,
             max_instructions=max_instructions_per_bank,
             recover_islands=recover_islands,
         )
-        banks_out.append(b)
+        cross_targets = [
+            insn.target_address
+            for insn in fixed_top.instructions
+            if insn.target_address is not None and 0x8000 <= insn.target_address < 0xE000
+        ]
+        banks_out: list[BankDisassembly] = []
+        for idx, chunk in enumerate(raw_banks):
+            if idx == hi_idx:
+                banks_out.append(fixed_top)
+                continue
+            b_base = bank_bases[idx]
+            specs = [t for t in cross_targets if b_base <= t < b_base + resolved_bsize]
+            banks_out.append(
+                disassemble_bank(
+                    chunk,
+                    bank_index=idx,
+                    cpu_base=b_base,
+                    speculative_entries=specs,
+                    visited_steps=steps_list,
+                    max_instructions=max_instructions_per_bank,
+                    recover_islands=recover_islands,
+                )
+            )
+        vectors = fixed_top.vectors
+    else:
+        lo_idx, hi_idx, mapping_note = resolve_active_bank_indices(prg_bytes, steps_list)
+        slots = (lo_idx, hi_idx)
+        bank_bases = [0xC000 if idx == hi_idx else 0x8000 for idx in range(len(raw_banks))]
+        hi_bank = disassemble_bank(
+            raw_banks[hi_idx],
+            bank_index=hi_idx,
+            cpu_base=0xC000,
+            visited_steps=steps_list,
+            max_instructions=max_instructions_per_bank,
+            recover_islands=recover_islands,
+        )
+        cross_targets = [
+            insn.target_address
+            for insn in hi_bank.instructions
+            if insn.target_address is not None and 0x8000 <= insn.target_address < 0xC000
+        ]
+        banks_out = []
+        for idx, chunk in enumerate(raw_banks):
+            if idx == hi_idx:
+                banks_out.append(hi_bank)
+                continue
+            banks_out.append(
+                disassemble_bank(
+                    chunk,
+                    bank_index=idx,
+                    cpu_base=0x8000,
+                    speculative_entries=cross_targets,
+                    visited_steps=steps_list,
+                    max_instructions=max_instructions_per_bank,
+                    recover_islands=recover_islands,
+                )
+            )
+        vectors = hi_bank.vectors
+
+    # Second pass: extract .lobytes/.hibytes and RTS dispatch tables and promote targets to CFG code
+    all_tables: list[PointerTableInfo] = []
+    extra_entries_by_bank: dict[int, list[int]] = {}
+    for idx, b in enumerate(banks_out):
+        tbls = _extract_bank_pointer_tables(
+            raw_banks[idx],
+            b.instructions,
+            bank_index=idx,
+            cpu_base=bank_bases[idx],
+            all_raw_banks=raw_banks,
+            bank_bases=bank_bases,
+        )
+        all_tables.extend(tbls)
+        for tbl in tbls:
+            for tgt in tbl.targets:
+                for b_idx, b_base in enumerate(bank_bases):
+                    if b_base <= tgt < b_base + len(raw_banks[b_idx]):
+                        extra_entries_by_bank.setdefault(b_idx, []).append(tgt)
+    for b_idx, eps in extra_entries_by_bank.items():
+        b_prev = banks_out[b_idx]
+        known_cfg = {i.address for i in b_prev.instructions if i.confidence == "cfg"}
+        new_eps = [ep for ep in eps if ep not in known_cfg]
+        if new_eps:
+            banks_out[b_idx] = disassemble_bank(
+                raw_banks[b_idx],
+                bank_index=b_idx,
+                cpu_base=bank_bases[b_idx],
+                entry_points=new_eps,
+                speculative_entries=[
+                    t for t in cross_targets if bank_bases[b_idx] <= t < bank_bases[b_idx] + len(raw_banks[b_idx])
+                ] if b_idx != hi_idx else None,
+                visited_steps=steps_list,
+                max_instructions=max_instructions_per_bank,
+                recover_islands=recover_islands,
+            )
 
     return AllBankDisassembly(
         total_prg_bytes=n,
-        bank_size=bank_size,
+        bank_size=resolved_bsize,
         num_banks=len(raw_banks),
-        vectors=hi_bank.vectors,
+        vectors=vectors,
         active_lo_idx=lo_idx,
         active_hi_idx=hi_idx,
         mapping_note=mapping_note,
         banks=banks_out,
+        mapper_id=resolved_mapper,
+        active_slots=slots,
+        pointer_tables=all_tables,
     )
 
 

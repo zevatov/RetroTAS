@@ -61,6 +61,8 @@ class StaticFlaw:
     rationale: str
     context: list[str] = field(default_factory=list)
     z3_witness: dict[str, int] | None = None
+    taint_sources: list[str] = field(default_factory=list)
+    noise_reason: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -68,6 +70,30 @@ class StaticFlaw:
         d["pc"] = f"0x{self.pc:04X}"
         d["target_ram"] = f"0x{self.target_ram:04X}" if self.target_ram is not None else None
         return d
+
+
+@dataclass(frozen=True)
+class TaintFlow:
+    source_kind: str
+    source_label: str
+    sink_kind: str
+    sink_bank: int
+    sink_pc: int
+    sink_ram: int | None
+    insn: str
+    path_summary: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "source_kind": self.source_kind,
+            "source": self.source_label,
+            "sink_kind": self.sink_kind,
+            "bank": self.sink_bank,
+            "pc": f"0x{self.sink_pc:04X}",
+            "target_ram": f"0x{self.sink_ram:04X}" if self.sink_ram is not None else None,
+            "insn": self.insn,
+            "path": self.path_summary,
+        }
 
 
 def _is_writable_ram(addr: int | None) -> bool:
@@ -193,6 +219,218 @@ def _split_contiguous_blocks(bank: BankDisassembly) -> list[list[DisassembledIns
     return blocks
 
 
+def _is_ppu_buffer_noise(block: list[DisassembledInsn], idx: int) -> bool:
+    """Detect legal NES PPU stack/VRAM unrolling loops ($0100,X paired with $2006/$2007 PPUDATA)."""
+    insn = block[idx]
+    maddr = insn.memory_address
+    if maddr is None or not (0x0100 <= maddr <= 0x01FF):
+        return False
+    win = block[max(0, idx - 8) : min(len(block), idx + 9)]
+    return any(w.memory_address in (0x2006, 0x2007) for w in win)
+
+
+def _is_repeated_data_table(block: list[DisassembledInsn]) -> bool:
+    """Detect data tables misdecoded as identical repeated instruction patterns (e.g. 4C 8D 07 x N)."""
+    if not block or block[0].confidence == "cfg":
+        return False
+    if len(block) < 3:
+        return False
+    raws = [bytes(ins.raw) for ins in block]
+    most_common = max(raws.count(r) for r in set(raws))
+    return most_common >= 3 and (most_common / len(raws)) >= 0.6
+
+
+def analyze_taint_flows(
+    all_banks: AllBankDisassembly,
+    *,
+    known_vars: dict[int, str] | None = None,
+    max_flows: int = 120,
+) -> list[TaintFlow]:
+    """Interprocedural static taint propagation from $4016/$4017/coords/timers to WR & ACE sinks."""
+    ram_taint: dict[int, set[str]] = {}
+    for addr, label in (known_vars or {}).items():
+        ram_taint.setdefault(addr, set()).add(f"var:{label}(${addr:04X})")
+
+    # Build quick lookup of bank CFG instructions by start address for JSR propagation
+    bank_by_addr: dict[int, list[DisassembledInsn]] = {}
+    for b in all_banks.banks:
+        for ins in b.instructions:
+            bank_by_addr.setdefault(ins.address, []).append(ins)
+
+    flows: list[TaintFlow] = []
+    seen_flow_keys: set[tuple[str, int, int, str]] = set()
+
+    def record(src: str, sink_kind: str, bank_idx: int, pc: int, ram: int | None, insn_txt: str, path: str) -> None:
+        skind = src.split(":", 1)[0]
+        key = (sink_kind, bank_idx, pc, src)
+        if key not in seen_flow_keys and len(flows) < max_flows:
+            seen_flow_keys.add(key)
+            flows.append(
+                TaintFlow(
+                    source_kind=skind,
+                    source_label=src,
+                    sink_kind=sink_kind,
+                    sink_bank=bank_idx,
+                    sink_pc=pc,
+                    sink_ram=ram,
+                    insn=insn_txt,
+                    path_summary=path,
+                )
+            )
+
+    def run_pass(collect: bool) -> None:
+        for bank in all_banks.banks:
+            for block in _split_contiguous_blocks(bank):
+                if _is_repeated_data_table(block):
+                    continue
+                reg_a: set[str] = set()
+                reg_x: set[str] = set()
+                reg_y: set[str] = set()
+                stack_taint: list[set[str]] = []
+
+                for idx, insn in enumerate(block):
+                    mn = insn.mnemonic
+                    maddr = insn.memory_address
+                    insn_txt = f"{mn} {insn.operand_text}".strip()
+
+                    # Sources
+                    if mn in ("LDA", "LDX", "LDY") and maddr in (0x4016, 0x4017):
+                        src = f"joypad:${maddr:04X}"
+                        if mn == "LDA":
+                            reg_a = {src}
+                        elif mn == "LDX":
+                            reg_x = {src}
+                        else:
+                            reg_y = {src}
+                        continue
+
+                    if mn in ("INC", "DEC") and maddr is not None and _is_writable_ram(maddr):
+                        if insn.mode == "zp":
+                            ram_taint.setdefault(maddr, set()).add(f"counter:${maddr:04X}")
+                        elif insn.mode in ("zpx", "abx", "zpy", "aby"):
+                            idx_t = reg_y if insn.mode in ("zpy", "aby") else reg_x
+                            if idx_t and collect:
+                                for s in sorted(idx_t):
+                                    record(s, "indexed_ram_write", bank.bank_index, insn.address, maddr, insn_txt, f"{s} -> {insn_txt}")
+                        continue
+
+                    # Loads
+                    if mn == "LDA":
+                        if insn.mode == "imm":
+                            reg_a = set()
+                        elif maddr is not None:
+                            t = set(ram_taint.get(maddr, set()))
+                            if insn.mode in ("abx", "zpx", "izx"):
+                                t |= reg_x
+                            elif insn.mode in ("aby", "zpy", "izy"):
+                                t |= reg_y
+                            reg_a = t
+                    elif mn == "LDX":
+                        reg_x = set() if insn.mode == "imm" else set(ram_taint.get(maddr, set())) if maddr is not None else set()
+                    elif mn == "LDY":
+                        reg_y = set() if insn.mode == "imm" else set(ram_taint.get(maddr, set())) if maddr is not None else set()
+
+                    # Arithmetic / ALU propagation
+                    elif mn in ("ADC", "SBC", "AND", "ORA", "EOR"):
+                        if maddr is not None:
+                            reg_a |= ram_taint.get(maddr, set())
+                        if insn.mode in ("zpx", "abx", "izx"):
+                            reg_a |= reg_x
+                        elif insn.mode in ("zpy", "aby", "izy"):
+                            reg_a |= reg_y
+                    elif mn in ("INX", "DEX") and not reg_x:
+                        pass
+                    elif mn in ("INY", "DEY") and not reg_y:
+                        pass
+                    elif mn == "TAX":
+                        reg_x = set(reg_a)
+                    elif mn == "TXA":
+                        reg_a = set(reg_x)
+                    elif mn == "TAY":
+                        reg_y = set(reg_a)
+                    elif mn == "TYA":
+                        reg_a = set(reg_y)
+                    elif mn == "PHA":
+                        stack_taint.append(set(reg_a))
+                        if collect and reg_a:
+                            for s in sorted(reg_a):
+                                record(s, "stack_manipulation", bank.bank_index, insn.address, 0x0100, insn_txt, f"{s} -> PHA")
+                    elif mn == "PLA":
+                        reg_a = stack_taint.pop() if stack_taint else set()
+                    elif mn == "TXS":
+                        if collect and reg_x:
+                            for s in sorted(reg_x):
+                                record(s, "stack_manipulation", bank.bank_index, insn.address, 0x0100, insn_txt, f"{s} -> TXS")
+
+                    # Stores + RAM sinks
+                    elif mn in ("STA", "STX", "STY") and maddr is not None and _is_writable_ram(maddr):
+                        val_t = reg_a if mn == "STA" else (reg_x if mn == "STX" else reg_y)
+                        if val_t:
+                            ram_taint.setdefault(maddr, set()).update(val_t)
+                        if insn.mode in ("izx", "izy"):
+                            ptr_t = ram_taint.get(maddr, set()) | ram_taint.get((maddr + 1) & 0xFF, set())
+                            idx_t = reg_y if insn.mode == "izy" else reg_x
+                            if collect and (ptr_t or idx_t):
+                                for s in sorted(ptr_t | idx_t):
+                                    record(s, "indirect_ptr_write", bank.bank_index, insn.address, maddr, insn_txt, f"{s} -> {insn_txt}")
+                        elif insn.mode in ("zpx", "abx", "zpy", "aby"):
+                            idx_t = reg_y if insn.mode in ("zpy", "aby") else reg_x
+                            if collect and idx_t and not _is_ppu_buffer_noise(block, idx):
+                                for s in sorted(idx_t):
+                                    record(s, "indexed_ram_write", bank.bank_index, insn.address, maddr, insn_txt, f"{s} -> {insn_txt}")
+
+                    # Indirect JMP sink
+                    elif mn == "JMP" and insn.mode == "ind" and maddr is not None:
+                        ptr_t = ram_taint.get(maddr, set()) | ram_taint.get((maddr + 1) & 0xFFFF, set())
+                        if collect and ptr_t:
+                            for s in sorted(ptr_t):
+                                record(s, "indirect_jmp", bank.bank_index, insn.address, maddr, insn_txt, f"{s} -> JMP (${maddr:04X})")
+
+                    # Conditional gate branch sink
+                    elif mn in ("CMP", "CPX", "CPY", "BIT") and idx + 1 < len(block):
+                        nxt = block[idx + 1]
+                        if nxt.mnemonic in ("BEQ", "BNE", "BCC", "BCS", "BMI", "BPL"):
+                            lhs_t = reg_a if mn in ("CMP", "BIT") else (reg_x if mn == "CPX" else reg_y)
+                            rhs_t = ram_taint.get(maddr, set()) if maddr is not None else set()
+                            comb = lhs_t | rhs_t
+                            if collect and comb:
+                                for s in sorted(comb):
+                                    record(s, "room_or_gate_branch", bank.bank_index, nxt.address, maddr, f"{insn_txt}; {nxt.mnemonic}", f"{s} -> {nxt.mnemonic}")
+
+    # Fixed-point: pass 1 propagates RAM taint interprocedurally across banks; pass 2 collects all Sink flows.
+    run_pass(collect=False)
+    run_pass(collect=True)
+    return flows
+
+
+def _collect_reachable_pcs(all_banks: AllBankDisassembly, entry_pc: int | None) -> set[int]:
+    """Collect instruction PCs reachable from `entry_pc` across banks via intra-bank and cross-bank JSR/JMP."""
+    if entry_pc is None:
+        return set()
+    by_pc: dict[int, list[DisassembledInsn]] = {}
+    blocks_by_start: dict[int, list[DisassembledInsn]] = {}
+    for b in all_banks.banks:
+        for blk in _split_contiguous_blocks(b):
+            if blk:
+                blocks_by_start.setdefault(blk[0].address, blk)
+        for ins in b.instructions:
+            by_pc.setdefault(ins.address, []).append(ins)
+
+    visited: set[int] = set()
+    queue: list[int] = [entry_pc]
+    while queue and len(visited) < 4000:
+        pc = queue.pop(0)
+        if pc in visited or pc not in by_pc:
+            continue
+        for ins in by_pc[pc]:
+            visited.add(ins.address)
+            if ins.target_address is not None and ins.target_address >= 0x8000:
+                queue.append(ins.target_address)
+            if ins.mnemonic not in ("JMP", "RTS", "RTI", "BRK", ".BYTE"):
+                queue.append(ins.address + len(ins.raw))
+    return visited
+
+
 def scan_static_flaws(
     all_banks: AllBankDisassembly,
     *,
@@ -201,23 +439,60 @@ def scan_static_flaws(
     include_islands: bool = True,
     max_findings: int = 120,
     use_z3: bool = False,
+    filter_noise: bool = True,
+    known_vars: dict[int, str] | None = None,
 ) -> list[StaticFlaw]:
-    """Scan all PRG banks for 6502 WR/speedrun and ACE vulnerability patterns."""
+    """Scan all PRG banks for 6502 WR/speedrun, ACE, and v3 zero-day logic flaw patterns."""
     flaws: list[StaticFlaw] = []
     seen_keys: set[tuple[int, int, str]] = set()
+    taint_flows = analyze_taint_flows(all_banks, known_vars=known_vars)
+    taint_by_pc: dict[int, list[str]] = {}
+    taint_by_ram: dict[int, list[str]] = {}
+    for tf in taint_flows:
+        taint_by_pc.setdefault(tf.sink_pc, []).append(tf.source_label)
+        if tf.sink_ram is not None:
+            taint_by_ram.setdefault(tf.sink_ram, []).append(tf.source_label)
 
     def add_flaw(flaw: StaticFlaw) -> None:
         if oracle_filter != "all" and oracle_filter not in flaw.oracle_track:
             return
+        if not flaw.taint_sources:
+            srcs = list(dict.fromkeys(
+                taint_by_pc.get(flaw.pc, []) + (taint_by_ram.get(flaw.target_ram, []) if flaw.target_ram is not None else [])
+            ))
+            flaw.taint_sources = srcs[:6]
         key = (flaw.bank_index, flaw.pc, flaw.kind)
         if key not in seen_keys:
             seen_keys.add(key)
             flaws.append(flaw)
 
+    # Precompute NMI vs Main reachability for nmi_main_desync detection
+    nmi_pcs = _collect_reachable_pcs(all_banks, all_banks.vectors.get("NMI"))
+    reset_pcs = _collect_reachable_pcs(all_banks, all_banks.vectors.get("RESET")) - nmi_pcs
+    main_writes: dict[int, tuple[int, int]] = {}  # ram_addr -> (bank_idx, pc)
+    for bank in all_banks.banks:
+        for ins in bank.instructions:
+            if ins.address in reset_pcs and ins.mnemonic in ("STA", "STX", "STY") and _is_writable_ram(ins.memory_address):
+                if ins.memory_address is not None:
+                    main_writes.setdefault(ins.memory_address, (bank.bank_index, ins.address))
+
+    nmi_entry = all_banks.vectors.get("NMI")
+    nmi_has_lock = False
+    if nmi_entry is not None:
+        for bank in all_banks.banks:
+            entry_insns = [i for i in bank.instructions if nmi_entry <= i.address <= nmi_entry + 24]
+            if any(i.mnemonic in ("BIT", "LDA") for i in entry_insns) and any(
+                i.mnemonic in ("BEQ", "BNE", "BPL", "BMI") for i in entry_insns
+            ):
+                nmi_has_lock = True
+                break
+
     for bank in all_banks.banks:
         if bank_index is not None and bank.bank_index != bank_index:
             continue
         for block in _split_contiguous_blocks(bank):
+            if filter_noise and _is_repeated_data_table(block):
+                continue
             for i, insn in enumerate(block):
                 if not include_islands and insn.confidence != "cfg":
                     continue
@@ -288,9 +563,20 @@ def scan_static_flaws(
                     )
                     if not is_zero_clear and not _has_bounds_guard(prev_win, reg):
                         maddr = insn.memory_address or 0
+                        ppu_noise = _is_ppu_buffer_noise(block, i)
+                        if filter_noise and ppu_noise:
+                            continue
                         near_oam = 0x0200 <= maddr <= 0x02FF
                         near_stack = 0x0100 <= maddr <= 0x01FF
-                        sev = "critical" if (near_stack or insn.mode in ("izx", "izy")) else ("high" if near_oam or maddr < 0x100 else "medium")
+                        sev = (
+                            "info"
+                            if ppu_noise
+                            else (
+                                "critical"
+                                if (near_stack or insn.mode in ("izx", "izy"))
+                                else ("high" if near_oam or maddr < 0x100 else "medium")
+                            )
+                        )
                         witness = solve_slice_with_z3(block[max(0, i - 6) : i + 1], insn.address) if use_z3 else None
                         add_flaw(
                             StaticFlaw(
@@ -310,6 +596,7 @@ def scan_static_flaws(
                                 ),
                                 context=_format_window(block, i, 3),
                                 z3_witness=witness,
+                                noise_reason="ppu_buffer_unroll" if ppu_noise else "",
                             )
                         )
 
@@ -413,19 +700,166 @@ def scan_static_flaws(
                         )
                     )
 
+                # 7. v3 detector: NMI / main-thread desync on shared multi-byte pointers or coords
+                if (
+                    insn.address in nmi_pcs
+                    and insn.memory_address is not None
+                    and _is_writable_ram(insn.memory_address)
+                    and insn.mnemonic in ("JMP", "LDA", "ADC", "SBC")
+                    and (insn.mode in ("ind", "izy", "izx") or (insn.memory_address + 1) in main_writes)
+                    and insn.memory_address in main_writes
+                    and not nmi_has_lock
+                ):
+                    maddr = insn.memory_address
+                    add_flaw(
+                        StaticFlaw(
+                            flaw_id=f"flaw_b{bank.bank_index}_{insn.address:04x}_nmidesync",
+                            kind="nmi_main_desync",
+                            oracle_track="WR+ACE",
+                            severity="critical" if insn.mode in ("ind", "izy") else "high",
+                            bank_index=bank.bank_index,
+                            cpu_base=bank.cpu_base,
+                            pc=insn.address,
+                            target_ram=maddr,
+                            confidence=insn.confidence,
+                            title=f"NMI reads main-written ${maddr:04X} without NMI lock guard",
+                            rationale=(
+                                f"Main thread writes ${maddr:04X}/${maddr + 1:04X} while NMI reads it ({insn.mnemonic} {insn.operand_text}) "
+                                "without an entry lock semaphore; lag-frame interrupts can tear multi-byte pointers/coords."
+                            ),
+                            context=_format_window(block, i, 3),
+                        )
+                    )
+
+                # 8. v3 detector: Gate flag bypass (transition branch without checking/enforcing gate condition)
+                if (
+                    insn.mnemonic in ("BEQ", "BNE", "BCC", "BCS")
+                    and insn.target_address is not None
+                    and i >= 1
+                    and block[i - 1].mnemonic in ("LDA", "BIT", "CMP")
+                    and block[i - 1].memory_address is not None
+                    and _is_writable_ram(block[i - 1].memory_address)
+                ):
+                    # Check if a conditional gate skips a check or jumps straight into a state/room write
+                    tgt_insns = [b_i for b_i in bank.instructions if insn.target_address <= b_i.address <= insn.target_address + 10]
+                    bypass_writes = [
+                        ti for ti in tgt_insns[:4]
+                        if ti.mnemonic == "STA" and _is_writable_ram(ti.memory_address) and ti.memory_address != block[i - 1].memory_address
+                    ]
+                    # Also detect alternate adjacent branch jumping around a CMP gate
+                    has_preceding_gate = any(p.mnemonic in ("CMP", "BIT") for p in prev_win[-3:])
+                    if bypass_writes and not has_preceding_gate and block[i - 1].memory_address != bypass_writes[0].memory_address:
+                        # Only flag if the branch bypasses a local store/JSR between insn and target
+                        skipped = [s for s in block[i + 1 : i + 6] if s.mnemonic in ("CMP", "BIT", "JSR")]
+                        if skipped:
+                            target_state = bypass_writes[0].memory_address
+                            add_flaw(
+                                StaticFlaw(
+                                    flaw_id=f"flaw_b{bank.bank_index}_{insn.address:04x}_gatebypass",
+                                    kind="gate_flag_bypass",
+                                    oracle_track="WR",
+                                    severity="high",
+                                    bank_index=bank.bank_index,
+                                    cpu_base=bank.cpu_base,
+                                    pc=insn.address,
+                                    target_ram=target_state,
+                                    confidence=insn.confidence,
+                                    title=f"{insn.mnemonic} ${insn.target_address:04X} bypasses gate before STA ${target_state:04X}",
+                                    rationale=(
+                                        f"Branch {insn.mnemonic} jumps over intermediate gate/subroutine check directly into state transition STA ${target_state:04X}."
+                                    ),
+                                    context=_format_window(block, i, 3),
+                                )
+                            )
+
+                # 9. v3 detector: Slot use-after-despawn (clearing slot to #00/#FF then reusing X/Y without re-check)
+                if (
+                    insn.mnemonic == "STA"
+                    and insn.mode in ("zpx", "abx", "zpy", "aby")
+                    and _is_writable_ram(insn.memory_address)
+                    and i >= 1
+                    and block[i - 1].mnemonic == "LDA"
+                    and block[i - 1].operand_text in ("#$00", "#$FF")
+                ):
+                    reg = "Y" if insn.mode in ("zpy", "aby") else "X"
+                    tail = block[i + 1 : min(len(block), i + 8)]
+                    reused = next(
+                        (
+                            t for t in tail
+                            if t.mnemonic in ("STA", "LDA", "INC", "DEC")
+                            and t.mode in ("zpx", "abx", "zpy", "aby")
+                            and t.memory_address != insn.memory_address
+                            and (("Y" if t.mode in ("zpy", "aby") else "X") == reg)
+                        ),
+                        None,
+                    )
+                    rechecked = any(t.mnemonic in ("BEQ", "BNE", "BMI", "BPL") for t in tail[:3])
+                    if reused is not None and not rechecked:
+                        add_flaw(
+                            StaticFlaw(
+                                flaw_id=f"flaw_b{bank.bank_index}_{reused.address:04x}_uafslot",
+                                kind="slot_use_after_despawn",
+                                oracle_track="WR+ACE",
+                                severity="high",
+                                bank_index=bank.bank_index,
+                                cpu_base=bank.cpu_base,
+                                pc=reused.address,
+                                target_ram=reused.memory_address,
+                                confidence=insn.confidence,
+                                title=f"Slot {reg} reused at {reused.mnemonic} {reused.operand_text} after despawn store",
+                                rationale=(
+                                    f"Despawns slot via {block[i - 1].operand_text} -> STA ${insn.memory_address or 0:04X},{reg} and continues indexing {reg} without an alive check."
+                                ),
+                                context=_format_window(block, i, 4),
+                            )
+                        )
+
+                # 10. v3 detector: Subpixel / 16-bit shift collision asymmetry
+                if (
+                    insn.mnemonic in ("LSR", "ASL")
+                    and insn.mode == "acc"
+                    and i + 3 < len(block)
+                    and any(b.mnemonic in ("CMP", "SBC") for b in block[i + 1 : i + 5])
+                    and any(b.mnemonic in ("BMI", "BPL") for b in block[i + 1 : i + 6])
+                ):
+                    sub_cmp = next(b for b in block[i + 1 : i + 5] if b.mnemonic in ("CMP", "SBC"))
+                    add_flaw(
+                        StaticFlaw(
+                            flaw_id=f"flaw_b{bank.bank_index}_{insn.address:04x}_subpx",
+                            kind="subpixel_collision_asymmetry",
+                            oracle_track="WR",
+                            severity="high",
+                            bank_index=bank.bank_index,
+                            cpu_base=bank.cpu_base,
+                            pc=insn.address,
+                            target_ram=sub_cmp.memory_address,
+                            confidence=insn.confidence,
+                            title=f"Subpixel shift {insn.mnemonic} A -> {sub_cmp.mnemonic} -> signed branch",
+                            rationale=(
+                                "Downscales/shifts subpixel coordinate before a signed comparison (BMI/BPL); truncation/sign boundary creates directional wall-clip asymmetry."
+                            ),
+                            context=_format_window(block, i, 4),
+                        )
+                    )
+
     kind_priority = {
         "unbounded_indirect_jmp": 0,
         "ram_exec_target": 1,
-        "signed_unsigned_branch_confusion": 2,
-        "unclamped_coord_or_speed_math": 3,
-        "unbounded_indexed_write": 4,
-        "oam_or_stack_risk": 5,
+        "nmi_main_desync": 2,
+        "gate_flag_bypass": 3,
+        "slot_use_after_despawn": 4,
+        "signed_unsigned_branch_confusion": 5,
+        "subpixel_collision_asymmetry": 6,
+        "unclamped_coord_or_speed_math": 7,
+        "unbounded_indexed_write": 8,
+        "oam_or_stack_risk": 9,
     }
     flaws.sort(
         key=lambda f: (
             0 if f.confidence == "cfg" else 1,
+            0 if f.taint_sources else 1,
             -_SEVERITY_RANK.get(f.severity, 0),
-            kind_priority.get(f.kind, 9),
+            kind_priority.get(f.kind, 12),
             f.bank_index,
             f.pc,
         )

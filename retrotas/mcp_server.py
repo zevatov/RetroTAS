@@ -23,7 +23,12 @@ from retrotas.analysis.disasm6502 import (
     disassemble_prg,
 )
 from retrotas.analysis.ram_tracker import RamProfile, diff_bytes, profile_ram_timeline
+from retrotas.analysis.seam_frontier import (
+    find_celeste_seam_targets as _find_celeste_seam_targets,
+    find_nes_seam_targets as _find_nes_seam_targets,
+)
 from retrotas.analysis.static_flaws import (
+    analyze_taint_flows as _analyze_taint_flows,
     find_code_for_ram as _find_code_for_ram,
     scan_c_source_flaws as _scan_c_source_flaws,
     scan_static_flaws as _scan_static_flaws,
@@ -31,6 +36,7 @@ from retrotas.analysis.static_flaws import (
 from retrotas.fuzz.amplifier import amplify_nes_finding
 from retrotas.fuzz.findings import FindingGraph
 from retrotas.fuzz.fuzzer import CelesteFuzzer, ChimeraFuzzConfig, ChimeraFuzzer
+from retrotas.fuzz.hunter import HuntConfig, hunt_nes_flaws as _hunt_nes_flaws
 from retrotas.fuzz.mutators import NES_BUTTON_CHARS
 from retrotas.fuzz.navigator import (
     CelesteNavConfig,
@@ -82,6 +88,8 @@ class _NesSession:
             self.all_banks = disassemble_all_banks(
                 self.checkpoint.prg_rom,
                 visited_steps=self.baseline_trace,
+                mapper_id=self.checkpoint.mapper_id,
+                ines_header=self.checkpoint.ines_header or None,
             )
         return self.all_banks
 
@@ -299,9 +307,10 @@ def scan_static_flaws(
     oracle_filter: str = "all",
     include_islands: bool = True,
     use_z3: bool = False,
+    filter_noise: bool = True,
     max_findings: int = 60,
 ) -> dict[str, Any]:
-    """Scan all PRG banks for WR (unclamped speed/coords, signed/unsigned branch) and ACE (JMP ind, OOB indexed write) flaws."""
+    """Scan all PRG banks for WR, ACE, and v3 logic flaws with taint-graph links and jump-table recovery."""
     sess = _NES_SESSIONS[session_id]
     ab = sess.get_all_banks()
     flaws = _scan_static_flaws(
@@ -311,12 +320,18 @@ def scan_static_flaws(
         include_islands=include_islands,
         max_findings=max_findings,
         use_z3=use_z3,
+        filter_noise=filter_noise,
     )
+    taint = _analyze_taint_flows(ab, max_flows=30)
     by_kind: dict[str, int] = {}
     for f in flaws:
         by_kind[f.kind] = by_kind.get(f.kind, 0) + 1
     return {
+        "mapper_id": ab.mapper_id,
+        "bank_size": ab.bank_size,
         "num_banks": ab.num_banks,
+        "pointer_tables": [t.to_dict() for t in ab.pointer_tables],
+        "taint_flows_sample": [tf.to_dict() for tf in taint[:15]],
         "total_decoded_instructions": sum(len(b.instructions) for b in ab.banks),
         "total_cfg_instructions": sum(b.cfg_count for b in ab.banks),
         "flaws_returned": len(flaws),
@@ -1002,9 +1017,14 @@ def reach_nes_target(
     goal_kind: str = "ram_coord",
     ram_x_addr: int | None = None,
     ram_y_addr: int | None = None,
+    ram_x_hi_addr: int | None = None,
+    ram_y_hi_addr: int | None = None,
     goal_ram_addr: int | None = None,
     goal_ram_val: int = 1,
     oam_slot: int = 0,
+    oam_tile_id: int | None = None,
+    oam_tile_ids: list[int] | None = None,
+    oam_attr_mask: int | None = None,
     target_x: int = 128,
     target_y: int = 128,
     target_val: int = 1,
@@ -1019,7 +1039,7 @@ def reach_nes_target(
     advance_checkpoint: bool = False,
     new_horizon: int = 40,
 ) -> dict[str, Any]:
-    """Multi-stage NES beam-search navigator toward target RAM/OAM coordinates or target vulnerable 6502 PC."""
+    """Multi-stage NES beam-search navigator toward target RAM/OAM/oam_tile coordinates (8/16-bit) or target 6502 PC."""
     sess = _NES_SESSIONS[session_id]
     res = _reach_nes_target(
         sess.adapter,
@@ -1028,9 +1048,14 @@ def reach_nes_target(
             goal_kind=goal_kind,
             ram_x_addr=ram_x_addr,
             ram_y_addr=ram_y_addr,
+            ram_x_hi_addr=ram_x_hi_addr,
+            ram_y_hi_addr=ram_y_hi_addr,
             goal_ram_addr=goal_ram_addr,
             goal_ram_val=goal_ram_val,
             oam_slot=oam_slot,
+            oam_tile_id=oam_tile_id,
+            oam_tile_ids=tuple(oam_tile_ids or ()),
+            oam_attr_mask=oam_attr_mask,
             target_x=target_x,
             target_y=target_y,
             target_val=target_val,
@@ -1134,6 +1159,86 @@ def evaluate_ace_candidate(
         verify_runs=verify_runs,
     )
     return rep.to_dict()
+
+
+@mcp.tool()
+def find_seam_targets(
+    session_id: str,
+    player_x: int | None = None,
+    player_y: int | None = None,
+    max_targets: int = 16,
+) -> dict[str, Any]:
+    """Auto-discover wall corners, screen seams, and 2-object overlap targets from NES CIRAM/OAM or Celeste tilemap."""
+    if session_id in _CELESTE_SESSIONS:
+        sess_c = _CELESTE_SESSIONS[session_id]
+        sess_c.adapter.load_state(sess_c.checkpoint_state)
+        targets = _find_celeste_seam_targets(sess_c.adapter, max_targets=max_targets)
+        return {"backend": "celeste", "count": len(targets), "targets": [t.to_dict() for t in targets]}
+    if session_id in _NES_SESSIONS:
+        sess_n = _NES_SESSIONS[session_id]
+        doms, _, _ = sess_n.adapter.read_domains_at(sess_n.checkpoint, None, domains=("OAM", "CIRAM (nametables)"))
+        targets = _find_nes_seam_targets(
+            doms.get("CIRAM (nametables)", b""),
+            doms.get("OAM", b""),
+            player_x=player_x,
+            player_y=player_y,
+            max_targets=max_targets,
+        )
+        return {"backend": "nes", "count": len(targets), "targets": [t.to_dict() for t in targets]}
+    raise KeyError(f"unknown session_id: {session_id}")
+
+
+@mcp.tool()
+def hunt_flaw(
+    session_id: str,
+    flaw_id: str | None = None,
+    auto_top_k: int = 2,
+    ram_x_addr: int | None = None,
+    ram_x_hi_addr: int | None = None,
+    ram_y_addr: int | None = None,
+    oam_tile_ids: list[int] | None = None,
+    goal_ram_addr: int | None = None,
+    goal_ram_val: int = 1,
+    baseline_finish_frame: int | None = None,
+    death_addrs: list[int] | None = None,
+    progress_addrs: list[int] | None = None,
+    fuzz_trials: int = 40,
+    amplify_gens: int = 2,
+    amplify_trials: int = 24,
+    workers: int = 4,
+    allowed_buttons: str = "ABsSUDLR",
+    verify_runs: int = 10,
+) -> dict[str, Any]:
+    """Closed-loop v3 hunter: StaticFlaw + Seam Frontier -> Navigate -> Checkpoint -> Targeted Fuzz -> Taint Amplify -> 10/10 DiscoveryReport."""
+    sess = _NES_SESSIONS[session_id]
+    return _hunt_nes_flaws(
+        sess.adapter,
+        sess.checkpoint,
+        all_banks=sess.get_all_banks(),
+        ram_profile=sess.ram_profile,
+        baseline_final_ram=sess.baseline_final_ram,
+        coverage=sess.coverage,
+        baseline_entries=sess.baseline_entries,
+        cfg=HuntConfig(
+            flaw_id=flaw_id,
+            auto_top_k=auto_top_k,
+            ram_x_addr=ram_x_addr,
+            ram_x_hi_addr=ram_x_hi_addr,
+            ram_y_addr=ram_y_addr,
+            oam_tile_ids=tuple(oam_tile_ids or ()),
+            goal_ram_addr=goal_ram_addr,
+            goal_ram_val=goal_ram_val,
+            baseline_finish_frame=baseline_finish_frame,
+            death_addrs=tuple(death_addrs or ()),
+            progress_addrs=tuple(progress_addrs or ()),
+            fuzz_trials=fuzz_trials,
+            amplify_gens=amplify_gens,
+            amplify_trials=amplify_trials,
+            workers=workers,
+            allowed_buttons=_button_mask_from_chars(allowed_buttons),
+            verify_runs=verify_runs,
+        ),
+    )
 
 
 @mcp.tool()

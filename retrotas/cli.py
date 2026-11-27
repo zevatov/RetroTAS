@@ -21,6 +21,7 @@ from retrotas.analysis.static_flaws import (
 from retrotas.fuzz.amplifier import amplify_nes_finding
 from retrotas.fuzz.findings import FindingGraph, FindingNode
 from retrotas.fuzz.fuzzer import ChimeraFuzzConfig, ChimeraFuzzer
+from retrotas.fuzz.hunter import HuntConfig, hunt_nes_flaws
 from retrotas.fuzz.mutators import NES_BUTTON_CHARS
 from retrotas.fuzz.navigator import (
     CelesteNavConfig,
@@ -72,12 +73,19 @@ def _cmd_disasm(args: argparse.Namespace) -> None:
         cov = CoverageTracker()
         cov.ingest_baseline(trace)
         if args.all_banks:
-            ab = disassemble_all_banks(ckpt.prg_rom, visited_steps=trace)
+            ab = disassemble_all_banks(
+                ckpt.prg_rom,
+                visited_steps=trace,
+                mapper_id=ckpt.mapper_id,
+                ines_header=ckpt.ines_header or None,
+            )
             summary = {
+                "mapper_id": ab.mapper_id,
                 "total_prg_bytes": ab.total_prg_bytes,
                 "bank_size": ab.bank_size,
                 "num_banks": ab.num_banks,
                 "mapping_note": ab.mapping_note,
+                "pointer_tables": [t.to_dict() for t in ab.pointer_tables],
                 "vectors": {k: f"0x{v:04X}" for k, v in ab.vectors.items()},
                 "banks": [
                     {
@@ -117,7 +125,12 @@ def _cmd_scan(args: argparse.Namespace) -> None:
     ckpt = adapter.create_checkpoint(lines, args.frame)
     try:
         _, trace, _ = adapter.inspect_sequence(ckpt, ["|........|"] * 5, trace_frames=5)
-        ab = disassemble_all_banks(ckpt.prg_rom, visited_steps=trace)
+        ab = disassemble_all_banks(
+            ckpt.prg_rom,
+            visited_steps=trace,
+            mapper_id=ckpt.mapper_id,
+            ines_header=ckpt.ines_header or None,
+        )
         if args.ram_addr is not None:
             addr = _parse_int(args.ram_addr)
             refs = find_code_for_ram(ab, addr, bank_index=args.bank, limit=args.limit)
@@ -228,9 +241,13 @@ def _cmd_reach(args: argparse.Namespace) -> None:
                 goal_kind=args.goal_kind,
                 ram_x_addr=_parse_int(args.ram_x) if args.ram_x else None,
                 ram_y_addr=_parse_int(args.ram_y) if args.ram_y else None,
+                ram_x_hi_addr=_parse_int(args.ram_x_hi) if args.ram_x_hi else None,
+                ram_y_hi_addr=_parse_int(args.ram_y_hi) if args.ram_y_hi else None,
                 goal_ram_addr=_parse_int(args.goal_ram) if args.goal_ram else None,
                 goal_ram_val=_parse_int(args.goal_val),
                 oam_slot=args.oam_slot,
+                oam_tile_id=_parse_int(args.oam_tile) if args.oam_tile else None,
+                oam_tile_ids=tuple(_parse_int(t) for t in args.oam_tiles.split(",") if t.strip()) if args.oam_tiles else (),
                 target_x=int(args.target_x),
                 target_y=int(args.target_y),
                 target_val=_parse_int(args.target_val),
@@ -356,6 +373,49 @@ def _cmd_audit(args: argparse.Namespace) -> None:
         from benchmarks.run_v2_audit import main as run_v2_main
 
         run_v2_main()
+    if args.suite in ("v3", "all"):
+        from benchmarks.run_v3_hunt import main as run_v3_main
+
+        run_v3_main()
+
+
+def _cmd_hunt(args: argparse.Namespace) -> None:
+    lines = _load_movie_lines(args.movie)
+    adapter = ChimeraAdapter(args.game)
+    ckpt = adapter.create_checkpoint(lines, args.frame)
+    try:
+        rows = [l for l in lines if l.startswith("|")]
+        base_seq = rows[args.frame : args.frame + args.horizon]
+        if len(base_seq) < args.horizon:
+            width = len(rows[0]) if rows else 10
+            base_seq.extend(["|" + "." * (width - 2) + "|"] * (args.horizon - len(base_seq)))
+        res = hunt_nes_flaws(
+            adapter,
+            ckpt,
+            baseline_entries=base_seq,
+            cfg=HuntConfig(
+                flaw_id=args.flaw_id,
+                auto_top_k=args.top_k,
+                ram_x_addr=_parse_int(args.ram_x) if args.ram_x else None,
+                ram_x_hi_addr=_parse_int(args.ram_x_hi) if args.ram_x_hi else None,
+                ram_y_addr=_parse_int(args.ram_y) if args.ram_y else None,
+                oam_tile_ids=tuple(_parse_int(t) for t in args.oam_tiles.split(",") if t.strip()) if args.oam_tiles else (),
+                goal_ram_addr=_parse_int(args.goal_ram) if args.goal_ram else None,
+                goal_ram_val=_parse_int(args.goal_val),
+                baseline_finish_frame=args.baseline_finish,
+                death_addrs=tuple(_parse_int(a) for a in args.death_addrs.split(",") if a.strip()) if args.death_addrs else (),
+                progress_addrs=tuple(_parse_int(a) for a in args.progress_addrs.split(",") if a.strip()) if args.progress_addrs else (),
+                fuzz_trials=args.trials,
+                amplify_gens=args.amplify_gens,
+                amplify_trials=args.amplify_trials,
+                workers=args.workers,
+                allowed_buttons=_button_mask(args.buttons),
+                verify_runs=args.verify,
+            ),
+        )
+        _write_json_or_print(res, args.out)
+    finally:
+        ckpt.close()
 
 
 def main() -> None:
@@ -391,12 +451,16 @@ def main() -> None:
     rch.add_argument("--game", type=Path, default=None)
     rch.add_argument("--movie", type=Path, default=None)
     rch.add_argument("--frame", type=int, default=0)
-    rch.add_argument("--goal-kind", default="ram_coord", help="NES: ram_value|ram_coord|oam_coord|target_pc; Celeste: coord|object|next_room|platform_wrap")
+    rch.add_argument("--goal-kind", default="ram_coord", help="NES: ram_value|ram_coord|oam_coord|oam_tile|target_pc; Celeste: coord|object|next_room|platform_wrap")
     rch.add_argument("--ram-x", default=None)
     rch.add_argument("--ram-y", default=None)
+    rch.add_argument("--ram-x-hi", default=None)
+    rch.add_argument("--ram-y-hi", default=None)
     rch.add_argument("--goal-ram", default=None)
     rch.add_argument("--goal-val", default="1")
     rch.add_argument("--oam-slot", type=int, default=0)
+    rch.add_argument("--oam-tile", default=None, help="Target OAM tile ID for goal_kind=oam_tile (e.g. 0x10)")
+    rch.add_argument("--oam-tiles", default=None, help="Comma-separated OAM tile IDs (animation frames) for goal_kind=oam_tile")
     rch.add_argument("--target-x", type=float, default=128.0)
     rch.add_argument("--target-y", type=float, default=128.0)
     rch.add_argument("--target-val", default="1")
@@ -432,8 +496,32 @@ def main() -> None:
     scen.add_argument("--out", type=Path, required=True)
     scen.add_argument("--overwrite", action="store_true")
 
-    aud = subs.add_parser("audit", help="Run Track A and/or v2 multi-game benchmark audit suites")
-    aud.add_argument("--suite", choices=["track-a", "v2", "all"], default="v2")
+    aud = subs.add_parser("audit", help="Run Track A, v2, and/or v3 benchmark audit suites")
+    aud.add_argument("--suite", choices=["track-a", "v2", "v3", "all"], default="v2")
+
+    hnt = subs.add_parser("hunt", help="Run autonomous v3 flaw-to-skip/ACE discovery loop on a NES ROM")
+    hnt.add_argument("--game", type=Path, required=True)
+    hnt.add_argument("--movie", type=Path, default=None)
+    hnt.add_argument("--frame", type=int, default=0)
+    hnt.add_argument("--horizon", type=int, default=24)
+    hnt.add_argument("--flaw-id", default=None)
+    hnt.add_argument("--top-k", type=int, default=2)
+    hnt.add_argument("--ram-x", default=None)
+    hnt.add_argument("--ram-x-hi", default=None)
+    hnt.add_argument("--ram-y", default=None)
+    hnt.add_argument("--oam-tiles", default=None)
+    hnt.add_argument("--goal-ram", default=None)
+    hnt.add_argument("--goal-val", default="1")
+    hnt.add_argument("--baseline-finish", type=int, default=None)
+    hnt.add_argument("--death-addrs", default=None)
+    hnt.add_argument("--progress-addrs", default=None)
+    hnt.add_argument("--trials", type=int, default=40)
+    hnt.add_argument("--amplify-gens", type=int, default=2)
+    hnt.add_argument("--amplify-trials", type=int, default=24)
+    hnt.add_argument("--workers", type=int, default=4)
+    hnt.add_argument("--buttons", default="ABsSUDLR")
+    hnt.add_argument("--verify", type=int, default=10)
+    hnt.add_argument("--out", type=Path, default=None)
 
     args = parser.parse_args()
     if args.cmd == "mcp":
@@ -454,6 +542,9 @@ def main() -> None:
         return
     if args.cmd == "fuzz":
         _cmd_fuzz(args)
+        return
+    if args.cmd == "hunt":
+        _cmd_hunt(args)
         return
     if args.cmd == "audit":
         _cmd_audit(args)

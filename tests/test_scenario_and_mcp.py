@@ -116,6 +116,8 @@ class ScenarioAndMcpTests(unittest.TestCase):
                 "fuzz_celeste",
                 "verify_celeste_cold_replay",
                 "scan_celeste_levels",
+                "find_seam_targets",
+                "hunt_flaw",
                 "run_timing_sweep_scenario",
             }
             self.assertEqual(tools, expected_tools)

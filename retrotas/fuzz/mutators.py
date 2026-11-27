@@ -242,3 +242,62 @@ def mutate_celeste_inputs(
             for f in range(pos, min(n, pos + rng.randint(1, 5))):
                 out[f] = m
     return out
+
+
+def targeted_hunt_mutations(
+    base_entries: list[str],
+    rng: random.Random,
+    *,
+    allowed_buttons: int = 0xFF,
+    strategy: str | None = None,
+) -> tuple[str, list[str]]:
+    """Generate frame-perfect glitch-hunting mutations (pause_buffer, subpixel_wiggle, 1f_tap, opposite_dir_cancel, oob_index_push)."""
+    out = list(base_entries) if base_entries else ["|........|"]
+    n = len(out)
+    modes = ["pause_buffer", "subpixel_wiggle", "1f_tap", "opposite_dir_cancel", "oob_index_push"]
+    op = strategy if strategy in modes else rng.choice(modes)
+
+    if op == "pause_buffer":
+        p_mask = allowed_buttons & 0x0C
+        pbtn = _random_button_mask(rng, p_mask, max_buttons=1) if p_mask else _random_button_mask(rng, allowed_buttons, max_buttons=1)
+        start = rng.randrange(0, max(1, n - 1))
+        dur = rng.randint(2, min(8, n - start))
+        act = _random_button_mask(rng, allowed_buttons & ~0x0C, max_buttons=2)
+        for k, f in enumerate(range(start, start + dur)):
+            out[f] = make_nes_line(pbtn | act if k % 2 == 0 else act)
+    elif op == "subpixel_wiggle":
+        l_bit = allowed_buttons & (1 << 6)
+        r_bit = allowed_buttons & (1 << 7)
+        start = rng.randrange(0, max(1, n - 2))
+        dur = rng.randint(3, min(10, n - start))
+        act = _random_button_mask(rng, allowed_buttons & 0x03, max_buttons=1)
+        for k, f in enumerate(range(start, start + dur)):
+            d = l_bit if (k % 2 == 0 and l_bit) else (r_bit or l_bit)
+            out[f] = make_nes_line(d | act)
+    elif op == "1f_tap":
+        idx = rng.randrange(0, n)
+        btn = _random_button_mask(rng, allowed_buttons, max_buttons=2)
+        out[idx] = make_nes_line(btn)
+        if idx + 1 < n:
+            out[idx + 1] = make_nes_line(parse_nes_line(out[idx + 1]) & ~btn)
+    elif op == "opposite_dir_cancel":
+        l_bit = allowed_buttons & (1 << 6)
+        r_bit = allowed_buttons & (1 << 7)
+        u_bit = allowed_buttons & (1 << 4)
+        d_bit = allowed_buttons & (1 << 5)
+        start = rng.randrange(0, max(1, n - 2))
+        dur = rng.randint(1, min(4, n - start))
+        combo = (l_bit | r_bit) if (l_bit and r_bit) else (u_bit | d_bit)
+        if not combo:
+            combo = _random_button_mask(rng, allowed_buttons, max_buttons=2)
+        for f in range(start, start + dur):
+            out[f] = make_nes_line(parse_nes_line(out[f]) | combo)
+    else:  # oob_index_push
+        b_or_a = allowed_buttons & 0x03
+        d_bit = _random_button_mask(rng, allowed_buttons & 0xF0, max_buttons=1)
+        start = rng.randrange(0, max(1, n - 3))
+        dur = rng.randint(3, min(12, n - start))
+        for k, f in enumerate(range(start, start + dur)):
+            pulse = b_or_a if (k % 2 == 0) else 0
+            out[f] = make_nes_line(d_bit | pulse)
+    return op, out

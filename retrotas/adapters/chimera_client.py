@@ -361,17 +361,34 @@ class ChimeraWorkerPool:
     ) -> TrialOutcome:
         client = self._queue.get()
         try:
-            res = client.try_input(entries, watches, frames=frames, each_frame=each_frame)
-            per_frame = [_decode_watch_map(row["values"]) for row in res.get("each_frame", [])]
-            final = _decode_watch_map(res.get("values", []))
+            watch_chunks = [watches[i : i + 32] for i in range(0, len(watches), 32)] if watches else [[]]
+            final: dict[str, int] = {}
+            per_frame: list[dict[str, int]] = []
+            frames_played = len(entries) if frames is None else frames
+            lag_frames = 0
+            from_frame = 0
+            core_stopped: Any = None
+            for chunk_idx, wchunk in enumerate(watch_chunks):
+                res = client.try_input(entries, wchunk, frames=frames, each_frame=each_frame)
+                if chunk_idx == 0:
+                    frames_played = int(res["frames_played"])
+                    core_stopped = res.get("core_stopped")
+                    lag_frames = int(res.get("lag_frames", 0))
+                    from_frame = int(res.get("from_frame", 0))
+                    per_frame = [_decode_watch_map(row["values"]) for row in res.get("each_frame", [])]
+                else:
+                    for idx, row in enumerate(res.get("each_frame", [])):
+                        if idx < len(per_frame):
+                            per_frame[idx].update(_decode_watch_map(row["values"]))
+                final.update(_decode_watch_map(res.get("values", [])))
             return TrialOutcome(
                 trial_id=trial_id,
                 inputs=entries,
-                frames_played=int(res["frames_played"]),
+                frames_played=frames_played,
                 watches_final=final,
                 watches_per_frame=per_frame,
-                core_stopped=res.get("core_stopped"),
-                metadata={"from_frame": res.get("from_frame"), "lag_frames": res.get("lag_frames")},
+                core_stopped=core_stopped,
+                metadata={"from_frame": from_frame, "lag_frames": lag_frames},
             )
         finally:
             self._queue.put(client)
@@ -432,6 +449,8 @@ class Checkpoint:
     input_key: str
     movie_prefix: list[str]
     work_dir: TemporaryDirectory[str]
+    ines_header: bytes = b""
+    mapper_id: int = 0
 
     def close(self) -> None:
         self.work_dir.cleanup()
@@ -536,6 +555,9 @@ class ChimeraAdapter:
             regs = client.registers()
             controls = client.call("controls")
             input_key = controls.get("key", "#P1 A|P1 B|P1 Select|P1 Start|P1 Up|P1 Down|P1 Left|P1 Right|")
+        raw_hdr = self.game.read_bytes()[:16] if self.game.exists() else b""
+        ines_hdr = raw_hdr if raw_hdr[:4] == b"NES\x1a" else b""
+        mapper_id = ((ines_hdr[6] >> 4) | (ines_hdr[7] & 0xF0)) if len(ines_hdr) == 16 else 0
         return Checkpoint(
             frame=frame,
             project=proj,
@@ -546,6 +568,66 @@ class ChimeraAdapter:
             input_key=input_key,
             movie_prefix=header + rows[:frame],
             work_dir=workdir,
+            ines_header=ines_hdr,
+            mapper_id=mapper_id,
+        )
+
+    def advance_checkpoint(self, checkpoint: Checkpoint, entries: list[str]) -> Checkpoint:
+        """Incrementally advance a savestate checkpoint by `entries` using `--state-file` + `--save-state-file`."""
+        n = len(entries)
+        if n == 0:
+            return self.create_checkpoint(checkpoint.movie_prefix, checkpoint.frame)
+        workdir = TemporaryDirectory(prefix="retrotas-adv-")
+        wpath = Path(workdir.name)
+        header = [l for l in checkpoint.movie_prefix if not l.startswith("|")]
+        if not header:
+            header = [f"LogKey:{checkpoint.input_key}"]
+        width = len(entries[0]) if entries else 10
+        pad = ["|" + "." * (width - 2) + "|"] * 5
+        _, proj = self.create_project(header + list(entries) + pad, wpath, "advance")
+        next_frame = checkpoint.frame + n
+        next_state = wpath / f"f{next_frame}.state"
+        cli_args: list[str | Path] = [
+            "--project",
+            proj,
+            self.core,
+            "--files",
+            self.game.parent,
+        ]
+        if checkpoint.state_file is not None:
+            cli_args.extend(["--state-file", checkpoint.state_file])
+        cli_args.extend(
+            [
+                "--frames",
+                str(n),
+                "--save-state-file",
+                f"{n - 1}={next_state}",
+            ]
+        )
+        self.run_cli(cli_args, cwd=wpath)
+        with ChimeraPipeClient(
+            self.runner,
+            self.core,
+            proj,
+            self.game.parent,
+            frames=0,
+            state_file=next_state,
+            allow_changes=True,
+        ) as client:
+            ram = client.read_ram(2048)
+            regs = client.registers()
+        return Checkpoint(
+            frame=next_frame,
+            project=proj,
+            state_file=next_state,
+            ram=ram,
+            prg_rom=checkpoint.prg_rom,
+            registers=regs,
+            input_key=checkpoint.input_key,
+            movie_prefix=list(checkpoint.movie_prefix) + list(entries),
+            work_dir=workdir,
+            ines_header=checkpoint.ines_header,
+            mapper_id=checkpoint.mapper_id,
         )
 
     def capture_full_ram_timeline(

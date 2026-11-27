@@ -1,30 +1,30 @@
-# RetroTAS (`retrotas-mcp`) — Machine-Code-First Emulator Connector & Automated Glitch Hunter
+# RetroTAS (`retrotas-mcp`) — Zero-Prior Glitch, Skip & ACE Discovery Engine
 
-**Turn any coding LLM (Antigravity, Claude Code, Codex CLI) into an automated speedrun glitch hunter, ACE researcher, and frame-timing analyzer across NES ROMs and C game ports — with zero paid API keys and mandatory `10/10` cold replay proof from frame `0`.**
+**Turn any coding LLM (Antigravity, Claude Code, Codex CLI) into an autonomous speedrun glitch hunter, ACE researcher, and frame-timing analyzer across NES ROMs and C game ports — with zero paid API keys and mandatory `10/10` cold replay proof from frame `0`.**
 
-RetroTAS separates the **deterministic search, disassembly & verification engine** (all-bank 6502 static flaw finder, OAM/RAM/tilemap inspectors, beam-search navigator, savestate fuzzing, WR/ACE oracles) from the **analytical brain** (your existing LLM connected over standard stdio **MCP**, or standalone Python CLI).
+RetroTAS separates the **deterministic search, disassembly & verification engine** (8 KB/16 KB all-bank 6502 + jump-table + taint analysis, CIRAM/OAM Seam Frontier, incremental beam-search navigator, targeted fuzzing, WR/ACE/discovery oracles) from the **analytical brain** (your existing LLM connected over standard stdio **MCP**, or standalone Python CLI).
 
 > **Zero-Cheats / Zero-Redistribution Guarantee:** Every finding is reproduced using **controller inputs only** (no memory pokes, no Game Genie codes, no external TAS movie leaks). Commercial/homebrew ROMs and third-party sources stay local in `.build/` or `~/Downloads/` and are excluded by `.gitignore`. Any trick reported as verified must pass `10/10` clean cold runs from frame `0`.
 
 ---
 
-## Architecture (`v2 Machine-Code-First / Static-to-TAS Bridge`)
+## Architecture (`v3 Zero-Prior Novel Glitch, Skip & ACE Discovery`)
 
 ```mermaid
 graph LR
   subgraph LLM["AI Analyst (Antigravity / Claude / Codex — No Extra API Key)"]
-    brain["Reviews static flaws, Z3 witnesses, OAM/CIRAM/tilemaps & WR/ACE reports"]
+    brain["Reviews taint flows, Seam Frontier targets & Tier-1..3 DiscoveryReports"]
   end
 
-  subgraph MCP["retrotas-mcp (27 Stdio MCP Tools + Sandbox)"]
-    bridge["JSON-RPC stdio server & CLI: disasm, scan, reach, fuzz, amplify, oracles, scenario"]
+  subgraph MCP["retrotas-mcp (29 Stdio MCP Tools + Sandbox)"]
+    bridge["JSON-RPC stdio server & CLI: disasm, scan, reach, hunt, fuzz, scenario, audit"]
   end
 
-  subgraph Core["Deterministic Static-to-TAS Engine (Python)"]
-    dis["All-Bank 6502 + C Scanner: 151 opcodes, CFG + island recovery, WR/ACE static flaws, optional Z3/r2"]
-    nav["Beam-Search Navigator: NES (RAM/OAM/target_pc) & Celeste (16x16 BFS + novelty)"]
-    det["RAM Tracker (u32 128B/RPC) + Layer 1 Detectors + Dual-Gate Calibrated Probes"]
-    ora["Dual Oracles: WR (Net Timesave + RTA window) & ACE (full_ace / hijack / corruption)"]
+  subgraph Core["Autonomous Static-to-TAS Engine (Python)"]
+    dis["8KB/16KB 6502 + Pointer Tables + Taint Graph ($4016 -> Sinks) + Z3/r2"]
+    seam["Seam Frontier: NES CIRAM/OAM corners & overlaps + Celeste hazards"]
+    nav["Incremental Navigator: --state-file anchors, oam_tile, 16-bit hi:lo, 8/8 Celeste BFS"]
+    hunt["hunt_flaw + Taint-Directed Amplifier + unexpected_progress_probe + DiscoveryReport"]
     tim["Track B Timing Sweep (fastest vs most_forgiving window separation)"]
   end
 
@@ -41,7 +41,16 @@ graph LR
 
 ---
 
-## Live Audit Results (`v1` + `v2`)
+## Live Audit Results (`v1` + `v2` + `v3`)
+
+### Autonomous `v3` Discovery Hunt ([`v3_hunt_report.json`](results/v3-discovery-hunt/v3_hunt_report.json))
+
+| Target | `v3` Pipeline Coverage | Confirmed Result (`10/10` Cold Verified) |
+|---|---|---|
+| **Celeste Classic** (`ccleste`, **`8/8`** key-skip rooms) | `Seam Frontier` + `5f/4f` fallback BFS + per-tile diversity + honest `KEY -> exit` baseline | **`8/8`** rooms solved (`500m` **`+70f`**, `1300m` **`+46f`**, `1500m` **`+40f`**, `1900m` `55f`, `2500m` `310f`, `2600m` `150f`, `2800m` **`+5f`**, `3000m` **`+34f`**) — all **`10/10`** |
+| **Nova the Squirrel v1.0.6a** *(16 banks, MMC1)* | `6` RTS pointer tables, `30+` taint flows, `16-bit hi:lo` (`$0026:$0025`) seam nav, `hunt_flaw` | **`2` `TIER-2 NEW_TECH_OR_CLIP`** (`$8844` `+301` PRG PCs, `$926E` `+196` PRG PCs), **`10/10`** |
+| **Super Bat Puncher Demo** *(8 banks, MMC1)* | `14` RTS pointer tables, `30+` taint flows, `Seam Frontier` nav (`$004B:$002B`), `hunt_flaw` | **`3` `TIER-2 NEW_TECH_OR_CLIP`** (`$86DE` `+826/+754` PCs, `$8167` `+945` PCs), **`10/10`** |
+| **Böbl 1.1** *(4 banks, UxROM)* | `2` pointer tables, `30+` taint flows, `gate_flag_bypass` hunt (`$D24C`, `$EDEB`) | **`2` `TIER-2 NEW_TECH_OR_CLIP`** (`subpixel_wiggle` / `oob_index_push`, `+99` PCs), **`10/10`** |
 
 ### Machine-Code-First `v2` Audit ([`v2_audit_report.json`](results/v2-code-first-audit/v2_audit_report.json))
 
@@ -65,15 +74,15 @@ graph LR
 
 ---
 
-## Exposed MCP Tools (`27` Tools via `retrotas-mcp`)
+## Exposed MCP Tools (`29` Tools via `retrotas-mcp`)
 
 | Group | Tools |
 |---|---|
 | **NES Exploration & RAM Reverse-Engineering** | `open_nes_session`, `step_nes_inputs` *(PNG screenshot + checkpoint branch)*, `find_ram_variables` *(differential RAM)*, `disassemble_6502` *(all-bank / bus)*, `find_hazards_and_xrefs`, `close_nes_session` |
-| **Machine-Code-First Static Analysis (`v2-1`)** | `find_code_for_ram` *(all-bank typed xrefs)*, `scan_static_flaws` *(WR + ACE + optional Z3 witness)*, `scan_celeste_source_flaws` |
+| **Machine-Code-First Static & Taint Analysis (`v2-1` / `v3-2`)** | `find_code_for_ram` *(all-bank typed xrefs)*, `scan_static_flaws` *(8KB/16KB, jump tables, taint flows, noise filter, 4 zero-day detectors, Z3)*, `scan_celeste_source_flaws` |
 | **Memory, OAM & Level Map Inspectors (`v2-2`)** | `inspect_nes_oam_and_ram` *(64 OAM sprites + RAM/WRAM/CIRAM)*, `inspect_celeste_map` *(rich 16×16 tilemap + `objects[]`)*, `step_celeste_inputs` |
-| **Beam-Search Navigators (`v2-3`)** | `reach_nes_target` *(RAM/OAM/target_pc)*, `reach_celeste_target` *(coord/object/next_room/platform_wrap)* |
-| **WR & ACE Dual Oracles (`v2-4`)** | `evaluate_wr_candidate` *(Net Timesave + RTA window)*, `evaluate_ace_candidate` *(full_ace / hijack / corruption + static cross-link)* |
+| **Beam-Search Navigators & Seam Frontier (`v2-3` / `v3-1` / `v3-3`)** | `reach_nes_target` *(incremental `--state-file`, `oam_tile`, 16-bit `hi:lo`, `target_pc`)*, `reach_celeste_target` *(8/8 key-skip BFS + `5f/4f` fallback)*, `find_seam_targets` |
+| **Autonomous `v3` Hunter & Oracles (`v2-4` / `v3-3` / `v3-4`)** | `hunt_flaw` *(closed-loop static + seam -> nav -> targeted fuzz -> taint amplify -> `DiscoveryReport`)*, `evaluate_wr_candidate`, `evaluate_ace_candidate` |
 | **Fuzzing, Probes & Verification (`v1`)** | `register_and_calibrate_probe`, `fuzz_from_checkpoint`, `inspect_hit`, `amplify_finding`, `get_finding_graph`, `verify_cold_replay` |
 | **Celeste Fuzzing & Sweep** | `open_celeste_session`, `fuzz_celeste`, `verify_celeste_cold_replay`, `scan_celeste_levels` |
 | **Track B Timing Optimization** | `run_timing_sweep_scenario` |
@@ -128,11 +137,14 @@ retrotas reach --celeste --level 12 --goal-kind next_room --forbid-key --max-fra
 # Parallel savestate fuzzing + amplification + 10/10 cold replay proof on any NES checkpoint
 retrotas fuzz --game <rom.nes> --movie <movie.txt> --checkpoint 15 --horizon 20 --trials 200 --out /tmp/fuzz_out
 
+# Autonomous v3 closed-loop flaw hunt on any NES ROM
+retrotas hunt --game results/timing-race/timing-race.nes --top-k 2 --trials 40 --verify 10
+
 # Run Track B multi-stage timing scenario (Böbl 1.1 transparent pipe)
 retrotas scenario --config benchmarks/configs/bobl_pipe.json --out results/bobl-pipe --overwrite
 
-# Run v2 / Track A benchmark audit suites
-retrotas audit --suite v2
+# Run Track A / v2 / v3 benchmark audit suites
+retrotas audit --suite v3
 
 # Start stdio MCP server
 retrotas mcp

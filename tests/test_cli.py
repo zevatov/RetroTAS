@@ -82,6 +82,17 @@ class CliTests(unittest.TestCase):
         self.assertTrue(payload["reached"], msg=payload)
         self.assertGreater(payload["frames_used"], 0)
 
+    def test_cli_hunt_and_audit_help(self) -> None:
+        for sub in ("hunt", "audit"):
+            res = subprocess.run(
+                [sys.executable, "-m", "retrotas.cli", sub, "--help"],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertIn(sub, res.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
