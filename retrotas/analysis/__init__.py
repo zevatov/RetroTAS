@@ -2,17 +2,32 @@
 
 from .coverage import CoverageReport, CoverageTracker
 from .disasm6502 import DisassembledInsn, DisassemblyReport, disassemble_nes_bus, disassemble_prg
-from .ram_tracker import RamAddressStats, RamProfile, diff_bytes, profile_ram_timeline
+from .ram_tracker import (
+    NesRamMap,
+    RamAddressStats,
+    RamProfile,
+    RoomSegment,
+    auto_discover_nes_ram,
+    auto_reach_gameplay,
+    diff_bytes,
+    profile_ram_timeline,
+    segment_nes_movie_rooms,
+)
 
 __all__ = [
     "CoverageReport",
     "CoverageTracker",
     "DisassembledInsn",
     "DisassemblyReport",
+    "NesRamMap",
     "RamAddressStats",
     "RamProfile",
+    "RoomSegment",
+    "auto_discover_nes_ram",
+    "auto_reach_gameplay",
     "diff_bytes",
     "disassemble_nes_bus",
     "disassemble_prg",
     "profile_ram_timeline",
+    "segment_nes_movie_rooms",
 ]

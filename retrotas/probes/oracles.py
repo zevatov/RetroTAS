@@ -11,7 +11,7 @@ from retrotas.analysis.coverage import CoverageReport, CoverageTracker
 from retrotas.analysis.disasm6502 import AllBankDisassembly
 from retrotas.analysis.ram_tracker import RamProfile, diff_bytes
 from retrotas.analysis.static_flaws import StaticFlaw, scan_static_flaws
-from retrotas.probes.detectors import AnomalyEvent, DetectorConfig, DetectorSuite
+from retrotas.probes.detectors import AnomalyEvent, ClipOrZipEvent, DetectorConfig, DetectorSuite
 from retrotas.verify.verifier import verify_celeste_cold, verify_chimera_cold
 
 
@@ -244,6 +244,94 @@ def evaluate_wr_nes(
     )
 
 
+def evaluate_wr_nes_room(
+    adapter: ChimeraAdapter,
+    checkpoint: Checkpoint,
+    *,
+    candidate_entries: list[str],
+    room_addrs: tuple[int, ...],
+    target_rooms: set[tuple[int, ...]],
+    baseline_finish_frame: int,
+    trigger_frame_idx: int | None = None,
+    rta_radius: int = 8,
+    verify_runs: int = 0,
+) -> WrOracleReport:
+    """Measure Net Timesave and RTA forgiveness window for reaching a target NES room tuple."""
+    from retrotas.adapters.base import ProbeWatch
+
+    if not room_addrs or not target_rooms:
+        raise ValueError("room_addrs and target_rooms must not be empty")
+    watches = [ProbeWatch(name=f"rm_{i}", domain="RAM", address=a, width=1) for i, a in enumerate(room_addrs)]
+
+    def _hit_frame(per_frame: list[dict[str, int]]) -> int | None:
+        for idx, row in enumerate(per_frame, start=1):
+            cur = tuple(row.get(f"rm_{i}", -1) for i in range(len(room_addrs)))
+            if cur in target_rooms:
+                return idx
+        return None
+
+    with adapter.spawn_pool(checkpoint, workers=1) as pool:
+        base_out = pool.run_trial(0, candidate_entries, watches, each_frame=True)
+    cand_finish = _hit_frame(base_out.watches_per_frame)
+    if cand_finish is None:
+        return WrOracleReport(
+            target_kind="nes_room_goal",
+            goal_reached=False,
+            baseline_finish_frame=baseline_finish_frame,
+            candidate_finish_frame=None,
+            net_timesave_frames=None,
+            rta_window=[],
+            rta_window_width=0,
+            rta_tier="unreached",
+            passing_offsets=[],
+        )
+
+    pivot = trigger_frame_idx if trigger_frame_idx is not None else max(0, cand_finish - min(12, max(2, cand_finish // 3)))
+    pivot = max(0, min(pivot, max(0, len(candidate_entries) - 1)))
+    variants: list[tuple[int, list[str]]] = []
+    for delta in range(-rta_radius, rta_radius + 1):
+        if delta == 0:
+            shifted = list(candidate_entries)
+        elif delta < 0:
+            cut = -delta
+            shifted = candidate_entries[: max(0, pivot - cut)] + candidate_entries[pivot:] + ["|........|"] * cut
+        else:
+            fill = candidate_entries[pivot - 1] if pivot > 0 else "|........|"
+            shifted = candidate_entries[:pivot] + [fill] * delta + candidate_entries[pivot:]
+        variants.append((delta, shifted))
+
+    passing: list[int] = []
+    with adapter.spawn_pool(checkpoint, workers=4) as pool:
+        outcomes = pool.run_batch(variants, watches, each_frame=True)
+    for out in outcomes:
+        if _hit_frame(out.watches_per_frame) is not None:
+            passing.append(out.trial_id)
+    passing.sort()
+
+    win = _longest_contiguous_zero_window(passing)
+    width = (win[1] - win[0] + 1) if win else 0
+    cold_ok: bool | None = None
+    cold_detail = ""
+    if verify_runs > 0:
+        ver = verify_chimera_cold(adapter, checkpoint.movie_prefix + candidate_entries, runs=verify_runs)
+        cold_ok = ver.passed
+        cold_detail = ver.detail
+
+    return WrOracleReport(
+        target_kind="nes_room_goal",
+        goal_reached=True,
+        baseline_finish_frame=baseline_finish_frame,
+        candidate_finish_frame=cand_finish,
+        net_timesave_frames=baseline_finish_frame - cand_finish,
+        rta_window=win,
+        rta_window_width=width,
+        rta_tier=_classify_rta_width(width),
+        passing_offsets=passing,
+        cold_verified=cold_ok,
+        cold_detail=cold_detail,
+    )
+
+
 def evaluate_ace_nes(
     adapter: ChimeraAdapter,
     checkpoint: Checkpoint,
@@ -278,7 +366,8 @@ def evaluate_ace_nes(
     const_set = set(ram_profile.constant_addresses)
     const_corrupt = [f"${d.address:04X}:{d.before}->{d.after}" for d in diffs if d.address in const_set][:24]
 
-    # Cross-link against static ACE flaws (unbounded JMP (ind), indexed writes, stack traps)
+    # Cross-link against static ACE flaws (require actual PC execution or constant >= $0010 jump-pointer tamper;
+    # ignore ZP scratch $0000-$000F diffs from unrelated unexecuted banks).
     static_flaws: list[StaticFlaw] = scan_static_flaws(all_banks, oracle_filter="ACE", max_findings=120)
     exec_pcs = {s.pc for s in trace}
     matched_flaws: list[dict[str, Any]] = []
@@ -286,8 +375,9 @@ def evaluate_ace_nes(
     for f in static_flaws:
         touched_ram = f.target_ram is not None and f.target_ram in diff_addrs
         touched_pc = f.pc in exec_pcs
+        real_ptr_addr = f.target_ram is not None and f.target_ram >= 0x0010
         if touched_ram or touched_pc:
-            if f.kind in ("unbounded_indirect_jmp", "oam_or_stack_risk") and touched_ram:
+            if f.kind in ("unbounded_indirect_jmp", "ram_exec_target") and touched_ram and (touched_pc or (real_ptr_addr and f.target_ram in const_set)):
                 ptr_tamper = True
             matched_flaws.append(
                 {
@@ -359,11 +449,12 @@ def unexpected_progress_probe(
     candidate_ram: bytes,
     coverage: CoverageReport,
     events: list[AnomalyEvent],
+    clip_events: list[ClipOrZipEvent] | None = None,
     oam_diffs_count: int = 0,
     death_addrs: tuple[int, ...] = (),
     progress_addrs: tuple[int, ...] = (),
 ) -> UnexpectedProgressResult:
-    """Detect non-standard state/room/progress jumps without death or softlock."""
+    """Detect real speedrun progress, physics clips, zips, or slot/ACE anomalies without walking false positives."""
     diffs = diff_bytes(baseline_ram, candidate_ram)
     const_set = set(ram_profile.constant_addresses)
     const_diffs = [d for d in diffs if d.address in const_set and not (0x0100 <= d.address <= 0x01FF)]
@@ -388,10 +479,13 @@ def unexpected_progress_probe(
             prog_hits.append(f"${d.address:04X}:{d.before}->{d.after}")
     if prog_hits and not likely_bad:
         reasons.append(f"monitored progress variable changed: {', '.join(prog_hits[:4])}")
-    if len(coverage.new_prg_pcs) >= 40 and len(const_diffs) >= 2 and not likely_bad:
-        reasons.append(f"major unvisited code/state transition (+{len(coverage.new_prg_pcs)} PRG PCs, {len(const_diffs)} const RAM diffs)")
-    if any(e.kind in ("coord_wrap_or_teleport", "object_slot_overflow", "velocity_or_coord_outlier") for e in events) and not likely_bad:
+    for ce in clip_events or ():
+        if not likely_bad:
+            reasons.append(f"{ce.kind} (f{ce.frame}): {ce.description}")
+    if any(e.kind in ("coord_wrap_or_teleport", "velocity_or_coord_jump", "object_slot_overflow", "velocity_or_coord_outlier") for e in events) and not likely_bad:
         reasons.append("physics/slot invariant jump survived without death/softlock")
+    if coverage.stack_pointer_anomalies and not likely_bad:
+        reasons.append(f"non-PPU stack anomaly SP=${coverage.stack_pointer_anomalies[0][1]:02X} on f{coverage.stack_pointer_anomalies[0][0]}")
     if coverage.non_rom_pcs:
         reasons.append(f"non-ROM execution reached: {[f'0x{pc:04X}' for pc in coverage.non_rom_pcs[:4]]}")
 
@@ -444,7 +538,12 @@ def build_discovery_report(
     has_pointer_hijack = bool(
         ace_report is not None
         and any(
-            m.get("touched_ram") and m.get("kind") in ("unbounded_indirect_jmp", "nmi_main_desync", "ram_exec_target")
+            m.get("touched_ram")
+            and m.get("kind") in ("unbounded_indirect_jmp", "ram_exec_target")
+            and (
+                bool(m.get("touched_pc"))
+                or (isinstance(m.get("target_ram"), str) and int(str(m["target_ram"]), 16) >= 0x0010)
+            )
             for m in ace_report.matched_static_flaws
         )
     )
@@ -468,10 +567,15 @@ def build_discovery_report(
         title = f"Controlled ACE / Hijack ({ace_tier})"
     elif (
         (progress_res is not None and progress_res.triggered)
-        or (ace_report is not None and ace_tier in ("control_flow_hijack_primitive", "memory_corruption_primitive") and (ace_report.new_prg_pcs_count >= 10 or len(ace_report.anomalies) > 0))
+        or (
+            ace_report is not None
+            and ace_tier == "control_flow_hijack_primitive"
+            and (has_pointer_hijack or bool(ace_report.stack_anomalies))
+        )
     ) and cold_verified:
         tier = "TIER-2 NEW_TECH_OR_CLIP"
-        title = f"Verified Tech / Clip / State Anomaly ({ace_tier})"
+        detail_hint = progress_res.reasons[0] if (progress_res and progress_res.reasons) else ace_tier
+        title = f"Verified Tech / Clip / Sequence Anomaly ({detail_hint})"
     else:
         tier = "FILTERED_NOISE"
         title = "Unconfirmed or cosmetic state change"

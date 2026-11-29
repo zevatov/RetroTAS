@@ -694,6 +694,8 @@ class ChimeraAdapter:
             cli_args.extend(["--frames", str(len(entries)), "--dump", f"RAM={ram_dump}"])
             self.run_cli(cli_args, cwd=wpath)
             final_ram = ram_dump.read_bytes()
+            if trace_frames < 0:
+                return final_ram, [], {}
             trace_steps: list[CpuStep] = []
             regs: dict[str, int] = {}
             n_trace = trace_frames if trace_frames > 0 else len(entries)
@@ -751,8 +753,9 @@ class ChimeraAdapter:
             wpath = Path(work)
             _, proj = self.create_project(full_movie_lines, wpath, "cold")
             n_frames = sum(1 for l in full_movie_lines if l.startswith("|"))
-            for i in range(runs):
-                dump_path = wpath / f"ram_{i}.bin"
+
+            def _run_once(idx: int) -> tuple[int, str, bytes]:
+                dump_path = wpath / f"ram_{idx}.bin"
                 self.run_cli(
                     [
                         "--project",
@@ -768,8 +771,18 @@ class ChimeraAdapter:
                     cwd=wpath,
                 )
                 ram_bytes = dump_path.read_bytes()
+                return idx, sha256(ram_bytes).hexdigest(), ram_bytes
+
+            results: list[tuple[int, str, bytes]] = []
+            if runs <= 1:
+                results = [_run_once(i) for i in range(runs)]
+            else:
+                with ThreadPoolExecutor(max_workers=min(runs, 4)) as pool:
+                    results = list(pool.map(_run_once, range(runs)))
+                results.sort(key=lambda item: item[0])
+            for _i, digest, ram_bytes in results:
                 last_ram = ram_bytes
-                hashes.append(sha256(ram_bytes).hexdigest())
+                hashes.append(digest)
             if trace_tail_frames > 0 and n_frames > 0:
                 start_f = max(0, n_frames - trace_tail_frames)
                 with ChimeraPipeClient(

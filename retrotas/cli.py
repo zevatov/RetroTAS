@@ -21,7 +21,14 @@ from retrotas.analysis.static_flaws import (
 from retrotas.fuzz.amplifier import amplify_nes_finding
 from retrotas.fuzz.findings import FindingGraph, FindingNode
 from retrotas.fuzz.fuzzer import ChimeraFuzzConfig, ChimeraFuzzer
-from retrotas.fuzz.hunter import HuntConfig, hunt_nes_flaws
+from retrotas.fuzz.hunter import (
+    AutonomousHuntConfig,
+    HuntConfig,
+    PlaythroughHuntConfig,
+    hunt_autonomous_nes,
+    hunt_nes_flaws,
+    hunt_playthrough_nes,
+)
 from retrotas.fuzz.mutators import NES_BUTTON_CHARS
 from retrotas.fuzz.navigator import (
     CelesteNavConfig,
@@ -380,8 +387,51 @@ def _cmd_audit(args: argparse.Namespace) -> None:
 
 
 def _cmd_hunt(args: argparse.Namespace) -> None:
-    lines = _load_movie_lines(args.movie)
     adapter = ChimeraAdapter(args.game)
+    room_addrs = tuple(_parse_int(a) for a in args.room_addrs.split(",") if a.strip()) if args.room_addrs else ()
+    if args.autonomous:
+        res = hunt_autonomous_nes(
+            adapter,
+            cfg=AutonomousHuntConfig(
+                frontier_waves=max(1, args.waves),
+                wall_clip_trials=max(24, args.trials),
+                seam_clip_trials=max(24, args.trials),
+                flaw_trials=max(16, args.amplify_trials),
+                top_flaws_per_wave=max(1, args.top_k),
+                allow_socd=args.allow_socd,
+                allowed_buttons=_button_mask(args.buttons),
+                workers=args.workers,
+                verify_runs=args.verify,
+            ),
+        )
+        _write_json_or_print(res, args.out)
+        return
+    lines = _load_movie_lines(args.movie)
+    if args.playthrough:
+        if args.movie is None:
+            raise ValueError("--playthrough requires --movie (or use --autonomous for movie-free hunting)")
+        res = hunt_playthrough_nes(
+            adapter,
+            lines,
+            cfg=PlaythroughHuntConfig(
+                start_frame=args.frame,
+                max_segments=args.max_segments,
+                allow_socd=args.allow_socd,
+                route_variants=max(24, args.trials),
+                clip_trials=max(24, args.trials),
+                flaw_trials=max(16, args.amplify_trials),
+                top_flaws_per_segment=max(1, args.top_k),
+                workers=args.workers,
+                allowed_buttons=_button_mask(args.buttons),
+                verify_runs=args.verify,
+                ram_x_addr=_parse_int(args.ram_x) if args.ram_x else None,
+                ram_y_addr=_parse_int(args.ram_y) if args.ram_y else None,
+                room_addrs=room_addrs,
+            ),
+        )
+        _write_json_or_print(res, args.out)
+        return
+
     ckpt = adapter.create_checkpoint(lines, args.frame)
     try:
         rows = [l for l in lines if l.startswith("|")]
@@ -405,6 +455,9 @@ def _cmd_hunt(args: argparse.Namespace) -> None:
                 baseline_finish_frame=args.baseline_finish,
                 death_addrs=tuple(_parse_int(a) for a in args.death_addrs.split(",") if a.strip()) if args.death_addrs else (),
                 progress_addrs=tuple(_parse_int(a) for a in args.progress_addrs.split(",") if a.strip()) if args.progress_addrs else (),
+                room_addrs=room_addrs,
+                auto_discover_ram=args.auto_ram,
+                allow_socd=args.allow_socd,
                 fuzz_trials=args.trials,
                 amplify_gens=args.amplify_gens,
                 amplify_trials=args.amplify_trials,
@@ -515,6 +568,13 @@ def main() -> None:
     hnt.add_argument("--baseline-finish", type=int, default=None)
     hnt.add_argument("--death-addrs", default=None)
     hnt.add_argument("--progress-addrs", default=None)
+    hnt.add_argument("--room-addrs", default=None, help="Comma-separated room/stage RAM addresses")
+    hnt.add_argument("--auto-ram", action="store_true", help="Auto-discover controller, X/Y, rooms, and PPU stack PCs")
+    hnt.add_argument("--autonomous", action="store_true", help="Movie-free zero-prior exploration & wall-clip/glitch hunting from frame 0")
+    hnt.add_argument("--waves", type=int, default=6, help="Frontier waves for --autonomous mode")
+    hnt.add_argument("--playthrough", action="store_true", help="Hunt routes, CIRAM clips, and flaws across all rooms of --movie")
+    hnt.add_argument("--max-segments", type=int, default=12)
+    hnt.add_argument("--allow-socd", action="store_true", help="Permit hardware-illegal simultaneous L+R / U+D inputs")
     hnt.add_argument("--trials", type=int, default=40)
     hnt.add_argument("--amplify-gens", type=int, default=2)
     hnt.add_argument("--amplify-trials", type=int, default=24)

@@ -25,12 +25,15 @@ class CoverageTracker:
     visited_pcs: set[int] = field(default_factory=set)
     visited_edges: set[tuple[int, int]] = field(default_factory=set)
     min_baseline_sp: int = 0xFF
+    known_ppu_stack_pcs: set[int] = field(default_factory=set)
 
     def ingest_baseline(self, steps: list[CpuStep]) -> int:
         prev_pc: int | None = None
         before = len(self.visited_pcs)
         for s in steps:
             self.visited_pcs.add(s.pc)
+            if 0 < s.sp < 0x40 and s.pc >= self.prg_base:
+                self.known_ppu_stack_pcs.add(s.pc)
             if s.sp > 0 and s.sp < self.min_baseline_sp:
                 self.min_baseline_sp = s.sp
             if prev_pc is not None:
@@ -53,8 +56,11 @@ class CoverageTracker:
                 non_rom.add(s.pc)
             elif s.pc not in self.visited_pcs:
                 new_prg.add(s.pc)
-            # Flag suspicious stack pointer positions lower than both $40 and normal baseline usage.
-            if s.sp < sp_floor and s.sp != 0x00:
+            # Flag suspicious stack pointer drops OUTSIDE known baseline NMI/PPU stack-copy PCs.
+            in_known_ppu = s.pc in self.known_ppu_stack_pcs or (
+                self.known_ppu_stack_pcs and any(abs(s.pc - kpc) <= 0x40 for kpc in self.known_ppu_stack_pcs)
+            )
+            if s.sp < sp_floor and s.sp != 0x00 and not in_known_ppu:
                 sp_anomalies.append((s.frame, s.sp))
 
         return CoverageReport(

@@ -401,6 +401,137 @@ def wrong_warp_normal_movie(frames: int = 70) -> list[str]:
     return [LOG_KEY, *(["|.......R|"] * frames)]
 
 
+def build_mario_like_title_scroll_clip_rom() -> bytes:
+    """Original NROM-128 Mario-style test ROM: Start title screen -> 16-bit X scroll -> wall yielding to turnaround clip."""
+    tick, pad1, mode = 0x00, 0x02, 0x04
+    px_lo, px_hi, py, goal_flag, facing, room_id, skid = 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16
+    asm = NesAsm()
+    _emit_nes_warmup(asm, [tick, pad1, mode, px_lo, px_hi, py, goal_flag, facing, room_id, skid])
+    # Clear OAM shadow ($0200..$02FF) off-screen ($FE)
+    asm.emit(0xA2, 0x00, 0xA9, 0xFE)
+    asm.label("clr_oam")
+    asm.emit(0x9D, 0x00, 0x02, 0xE8)
+    asm.branch(0xD0, "clr_oam")
+    # Initial gameplay state (behind title screen until mode==1)
+    asm.emit(0xA9, 200, 0x85, px_lo)
+    asm.emit(0xA9, 100, 0x85, py)
+    asm.emit(0xA9, 0x01, 0x85, facing)
+    asm.emit(0x8D, 0x01, 0x02)         # OAM tile #1
+    asm.emit(0xA9, 0x00, 0x8D, 0x02, 0x02)
+    asm.emit(0xA9, 0x80, 0x8D, 0x00, 0x20)
+    asm.emit(0xA9, 0x18, 0x8D, 0x01, 0x20)
+    asm.label("idle")
+    asm.jump("idle")
+
+    asm.label("nmi")
+    asm.emit(0xE6, tick)
+    # Sync OAM slot 0 + DMA
+    asm.emit(0xA5, py, 0x8D, 0x00, 0x02)
+    asm.emit(0xA5, px_lo, 0x8D, 0x03, 0x02)
+    asm.emit(0xA9, 0x02, 0x8D, 0x14, 0x40)
+    asm.emit_read_pad1(pad1)
+
+    # Title screen gate: mode==0 waits for Start ($10)
+    asm.emit(0xA5, mode)
+    asm.branch(0xD0, "in_game")
+    asm.emit(0xA5, pad1, 0x29, 0x10)
+    asm.branch(0xF0, "title_wait")
+    asm.emit(0xA9, 0x01, 0x85, mode)
+    asm.label("title_wait")
+    asm.jump("nmi_end")
+
+    asm.label("in_game")
+    # Optional low-ceiling hop on A ($80): py=95 vs 100
+    asm.emit(0xA5, pad1, 0x29, 0x80)
+    asm.branch(0xF0, "stand_y")
+    asm.emit(0xA9, 95, 0x85, py)
+    asm.jump("horiz")
+    asm.label("stand_y")
+    asm.emit(0xA9, 100, 0x85, py)
+
+    asm.label("horiz")
+    # Left ($02): facing=0, skid=0, move -3 clamped >= 16
+    asm.emit(0xA5, pad1, 0x29, 0x02)
+    asm.branch(0xF0, "check_right")
+    asm.emit(0xA9, 0x00, 0x85, facing, 0x85, skid)
+    asm.emit(0x38, 0xA5, px_lo, 0xE9, 0x03, 0x85, px_lo)
+    asm.branch(0xB0, "left_clamp")
+    asm.emit(0xA5, px_hi)
+    asm.branch(0xF0, "clamp_16")
+    asm.emit(0xC6, px_hi)
+    asm.jump("check_wall")
+    asm.label("left_clamp")
+    asm.emit(0xA5, px_hi)
+    asm.branch(0xD0, "left_ok")
+    asm.emit(0xA5, px_lo, 0xC9, 16)
+    asm.branch(0xB0, "left_ok")
+    asm.label("clamp_16")
+    asm.emit(0xA9, 16, 0x85, px_lo)
+    asm.label("left_ok")
+    asm.jump("check_wall")
+
+    asm.label("check_right")
+    asm.emit(0xA5, pad1, 0x29, 0x01)
+    asm.branch(0xD0, "do_right")
+    asm.emit(0xA9, 0x00, 0x85, skid)
+    asm.jump("check_wall")
+
+    asm.label("do_right")
+    asm.emit(0xA2, 0x04)               # normal vx=4
+    asm.emit(0xA5, pad1, 0x29, 0x40)   # B button sprint
+    asm.branch(0xF0, "got_vx")
+    asm.emit(0xA2, 0x05)
+    asm.label("got_vx")
+    asm.emit(0xA5, facing)
+    asm.branch(0xD0, "add_right")
+    # Turning around from left->right triggers a 5-frame skid window where facing stays 0
+    asm.emit(0xA5, skid)
+    asm.branch(0xD0, "dec_skid")
+    asm.emit(0xA9, 0x05, 0x85, skid)
+    asm.jump("add_right")
+    asm.label("dec_skid")
+    asm.emit(0xC6, skid)
+    asm.branch(0xD0, "add_right")
+    asm.emit(0xA9, 0x01, 0x85, facing)
+
+    asm.label("add_right")
+    asm.emit(0x8A, 0x18, 0x65, px_lo, 0x85, px_lo)
+    asm.branch(0x90, "check_wall")
+    asm.emit(0xE6, px_hi)
+
+    asm.label("check_wall")
+    # Pipe barrier at page 1: world_x 268..281 (px_hi==1, 12 <= px_lo < 26)
+    asm.emit(0xA5, px_hi, 0xC9, 0x01)
+    asm.branch(0xD0, "check_goal")
+    asm.emit(0xA5, px_lo, 0xC9, 12)
+    asm.branch(0x90, "check_goal")
+    asm.emit(0xC9, 26)
+    asm.branch(0xB0, "check_goal")
+    # Inside wall: facing==1 blocks at px_lo=11; facing==0 (turnaround skid) ejects past pipe to px_lo=28!
+    asm.emit(0xA5, facing)
+    asm.branch(0xD0, "wall_block")
+    asm.emit(0xA9, 28, 0x85, px_lo)
+    asm.jump("check_goal")
+    asm.label("wall_block")
+    asm.emit(0xA9, 11, 0x85, px_lo)
+
+    asm.label("check_goal")
+    asm.emit(0xA5, px_hi)
+    asm.branch(0xF0, "nmi_end")
+    asm.emit(0xC9, 0x02)
+    asm.branch(0xB0, "set_goal")
+    asm.emit(0xA5, px_lo, 0xC9, 26)
+    asm.branch(0x90, "nmi_end")
+    asm.label("set_goal")
+    asm.emit(0xA9, 0x01, 0x85, goal_flag, 0x85, room_id)
+
+    asm.label("nmi_end")
+    asm.emit(0x40)
+    asm.label("irq")
+    asm.emit(0x40)
+    return asm.build_rom()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)

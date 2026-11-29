@@ -22,7 +22,13 @@ from retrotas.analysis.disasm6502 import (
     disassemble_nes_bus,
     disassemble_prg,
 )
-from retrotas.analysis.ram_tracker import RamProfile, diff_bytes, profile_ram_timeline
+from retrotas.analysis.ram_tracker import (
+    RamProfile,
+    auto_discover_nes_ram as _auto_discover_nes_ram,
+    auto_reach_gameplay as _auto_reach_gameplay,
+    diff_bytes,
+    profile_ram_timeline,
+)
 from retrotas.analysis.seam_frontier import (
     find_celeste_seam_targets as _find_celeste_seam_targets,
     find_nes_seam_targets as _find_nes_seam_targets,
@@ -36,7 +42,14 @@ from retrotas.analysis.static_flaws import (
 from retrotas.fuzz.amplifier import amplify_nes_finding
 from retrotas.fuzz.findings import FindingGraph
 from retrotas.fuzz.fuzzer import CelesteFuzzer, ChimeraFuzzConfig, ChimeraFuzzer
-from retrotas.fuzz.hunter import HuntConfig, hunt_nes_flaws as _hunt_nes_flaws
+from retrotas.fuzz.hunter import (
+    AutonomousHuntConfig,
+    HuntConfig,
+    PlaythroughHuntConfig,
+    hunt_autonomous_nes as _hunt_autonomous_nes,
+    hunt_nes_flaws as _hunt_nes_flaws,
+    hunt_playthrough_nes as _hunt_playthrough_nes,
+)
 from retrotas.fuzz.mutators import NES_BUTTON_CHARS
 from retrotas.fuzz.navigator import (
     CelesteNavConfig,
@@ -145,21 +158,24 @@ def _resolve_workspace_or_allowed(path_str: str) -> Path:
 @mcp.tool()
 def open_nes_session(
     game_path: str,
-    movie_path: str,
-    checkpoint_frame: int,
+    movie_path: str | None = None,
+    checkpoint_frame: int = 0,
     horizon_frames: int = 40,
 ) -> dict[str, Any]:
-    """Open a deterministic NES checkpoint, profile RAM across the baseline suffix, and collect baseline 6502 coverage."""
+    """Open a deterministic NES checkpoint (or auto-skip intro if movie_path is None), profile RAM, and collect baseline 6502 coverage."""
     game = _resolve_workspace_or_allowed(game_path)
-    movie = _resolve_workspace_or_allowed(movie_path)
-    lines = movie.read_text(encoding="utf-8").splitlines()
+    adapter = ChimeraAdapter(game)
+    if movie_path is not None:
+        movie = _resolve_workspace_or_allowed(movie_path)
+        lines = movie.read_text(encoding="utf-8").splitlines()
+    else:
+        checkpoint_frame, lines = _auto_reach_gameplay(adapter)
     input_rows = [l for l in lines if l.startswith("|")]
     suffix = input_rows[checkpoint_frame : checkpoint_frame + horizon_frames]
     if not suffix:
         width = len(input_rows[0]) if input_rows else 10
         suffix = ["|" + "." * (width - 2) + "|"] * horizon_frames
 
-    adapter = ChimeraAdapter(game)
     ckpt = adapter.create_checkpoint(lines, checkpoint_frame)
     ram_tl = adapter.capture_full_ram_timeline(ckpt, suffix)
     profile = profile_ram_timeline(ram_tl)
@@ -775,11 +791,19 @@ def step_nes_inputs(
 @mcp.tool()
 def find_ram_variables(
     session_id: str,
-    entries_a: list[str],
-    entries_b: list[str],
+    entries_a: list[str] | None = None,
+    entries_b: list[str] | None = None,
+    auto_discover: bool = False,
 ) -> dict[str, Any]:
-    """Differential RAM finder: compare RAM states after two contrasting input sequences (e.g. Right vs Left/Jump)."""
+    """Differential or automatic NES RAM finder (controller mirror, player X/Y, room IDs, velocity bounds, PPU stack PCs)."""
     sess = _NES_SESSIONS[session_id]
+    if auto_discover or not entries_a or not entries_b:
+        rmap = _auto_discover_nes_ram(
+            sess.adapter,
+            sess.checkpoint,
+            movie_entries=sess.baseline_entries,
+        )
+        return {"mode": "auto_discover", "ram_map": rmap.to_dict()}
     ram_a, _, _ = sess.adapter.inspect_sequence(sess.checkpoint, entries_a, trace_frames=0)
     ram_b, _, _ = sess.adapter.inspect_sequence(sess.checkpoint, entries_b, trace_frames=0)
     base = sess.checkpoint.ram
@@ -799,7 +823,7 @@ def find_ram_variables(
                 }
             )
     matches.sort(key=lambda m: (0 if int(m["addr"], 16) < 0x100 else 1, -abs(int(m["diff_a_minus_b"]))))
-    return {"differing_addresses": len(matches), "top_candidates": matches[:40]}
+    return {"mode": "differential", "differing_addresses": len(matches), "top_candidates": matches[:40]}
 
 
 @mcp.tool()
@@ -1202,15 +1226,59 @@ def hunt_flaw(
     baseline_finish_frame: int | None = None,
     death_addrs: list[int] | None = None,
     progress_addrs: list[int] | None = None,
+    room_addrs: list[int] | None = None,
+    auto_discover_ram: bool = False,
+    allow_socd: bool = False,
+    playthrough_movie_path: str | None = None,
+    max_segments: int = 12,
     fuzz_trials: int = 40,
     amplify_gens: int = 2,
     amplify_trials: int = 24,
     workers: int = 4,
     allowed_buttons: str = "ABsSUDLR",
     verify_runs: int = 10,
+    autonomous: bool = False,
+    frontier_waves: int = 6,
 ) -> dict[str, Any]:
-    """Closed-loop v3 hunter: StaticFlaw + Seam Frontier -> Navigate -> Checkpoint -> Targeted Fuzz -> Taint Amplify -> 10/10 DiscoveryReport."""
+    """Closed-loop v3 hunter: autonomous movie-free exploration, full playthrough across rooms, or single checkpoint with 10/10 verification."""
     sess = _NES_SESSIONS[session_id]
+    if autonomous:
+        return _hunt_autonomous_nes(
+            sess.adapter,
+            cfg=AutonomousHuntConfig(
+                frontier_waves=max(1, frontier_waves),
+                wall_clip_trials=max(24, fuzz_trials),
+                seam_clip_trials=max(24, fuzz_trials),
+                flaw_trials=max(16, amplify_trials),
+                top_flaws_per_wave=max(1, auto_top_k),
+                allow_socd=allow_socd,
+                allowed_buttons=_button_mask_from_chars(allowed_buttons),
+                workers=workers,
+                verify_runs=verify_runs,
+            ),
+        )
+    if playthrough_movie_path is not None:
+        mpath = _resolve_workspace_or_allowed(playthrough_movie_path)
+        mlines = mpath.read_text(encoding="utf-8").splitlines()
+        return _hunt_playthrough_nes(
+            sess.adapter,
+            mlines,
+            cfg=PlaythroughHuntConfig(
+                start_frame=sess.checkpoint.frame,
+                max_segments=max_segments,
+                allow_socd=allow_socd,
+                route_variants=max(24, fuzz_trials),
+                clip_trials=max(24, fuzz_trials),
+                flaw_trials=max(16, amplify_trials),
+                top_flaws_per_segment=max(1, auto_top_k),
+                workers=workers,
+                allowed_buttons=_button_mask_from_chars(allowed_buttons),
+                verify_runs=verify_runs,
+                ram_x_addr=ram_x_addr,
+                ram_y_addr=ram_y_addr,
+                room_addrs=tuple(room_addrs or ()),
+            ),
+        )
     return _hunt_nes_flaws(
         sess.adapter,
         sess.checkpoint,
@@ -1231,6 +1299,9 @@ def hunt_flaw(
             baseline_finish_frame=baseline_finish_frame,
             death_addrs=tuple(death_addrs or ()),
             progress_addrs=tuple(progress_addrs or ()),
+            room_addrs=tuple(room_addrs or ()),
+            auto_discover_ram=auto_discover_ram,
+            allow_socd=allow_socd,
             fuzz_trials=fuzz_trials,
             amplify_gens=amplify_gens,
             amplify_trials=amplify_trials,

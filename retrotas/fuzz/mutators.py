@@ -12,6 +12,20 @@ def make_nes_line(bits: int) -> str:
     return "|" + "".join(chars) + "|"
 
 
+def sanitize_socd_bits(bits: int) -> int:
+    """Drop simultaneous Left+Right or Up+Down so inputs remain hardware/RTA legal."""
+    if (bits & 0xC0) == 0xC0:
+        bits &= ~0x40
+    if (bits & 0x30) == 0x30:
+        bits &= ~0x10
+    return bits
+
+
+def has_socd_conflict(line: str) -> bool:
+    bits = parse_nes_line(line)
+    return (bits & 0xC0) == 0xC0 or (bits & 0x30) == 0x30
+
+
 def parse_nes_line(line: str) -> int:
     if not line.startswith("|") or len(line) < 10:
         raise ValueError(f"unexpected NES input line: {line!r}")
@@ -244,27 +258,85 @@ def mutate_celeste_inputs(
     return out
 
 
+WALL_CLIP_STRATEGIES: tuple[str, ...] = (
+    "turnaround_clip",
+    "crouch_uncrouch_clip",
+    "dash_release_burst",
+    "corner_push",
+    "subpixel_wiggle",
+    "1f_tap",
+    "pause_buffer",
+    "opposite_dir_cancel",
+    "oob_index_push",
+)
+
+
 def targeted_hunt_mutations(
     base_entries: list[str],
     rng: random.Random,
     *,
     allowed_buttons: int = 0xFF,
     strategy: str | None = None,
+    allow_socd: bool = False,
 ) -> tuple[str, list[str]]:
-    """Generate frame-perfect glitch-hunting mutations (pause_buffer, subpixel_wiggle, 1f_tap, opposite_dir_cancel, oob_index_push)."""
+    """Generate frame-perfect glitch-hunting and speedrunner clip/zip mutations."""
     out = list(base_entries) if base_entries else ["|........|"]
     n = len(out)
-    modes = ["pause_buffer", "subpixel_wiggle", "1f_tap", "opposite_dir_cancel", "oob_index_push"]
+    modes = list(WALL_CLIP_STRATEGIES)
     op = strategy if strategy in modes else rng.choice(modes)
 
-    if op == "pause_buffer":
+    def _emit(mask: int) -> str:
+        clean = mask if allow_socd else sanitize_socd_bits(mask)
+        return make_nes_line(clean)
+
+    a_bit = allowed_buttons & 0x01
+    b_bit = allowed_buttons & 0x02
+    d_bit = allowed_buttons & 0x20
+    l_bit = allowed_buttons & 0x40
+    r_bit = allowed_buttons & 0x80
+
+    if op == "turnaround_clip":
+        # Sprint into wall, flip opposite direction for 1-2f on wall contact, then drive forward + optional jump.
+        fwd = r_bit or l_bit
+        rev = l_bit if fwd == r_bit else r_bit
+        pivot = rng.randrange(max(1, min(n - 3, 2)), max(2, n - 2))
+        flip_len = rng.choice((1, 2))
+        jump_m = a_bit if rng.random() < 0.6 else 0
+        for f in range(n):
+            if f < pivot:
+                out[f] = _emit(fwd | b_bit)
+            elif f < pivot + flip_len:
+                out[f] = _emit(rev | b_bit | jump_m)
+            else:
+                out[f] = _emit(fwd | b_bit | (jump_m if f < pivot + flip_len + 3 else 0))
+    elif op == "crouch_uncrouch_clip":
+        # Duck-slide / uncrouch corner clip at wall or ceiling seam (classic SMB/platformer clip).
+        fwd = r_bit or l_bit
+        pivot = rng.randrange(max(1, min(n - 3, 3)), max(2, n - 2))
+        for f in range(n):
+            if f < pivot:
+                out[f] = _emit(fwd | b_bit | d_bit)
+            elif f == pivot:
+                out[f] = _emit(fwd | a_bit)
+            else:
+                out[f] = _emit(fwd | b_bit | (a_bit if f <= pivot + 2 else 0))
+    elif op == "dash_release_burst":
+        # Hold charge button B across window then release into A + forward sprint.
+        fwd = r_bit or l_bit
+        pivot = rng.randrange(max(2, min(n - 3, 4)), max(3, n - 2))
+        for f in range(n):
+            if f < pivot:
+                out[f] = _emit(b_bit | (fwd if rng.random() < 0.7 else 0))
+            else:
+                out[f] = _emit(fwd | a_bit)
+    elif op == "pause_buffer":
         p_mask = allowed_buttons & 0x0C
         pbtn = _random_button_mask(rng, p_mask, max_buttons=1) if p_mask else _random_button_mask(rng, allowed_buttons, max_buttons=1)
         start = rng.randrange(0, max(1, n - 1))
         dur = rng.randint(2, min(8, n - start))
         act = _random_button_mask(rng, allowed_buttons & ~0x0C, max_buttons=2)
         for k, f in enumerate(range(start, start + dur)):
-            out[f] = make_nes_line(pbtn | act if k % 2 == 0 else act)
+            out[f] = _emit(pbtn | act if k % 2 == 0 else act)
     elif op == "subpixel_wiggle":
         l_bit = allowed_buttons & (1 << 6)
         r_bit = allowed_buttons & (1 << 7)
@@ -273,13 +345,24 @@ def targeted_hunt_mutations(
         act = _random_button_mask(rng, allowed_buttons & 0x03, max_buttons=1)
         for k, f in enumerate(range(start, start + dur)):
             d = l_bit if (k % 2 == 0 and l_bit) else (r_bit or l_bit)
-            out[f] = make_nes_line(d | act)
+            out[f] = _emit(d | act)
+    elif op == "corner_push":
+        h_choices = [b for b in (allowed_buttons & 0x40, allowed_buttons & 0x80) if b]
+        v_choices = [b for b in (allowed_buttons & 0x10, allowed_buttons & 0x20) if b]
+        h_bit = rng.choice(h_choices) if h_choices else 0
+        v_bit = rng.choice(v_choices) if v_choices else 0
+        act = _random_button_mask(rng, allowed_buttons & 0x03, max_buttons=1)
+        start = rng.randrange(0, max(1, n - 3))
+        dur = rng.randint(4, min(14, n - start))
+        for k, f in enumerate(range(start, start + dur)):
+            pulse = act if (k % 3 == 0) else 0
+            out[f] = _emit(h_bit | v_bit | pulse)
     elif op == "1f_tap":
         idx = rng.randrange(0, n)
         btn = _random_button_mask(rng, allowed_buttons, max_buttons=2)
-        out[idx] = make_nes_line(btn)
+        out[idx] = _emit(btn)
         if idx + 1 < n:
-            out[idx + 1] = make_nes_line(parse_nes_line(out[idx + 1]) & ~btn)
+            out[idx + 1] = _emit(parse_nes_line(out[idx + 1]) & ~btn)
     elif op == "opposite_dir_cancel":
         l_bit = allowed_buttons & (1 << 6)
         r_bit = allowed_buttons & (1 << 7)
@@ -287,11 +370,17 @@ def targeted_hunt_mutations(
         d_bit = allowed_buttons & (1 << 5)
         start = rng.randrange(0, max(1, n - 2))
         dur = rng.randint(1, min(4, n - start))
-        combo = (l_bit | r_bit) if (l_bit and r_bit) else (u_bit | d_bit)
-        if not combo:
-            combo = _random_button_mask(rng, allowed_buttons, max_buttons=2)
-        for f in range(start, start + dur):
-            out[f] = make_nes_line(parse_nes_line(out[f]) | combo)
+        if allow_socd:
+            combo = (l_bit | r_bit) if (l_bit and r_bit) else (u_bit | d_bit)
+            if not combo:
+                combo = _random_button_mask(rng, allowed_buttons, max_buttons=2)
+            for f in range(start, start + dur):
+                out[f] = _emit(parse_nes_line(out[f]) | combo)
+        else:
+            # Console-legal 1-frame opposite-direction reversal burst (no simultaneous L+R / U+D).
+            for k, f in enumerate(range(start, start + dur)):
+                dir_b = (l_bit if k % 2 == 0 else r_bit) if (l_bit and r_bit) else (u_bit if k % 2 == 0 else d_bit)
+                out[f] = _emit((parse_nes_line(out[f]) & ~0xF0) | dir_b)
     else:  # oob_index_push
         b_or_a = allowed_buttons & 0x03
         d_bit = _random_button_mask(rng, allowed_buttons & 0xF0, max_buttons=1)
@@ -299,5 +388,5 @@ def targeted_hunt_mutations(
         dur = rng.randint(3, min(12, n - start))
         for k, f in enumerate(range(start, start + dur)):
             pulse = b_or_a if (k % 2 == 0) else 0
-            out[f] = make_nes_line(d_bit | pulse)
+            out[f] = _emit(d_bit | pulse)
     return op, out

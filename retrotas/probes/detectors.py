@@ -324,3 +324,223 @@ def _dedupe_events(events: list[AnomalyEvent]) -> list[AnomalyEvent]:
             seen.add(key)
             out.append(ev)
     return out
+
+
+@dataclass(frozen=True)
+class WallBarrier:
+    """Physically proven horizontal obstacle blocking forward progress inside a Y band."""
+
+    direction: str  # "R" or "L"
+    wall_x: int
+    y_min: int
+    y_max: int
+    detail: str = ""
+
+
+@dataclass(frozen=True)
+class ClipOrZipEvent:
+    """Verified per-frame physics jump, solid-tile clip, wall bypass, or unexpected room/sequence break."""
+
+    kind: str  # "velocity_or_coord_jump", "coord_wrap_or_teleport", "ciram_wall_clip", "wall_bypass_clip", "sequence_break_room"
+    frame: int
+    description: str
+    details: dict[str, Any] = field(default_factory=dict)
+
+
+def _is_respawn_freeze(
+    cand_timeline: list[dict[str, int]],
+    jump_pos: int,
+    x_key: str | None,
+    y_key: str | None,
+) -> bool:
+    """Return True if coordinates freeze/stutter right after a jump (death/respawn lock rather than a clip/zip)."""
+    # Need at least 4 post-jump frames to verify the player keeps moving freely after the jump.
+    if len(cand_timeline) - jump_pos <= 4:
+        return True
+    post_win = cand_timeline[jump_pos : jump_pos + 12]
+    post = [(r.get(x_key, 0) if x_key else None, r.get(y_key, 0) if y_key else None) for r in post_win]
+    # Detect >=4 consecutive identical stationary coordinates after the jump (respawn lock / pop flash).
+    # Note: we intentionally inspect only post-jump frames so pre-clip wall pushing doesn't look like a freeze.
+    streak = 1
+    for i in range(1, len(post)):
+        if post[i] == post[i - 1]:
+            streak += 1
+            if streak >= 4:
+                return True
+        else:
+            streak = 1
+    if len(post) >= 6 and len(set(post)) <= 2:
+        return True
+    return False
+
+
+def detect_nes_physics_clip_or_skip(
+    cand_timeline: list[dict[str, int]],
+    *,
+    x_key: str | None,
+    y_key: str | None,
+    x_hi_key: str | None = None,
+    room_keys: tuple[str, ...] = (),
+    normal_max_dx: int = 6,
+    normal_max_dy: int = 8,
+    baseline_rooms: set[tuple[int, ...]] | None = None,
+    earlier_rooms: set[tuple[int, ...]] | None = None,
+    forward_later_rooms: set[tuple[int, ...]] | None = None,
+    ciram_bytes: bytes = b"",
+    passable_tiles: set[int] | None = None,
+    solid_tiles: set[int] | None = None,
+    wall_barriers: tuple[WallBarrier, ...] = (),
+) -> list[ClipOrZipEvent]:
+    """Detect real speedrunner anomalies (non-respawn 1f zips, wall bypasses, solid-tile clips, or mid-screen warps)."""
+    if not cand_timeline:
+        return []
+    events: list[ClipOrZipEvent] = []
+    seen_kinds: set[str] = set()
+
+    def _room(row: dict[str, int]) -> tuple[int, ...]:
+        return tuple(row.get(rk, 0) for rk in room_keys)
+
+    def _world_x(row: dict[str, int]) -> int | None:
+        if x_key is None:
+            return None
+        lo = row.get(x_key, 0)
+        if x_hi_key is None:
+            return lo
+        return (row.get(x_hi_key, 0) << 8) | (lo & 0xFF)
+
+    nt0 = ciram_bytes[:960] if len(ciram_bytes) >= 960 else b""
+    solid_enter_frames: list[tuple[int, int, int, int]] = []
+
+    dx_limit = max(normal_max_dx + 6, int(normal_max_dx * 1.6))
+    dy_limit = max(normal_max_dy + 8, int(normal_max_dy * 1.8), 12)
+
+    prev = cand_timeline[0]
+    prev_room = _room(prev)
+    for pos, row in enumerate(cand_timeline[1:], start=1):
+        f_idx = pos + 1
+        cur_room = _room(row)
+        same_room = (not room_keys) or (cur_room == prev_room)
+
+        px = row.get(x_key, 0) if x_key else None
+        wx = _world_x(row)
+        py = row.get(y_key, 0) if y_key else None
+        ppx = prev.get(x_key, 0) if x_key else None
+        pwx = _world_x(prev)
+        ppy = prev.get(y_key, 0) if y_key else None
+
+        # 1. Sequence break: entered an unvisited forward/new room mid-screen (ignore normal doors & backtracking).
+        if (
+            room_keys
+            and baseline_rooms
+            and cur_room != prev_room
+            and cur_room not in baseline_rooms
+            and (earlier_rooms is None or cur_room not in earlier_rooms)
+            and "sequence_break_room" not in seen_kinds
+        ):
+            skipped_ahead = bool(forward_later_rooms and cur_room in forward_later_rooms)
+            mid_screen = (
+                ppx is not None
+                and ppy is not None
+                and 20 <= ppx <= 236
+                and 24 <= ppy <= 216
+            )
+            if skipped_ahead or mid_screen or (ppx is None or ppy is None):
+                seen_kinds.add("sequence_break_room")
+                events.append(
+                    ClipOrZipEvent(
+                        kind="sequence_break_room",
+                        frame=f_idx,
+                        description=f"Entered unexpected room {cur_room} (mid_screen={mid_screen}, skip_ahead={skipped_ahead})",
+                        details={"room": list(cur_room), "prev_room": list(prev_room), "mid_screen": mid_screen, "skip_ahead": skipped_ahead},
+                    )
+                )
+
+        not_hidden = (px is None or py is None) or not ((px == 0 and py == 0) or (ppx == 0 and ppy == 0))
+        respawn_freeze = _is_respawn_freeze(cand_timeline, pos, x_key, y_key) if not_hidden else True
+        if same_room and not_hidden and not respawn_freeze:
+            if wx is not None and pwx is not None and px is not None and ppx is not None:
+                raw_dx = abs(wx - pwx)
+                dx = raw_dx if x_hi_key is not None else min(raw_dx, 256 - raw_dx)
+                if dx > dx_limit:
+                    ev_kind = "coord_wrap_or_teleport" if (x_hi_key is None and raw_dx >= 128) or (x_hi_key is not None and dx >= 48) else "velocity_or_coord_jump"
+                    if ev_kind not in seen_kinds:
+                        seen_kinds.add(ev_kind)
+                        events.append(
+                            ClipOrZipEvent(
+                                kind=ev_kind,
+                                frame=f_idx,
+                                description=f"Same-room X jumped {pwx}->{wx} (delta={dx} > limit={dx_limit})",
+                                details={"axis": "x", "prev": pwx, "after": wx, "delta": dx, "limit": dx_limit},
+                            )
+                        )
+            if py is not None and ppy is not None:
+                raw_dy = abs(py - ppy)
+                dy = min(raw_dy, 256 - raw_dy)
+                if dy > dy_limit:
+                    ev_kind = "coord_wrap_or_teleport" if raw_dy >= 128 else "velocity_or_coord_jump"
+                    if ev_kind not in seen_kinds:
+                        seen_kinds.add(ev_kind)
+                        events.append(
+                            ClipOrZipEvent(
+                                kind=ev_kind,
+                                frame=f_idx,
+                                description=f"Same-room Y jumped {ppy}->{py} (delta={dy} > limit={dy_limit})",
+                                details={"axis": "y", "prev": ppy, "after": py, "delta": dy, "limit": dy_limit},
+                            )
+                        )
+
+        # 2. Physical wall-barrier bypass check (clipped straight through wall_x without jumping over y_min).
+        if not_hidden and not respawn_freeze and wx is not None and wall_barriers and "wall_bypass_clip" not in seen_kinds:
+            for wb in wall_barriers:
+                crossed = (
+                    (wb.direction == "R" and pwx is not None and pwx <= wb.wall_x + 4 and wx >= wb.wall_x + 6)
+                    or (wb.direction == "L" and pwx is not None and pwx >= wb.wall_x - 4 and wx <= wb.wall_x - 6)
+                )
+                if not crossed:
+                    continue
+                in_wall_band = py is None or (wb.y_min - 8 <= py <= wb.y_max + 8)
+                # Check earlier frames around wall crossing didn't simply hop over the obstacle.
+                recent_ys = [
+                    cand_timeline[k].get(y_key, wb.y_min)
+                    for k in range(max(0, pos - 6), min(len(cand_timeline), pos + 3))
+                    if y_key is not None
+                ]
+                stayed_inside_band = not recent_ys or all(ry >= wb.y_min - 8 for ry in recent_ys)
+                if in_wall_band and stayed_inside_band:
+                    seen_kinds.add("wall_bypass_clip")
+                    events.append(
+                        ClipOrZipEvent(
+                            kind="wall_bypass_clip",
+                            frame=f_idx,
+                            description=f"Bypassed proven {wb.direction} wall barrier at X={wb.wall_x} -> {wx} inside Y=[{wb.y_min},{wb.y_max}]",
+                            details={"wall_x": wb.wall_x, "after_x": wx, "y": py, "direction": wb.direction},
+                        )
+                    )
+                    break
+
+        # 2. Proven solid-tile CIRAM penetration (only when blocking solid tiles were explicitly proven).
+        if nt0 and solid_tiles and px is not None and py is not None and (px != 0 or py != 0) and cur_room == _room(cand_timeline[0]):
+            tx = max(0, min(31, (px + 4) // 8))
+            ty = max(0, min(29, (py + 4) // 8))
+            tile = nt0[ty * 32 + tx]
+            if tile in solid_tiles and (passable_tiles is None or tile not in passable_tiles):
+                solid_enter_frames.append((f_idx, px, py, tile))
+
+        prev = row
+        prev_room = cur_room
+
+    if len(solid_enter_frames) >= 4:
+        xs = [s[1] for s in solid_enter_frames]
+        ys = [s[2] for s in solid_enter_frames]
+        span = max(xs) - min(xs) + max(ys) - min(ys)
+        if span >= 6:
+            f0, x0, y0, t0 = solid_enter_frames[0]
+            events.append(
+                ClipOrZipEvent(
+                    kind="ciram_wall_clip",
+                    frame=f0,
+                    description=f"Entered proven solid CIRAM tile 0x{t0:02X} at ({x0},{y0}) and moved {span}px inside",
+                    details={"tile": t0, "span_px": span, "samples": solid_enter_frames[:6]},
+                )
+            )
+    return events
