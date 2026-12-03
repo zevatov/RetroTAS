@@ -84,6 +84,10 @@ _NES_HW_LABELS: dict[int, str] = {
     0x2005: "PPUSCROLL",
     0x2006: "PPUADDR",
     0x2007: "PPUDATA",
+    0x4010: "DMC_FREQ",
+    0x4011: "DMC_RAW",
+    0x4012: "DMC_START",
+    0x4013: "DMC_LEN",
     0x4014: "OAMDMA",
     0x4015: "APU_STATUS",
     0x4016: "JOY1",
@@ -324,9 +328,15 @@ def _format_insn(
     else:
         operand = ""
 
-    # Tag code patterns commonly involved in OOB writes, corruption, and ACE:
+    # Tag code patterns commonly involved in OOB writes, corruption, hardware errata, and ACE:
     if mnem == "JMP" and mode == "ind":
         hazards.append("indirect_jmp")
+        if mem_addr is not None and (mem_addr & 0x00FF) == 0x00FF:
+            hazards.append("jmp_indirect_page_wrap")
+    if mode in ("zpx", "zpy", "izx", "izy") and mem_addr is not None and mem_addr >= 0xFE:
+        hazards.append("zp_index_wrap")
+    if mem_addr is not None and 0x4010 <= mem_addr <= 0x4015 and mnem in ("STA", "STX", "STY", "INC", "DEC"):
+        hazards.append("dmc_dma_register")
     if mnem in ("STA", "STX", "STY", "INC", "DEC", "ASL", "LSR", "ROL", "ROR") and mode in (
         "zpx",
         "zpy",

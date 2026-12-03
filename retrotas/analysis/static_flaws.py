@@ -468,6 +468,11 @@ def scan_static_flaws(
 
     # Precompute NMI vs Main reachability for nmi_main_desync detection
     nmi_pcs = _collect_reachable_pcs(all_banks, all_banks.vectors.get("NMI"))
+    rom_writes_dmc = any(
+        "dmc_dma_register" in bi.hazard_tags
+        for b in all_banks.banks
+        for bi in b.instructions
+    )
     reset_pcs = _collect_reachable_pcs(all_banks, all_banks.vectors.get("RESET")) - nmi_pcs
     main_writes: dict[int, tuple[int, int]] = {}  # ram_addr -> (bank_idx, pc)
     for bank in all_banks.banks:
@@ -782,7 +787,8 @@ def scan_static_flaws(
                     and block[i - 1].operand_text in ("#$00", "#$FF")
                 ):
                     reg = "Y" if insn.mode in ("zpy", "aby") else "X"
-                    tail = block[i + 1 : min(len(block), i + 8)]
+                    span = 16 if (insn.memory_address is not None and 0x0300 <= insn.memory_address < 0x0800) else 8
+                    tail = block[i + 1 : min(len(block), i + span)]
                     reused = next(
                         (
                             t for t in tail
@@ -842,17 +848,167 @@ def scan_static_flaws(
                         )
                     )
 
+                # 11. v4c detector: 6502 JMP ($xxFF) page-crossing high-byte wrap errata
+                if "jmp_indirect_page_wrap" in insn.hazard_tags and insn.memory_address is not None:
+                    ptr = insn.memory_address
+                    wrapped_hi = ptr & 0xFF00
+                    add_flaw(
+                        StaticFlaw(
+                            flaw_id=f"flaw_b{bank.bank_index}_{insn.address:04x}_jmpxxff",
+                            kind="jmp_indirect_page_wrap",
+                            oracle_track="ACE",
+                            severity="critical",
+                            bank_index=bank.bank_index,
+                            cpu_base=bank.cpu_base,
+                            pc=insn.address,
+                            target_ram=ptr,
+                            confidence=insn.confidence,
+                            title=f"6502 page-wrap errata at JMP (${ptr:04X})",
+                            rationale=(
+                                f"NMOS 6502 JMP (${ptr:04X}) fetches high byte from ${wrapped_hi:04X} instead of ${(ptr + 1) & 0xFFFF:04X}, enabling page-wrap control-flow hijack."
+                            ),
+                            context=_format_window(block, i, 3),
+                        )
+                    )
+
+                # 12. v4c detector: Zero-page pointer / indexed wraparound ($FE/$FF modulo $100)
+                if "zp_index_wrap" in insn.hazard_tags and insn.memory_address is not None:
+                    zptr = insn.memory_address
+                    add_flaw(
+                        StaticFlaw(
+                            flaw_id=f"flaw_b{bank.bank_index}_{insn.address:04x}_zpwrap",
+                            kind="zp_index_wrap_risk",
+                            oracle_track="WR+ACE",
+                            severity="high",
+                            bank_index=bank.bank_index,
+                            cpu_base=bank.cpu_base,
+                            pc=insn.address,
+                            target_ram=zptr,
+                            confidence=insn.confidence,
+                            title=f"Zero-page boundary wrap at {insn.mnemonic} {insn.operand_text}",
+                            rationale=(
+                                f"Indexed ZP access near ${zptr:02X} wraps inside $0000-$00FF instead of crossing to $0100, corrupting high pointer bytes or stack base."
+                            ),
+                            context=_format_window(block, i, 3),
+                        )
+                    )
+
+                # 13. v4c detector: DPCM DMA ($4010-$4015) + unsafe $4016 single-pass joypad read
+                if (
+                    rom_writes_dmc
+                    and insn.mnemonic in ("LDA", "LDX", "LDY")
+                    and insn.memory_address == 0x4016
+                ):
+                    win_ctrl = block[i + 1 : min(len(block), i + 28)]
+                    has_reread_cmp = (
+                        any(w.memory_address == 0x4016 for w in win_ctrl)
+                        and any(w.mnemonic in ("CMP", "EOR", "CPX", "CPY") for w in win_ctrl)
+                    )
+                    first_ctrl = not any(p.memory_address == 0x4016 for p in block[max(0, i - 16) : i])
+                    if first_ctrl and not has_reread_cmp:
+                        add_flaw(
+                            StaticFlaw(
+                                flaw_id=f"flaw_b{bank.bank_index}_{insn.address:04x}_dpcmjoy",
+                                kind="dpcm_controller_glitch",
+                                oracle_track="WR",
+                                severity="high",
+                                bank_index=bank.bank_index,
+                                cpu_base=bank.cpu_base,
+                                pc=insn.address,
+                                target_ram=0x4016,
+                                confidence=insn.confidence,
+                                title="Single-pass $4016 joypad read with active DMC DMA registers",
+                                rationale=(
+                                    "ROM writes DMC channel ($4010-$4015) while reading $4016 without double-read verification; DMC cycle steals inject ghost Right/Start controller bits."
+                                ),
+                                context=_format_window(block, i, 4),
+                            )
+                        )
+
+                # 14. v4c detector: 16-bit subpixel carry chain (ADC/SBC lo -> ADC/SBC hi) for zipping candidates
+                if (
+                    insn.mnemonic in ("ADC", "SBC")
+                    and i + 3 < len(block)
+                    and block[i + 1].mnemonic == "STA"
+                    and block[i + 1].memory_address is not None
+                    and _is_writable_ram(block[i + 1].memory_address)
+                    and block[i + 2].mnemonic == "LDA"
+                    and block[i + 3].mnemonic in ("ADC", "SBC")
+                    and i + 4 < len(block)
+                    and block[i + 4].mnemonic == "STA"
+                    and block[i + 4].memory_address is not None
+                    and block[i + 4].memory_address != block[i + 1].memory_address
+                    and abs((block[i + 4].memory_address or 0) - (block[i + 1].memory_address or 0)) <= 4
+                    and not _has_following_clamp(block, i + 4, block[i + 4].memory_address or 0)
+                ):
+                    lo_ram = block[i + 1].memory_address or 0
+                    hi_ram = block[i + 4].memory_address or 0
+                    add_flaw(
+                        StaticFlaw(
+                            flaw_id=f"flaw_b{bank.bank_index}_{insn.address:04x}_subpxzip",
+                            kind="subpixel_zipping_candidate",
+                            oracle_track="WR",
+                            severity="medium",
+                            bank_index=bank.bank_index,
+                            cpu_base=bank.cpu_base,
+                            pc=insn.address,
+                            target_ram=hi_ram,
+                            confidence=insn.confidence,
+                            title=f"Unclamped 16-bit subpixel math (${lo_ram:04X}/${hi_ram:04X})",
+                            rationale=(
+                                f"16-bit fixed-point coordinate update (${lo_ram:04X} carry into ${hi_ram:04X}) lacks post-update overflow clamp; subpixel pumping/velocity carry can zip past thin tile edges."
+                            ),
+                            context=_format_window(block, i + 4, 4),
+                        )
+                    )
+
+                # 15. v4c detector: Lag-frame wait loop / Start-pause gating window
+                if (
+                    insn.mnemonic == "AND"
+                    and insn.operand_text == "#$10"
+                    and i + 1 < len(block)
+                    and block[i + 1].mnemonic in ("BEQ", "BNE")
+                    and i >= 1
+                    and block[i - 1].mnemonic in ("LDA", "BIT")
+                    and _is_writable_ram(block[i - 1].memory_address)
+                ):
+                    win_nmi = block[max(0, i - 10) : min(len(block), i + 10)]
+                    if any(w.address in nmi_pcs or w.memory_address == 0x2002 for w in win_nmi):
+                        add_flaw(
+                            StaticFlaw(
+                                flaw_id=f"flaw_b{bank.bank_index}_{insn.address:04x}_lagpause",
+                                kind="lag_pause_window",
+                                oracle_track="WR",
+                                severity="medium",
+                                bank_index=bank.bank_index,
+                                cpu_base=bank.cpu_base,
+                                pc=insn.address,
+                                target_ram=block[i - 1].memory_address,
+                                confidence=insn.confidence,
+                                title="Start-button pause/lag-buffer gate adjacent to frame wait/NMI",
+                                rationale=(
+                                    "Gates #$10 (Start) inside frame-sync logic; 1-frame pause buffering or sprite-overload lag can advance timers/RNG without advancing physics ticks."
+                                ),
+                                context=_format_window(block, i, 3),
+                            )
+                        )
+
     kind_priority = {
         "unbounded_indirect_jmp": 0,
+        "jmp_indirect_page_wrap": 0,
         "ram_exec_target": 1,
+        "zp_index_wrap_risk": 2,
         "nmi_main_desync": 2,
-        "gate_flag_bypass": 3,
-        "slot_use_after_despawn": 4,
-        "signed_unsigned_branch_confusion": 5,
-        "subpixel_collision_asymmetry": 6,
-        "unclamped_coord_or_speed_math": 7,
-        "unbounded_indexed_write": 8,
-        "oam_or_stack_risk": 9,
+        "dpcm_controller_glitch": 3,
+        "gate_flag_bypass": 4,
+        "slot_use_after_despawn": 5,
+        "signed_unsigned_branch_confusion": 6,
+        "subpixel_collision_asymmetry": 7,
+        "subpixel_zipping_candidate": 8,
+        "lag_pause_window": 9,
+        "unclamped_coord_or_speed_math": 10,
+        "unbounded_indexed_write": 11,
+        "oam_or_stack_risk": 12,
     }
     flaws.sort(
         key=lambda f: (

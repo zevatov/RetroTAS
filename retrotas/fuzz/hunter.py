@@ -1151,9 +1151,14 @@ def _find_reachable_flaws_in_window(
     ppu_set = set(ppu_stack_pcs)
     priority_kinds = (
         "unbounded_indirect_jmp",
+        "jmp_indirect_page_wrap",
         "ram_exec_target",
+        "zp_index_wrap_risk",
+        "dpcm_controller_glitch",
         "gate_flag_bypass",
         "slot_use_after_despawn",
+        "subpixel_zipping_candidate",
+        "lag_pause_window",
         "signed_unsigned_branch_confusion",
         "unbounded_indexed_write",
         "subpixel_collision_asymmetry",
@@ -1673,7 +1678,17 @@ def _assault_wall_barriers(
     for rk, ra in zip(rkeys, ram_map.room_addrs, strict=True):
         watches.append(ProbeWatch(rk, "RAM", ra, 1))
 
-    clip_strats = ["turnaround_clip", "crouch_uncrouch_clip", "dash_release_burst", "corner_push", "1f_tap", "pause_buffer", "subpixel_wiggle"]
+    clip_strats = [
+        "turnaround_clip",
+        "crouch_uncrouch_clip",
+        "dash_release_burst",
+        "corner_push",
+        "1f_tap",
+        "pause_buffer",
+        "subpixel_wiggle",
+        "subpixel_zip_osc",
+        "lag_pause_buffer",
+    ]
     if cfg.allow_socd:
         clip_strats.append("opposite_dir_cancel")
 

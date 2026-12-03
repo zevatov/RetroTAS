@@ -44,28 +44,31 @@ def mutate_nes_entries(
     allow_socd: bool = False,
     min_len: int | None = None,
     max_len: int | None = None,
+    include_v4c: bool = False,
 ) -> list[str]:
     """Produce a controller-only mutated suffix from a baseline NES input list."""
     out = list(base_entries) if base_entries else ["|........|"]
     lo_len = min_len if min_len is not None else len(out)
     hi_len = max_len if max_len is not None else len(out)
 
-    op = rng.choices(
-        [
-            "burst",
-            "flip_bits",
-            "hold_stretch",
-            "shift_window",
-            "havoc",
-            "mash_pair",
-            "hold_and_trigger",
-            "edge_pulse",
-            "direction_charge_release",
-            "pause_buffer",
-        ],
-        weights=[14, 14, 12, 10, 12, 12, 10, 10, 8, 4],
-        k=1,
-    )[0]
+    op_names = [
+        "burst",
+        "flip_bits",
+        "hold_stretch",
+        "shift_window",
+        "havoc",
+        "mash_pair",
+        "hold_and_trigger",
+        "edge_pulse",
+        "direction_charge_release",
+        "pause_buffer",
+    ]
+    op_weights = [14, 14, 12, 10, 12, 12, 10, 10, 8, 4]
+    if include_v4c:
+        op_names.extend(["dpcm_parity", "subpixel_zip_osc", "lag_pause_buffer"])
+        op_weights.extend([5, 5, 4])
+
+    op = rng.choices(op_names, weights=op_weights, k=1)[0]
     n = len(out)
     if op == "burst":
         start = rng.randrange(0, n)
@@ -152,6 +155,27 @@ def mutate_nes_entries(
         btn_b = _random_button_mask(rng, allowed_buttons, max_buttons=2)
         for k, f in enumerate(range(start, start + dur)):
             out[f] = make_nes_line(btn_a if (k % 2 == 0) else btn_b)
+    elif op == "dpcm_parity":
+        out = mutate_dpcm_parity_alignment(
+            out,
+            rng,
+            allowed_buttons=allowed_buttons,
+            allow_socd=allow_socd,
+        )
+    elif op == "subpixel_zip_osc":
+        out = mutate_subpixel_zip_osc(
+            out,
+            rng,
+            allowed_buttons=allowed_buttons,
+            allow_socd=allow_socd,
+        )
+    elif op == "lag_pause_buffer":
+        out = mutate_lag_pause_buffer(
+            out,
+            rng,
+            allowed_buttons=allowed_buttons,
+            allow_socd=allow_socd,
+        )
     else:  # havoc
         ops = rng.randint(2, 5)
         for _ in range(ops):
@@ -273,6 +297,90 @@ WALL_CLIP_STRATEGIES: tuple[str, ...] = (
     "oob_index_push",
 )
 
+PHASE4C_EXPLOIT_STRATEGIES: tuple[str, ...] = (
+    "dpcm_parity",
+    "subpixel_zip_osc",
+    "lag_pause_buffer",
+)
+
+
+def mutate_dpcm_parity_alignment(
+    base_entries: list[str],
+    rng: random.Random,
+    *,
+    allowed_buttons: int = 0xFF,
+    allow_socd: bool = False,
+) -> list[str]:
+    """Align odd/even frame input transitions to intersect DMC/$4016 DMA read windows."""
+    out = list(base_entries) if base_entries else ["|........|"]
+    n = len(out)
+    parity = rng.choice((0, 1))
+    start = rng.randrange(0, max(1, n - 2))
+    avail = max(1, n - start)
+    dur = rng.randint(min(2, avail), min(14, avail))
+    btn = _random_button_mask(rng, allowed_buttons & ~0x0C, max_buttons=2) or (allowed_buttons & 0x81)
+    for idx in range(start, start + dur):
+        cur = parse_nes_line(out[idx])
+        nxt = (cur | btn) if (idx & 1) == parity else (cur & ~btn)
+        if not allow_socd:
+            nxt = sanitize_socd_bits(nxt)
+        out[idx] = make_nes_line(nxt)
+    return out
+
+
+def mutate_subpixel_zip_osc(
+    base_entries: list[str],
+    rng: random.Random,
+    *,
+    allowed_buttons: int = 0xFF,
+    allow_socd: bool = False,
+) -> list[str]:
+    """Emit legal L/R subpixel oscillation bursts (never simultaneous SOCD) with B/A pumping."""
+    out = list(base_entries) if base_entries else ["|........|"]
+    n = len(out)
+    l_bit = allowed_buttons & 0x40
+    r_bit = allowed_buttons & 0x80
+    sprint = allowed_buttons & 0x02
+    jump = allowed_buttons & 0x01
+    start = rng.randrange(0, max(1, n - 4))
+    avail = max(1, n - start)
+    dur = rng.randint(min(4, avail), min(20, avail))
+    period = rng.choice((1, 2, 3))
+    for k, idx in enumerate(range(start, start + dur)):
+        use_left = ((k // period) % 2 == 0) and bool(l_bit)
+        d_bit = l_bit if use_left else (r_bit or l_bit)
+        act = sprint | (jump if k == dur - 1 else 0)
+        mask = d_bit | act
+        if not allow_socd:
+            mask = sanitize_socd_bits(mask)
+        out[idx] = make_nes_line(mask)
+    return out
+
+
+def mutate_lag_pause_buffer(
+    base_entries: list[str],
+    rng: random.Random,
+    *,
+    allowed_buttons: int = 0xFF,
+    allow_socd: bool = False,
+) -> list[str]:
+    """Bracket NMI/lag boundaries with 1-frame Start/Select buffering and directional holds."""
+    out = list(base_entries) if base_entries else ["|........|"]
+    n = len(out)
+    start_btn = (allowed_buttons & 0x08) or (allowed_buttons & 0x04) or _random_button_mask(rng, allowed_buttons, max_buttons=1)
+    hold_dir = rng.choice([b for b in (allowed_buttons & 0x80, allowed_buttons & 0x40, allowed_buttons & 0x20, allowed_buttons & 0x10) if b] or [0])
+    act = (allowed_buttons & 0x01) if rng.random() < 0.5 else 0
+    pos = rng.randrange(0, max(1, n - 3))
+    avail = max(1, n - pos)
+    dur = rng.randint(min(3, avail), min(12, avail))
+    stride = rng.choice((2, 3, 4))
+    for k, idx in enumerate(range(pos, pos + dur)):
+        mask = hold_dir | (start_btn if (k % stride == 0) else act)
+        if not allow_socd:
+            mask = sanitize_socd_bits(mask)
+        out[idx] = make_nes_line(mask)
+    return out
+
 
 def targeted_hunt_mutations(
     base_entries: list[str],
@@ -286,7 +394,8 @@ def targeted_hunt_mutations(
     out = list(base_entries) if base_entries else ["|........|"]
     n = len(out)
     modes = list(WALL_CLIP_STRATEGIES)
-    op = strategy if strategy in modes else rng.choice(modes)
+    explicit_modes = set(modes) | set(PHASE4C_EXPLOIT_STRATEGIES)
+    op = strategy if (strategy is not None and strategy in explicit_modes) else rng.choice(modes)
 
     def _emit(mask: int) -> str:
         clean = mask if allow_socd else sanitize_socd_bits(mask)
@@ -384,6 +493,12 @@ def targeted_hunt_mutations(
             for k, f in enumerate(range(start, start + dur)):
                 dir_b = (l_bit if k % 2 == 0 else r_bit) if (l_bit and r_bit) else (u_bit if k % 2 == 0 else d_bit)
                 out[f] = _emit((parse_nes_line(out[f]) & ~0xF0) | dir_b)
+    elif op == "dpcm_parity":
+        out = mutate_dpcm_parity_alignment(out, rng, allowed_buttons=allowed_buttons, allow_socd=allow_socd)
+    elif op == "subpixel_zip_osc":
+        out = mutate_subpixel_zip_osc(out, rng, allowed_buttons=allowed_buttons, allow_socd=allow_socd)
+    elif op == "lag_pause_buffer":
+        out = mutate_lag_pause_buffer(out, rng, allowed_buttons=allowed_buttons, allow_socd=allow_socd)
     else:  # oob_index_push
         b_or_a = allowed_buttons & 0x03
         d_bit = _random_button_mask(rng, allowed_buttons & 0xF0, max_buttons=1)

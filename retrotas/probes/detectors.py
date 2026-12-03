@@ -633,3 +633,208 @@ def detect_nes_physics_clip_or_skip(
 
             events = [ev for ev in events if not _matches_baseline(ev)]
     return events
+
+
+def detect_dpcm_ghost_input(
+    frame_observations: list[dict[str, Any]],
+    *,
+    joypad_key: str = "joypad",
+    expected_mask_key: str = "expected_mask",
+    dmc_active_key: str = "dmc_active",
+    trial_id: int = 0,
+) -> list[AnomalyEvent]:
+    """Detect DPCM/$4016 DMA clock-glitch ghost inputs (e.g. phantom Right or bit-slip mismatch).
+
+    Supports both hardware poll trace records (`dmc_reads`/`controller_polls`) and RAM-level
+    per-frame joypad shadow comparisons (`expected_mask` vs `joypad` while DMC is active).
+    """
+    events: list[AnomalyEvent] = []
+    seen_frames: set[int] = set()
+    for pos, row in enumerate(frame_observations):
+        f_idx = int(row.get("frame", pos))
+        if f_idx in seen_frames:
+            continue
+        dmc_on = bool(row.get(dmc_active_key, False))
+        # Path 1: direct observed joypad RAM byte mismatch against expected controller byte while DMC is active.
+        if dmc_on and expected_mask_key in row and joypad_key in row:
+            exp_val = int(row[expected_mask_key]) & 0xFF
+            obs_val = int(row[joypad_key]) & 0xFF
+            ghost_bits = (obs_val ^ exp_val) & 0xFF
+            if ghost_bits != 0:
+                seen_frames.add(f_idx)
+                events.append(
+                    AnomalyEvent(
+                        kind="dpcm_ghost_input",
+                        severity="critical",
+                        trial_id=trial_id,
+                        frame=f_idx,
+                        address=0x4016,
+                        description=(
+                            f"DPCM/$4016 bit corruption on f{f_idx}: "
+                            f"expected=0x{exp_val:02X}, observed=0x{obs_val:02X}, xor=0x{ghost_bits:02X}"
+                        ),
+                        details={
+                            "expected_mask": exp_val,
+                            "observed_mask": obs_val,
+                            "ghost_bits": ghost_bits,
+                            "parity": f_idx & 1,
+                        },
+                    )
+                )
+                continue
+        # Path 2: trace poll mismatch ($4016 read stream corrupted during active $4015 DMC channel).
+        poll_mismatch = bool(row.get("poll_mismatch", False))
+        if dmc_on and poll_mismatch:
+            seen_frames.add(f_idx)
+            events.append(
+                AnomalyEvent(
+                    kind="dpcm_ghost_input",
+                    severity="high",
+                    trial_id=trial_id,
+                    frame=f_idx,
+                    address=0x4016,
+                    description=f"DPCM DMA bit-slip detected on $4016 read at f{f_idx}",
+                    details={"parity": f_idx & 1, "dmc_active": True},
+                )
+            )
+    return events
+
+
+def detect_lag_frame_trigger(
+    timeline: list[dict[str, int]],
+    *,
+    frame_counter_key: str | None = None,
+    lag_flag_key: str = "lag_frame",
+    pause_mask_key: str | None = None,
+    min_streak: int = 1,
+    trial_id: int = 0,
+) -> list[AnomalyEvent]:
+    """Detect universal NES lag frames (explicit lag flag or NMI frame-counter stall)."""
+    if len(timeline) < 2:
+        return []
+    events: list[AnomalyEvent] = []
+    streak_start: int | None = None
+    streak_len = 0
+
+    def _flush(end_frame: int) -> None:
+        nonlocal streak_start, streak_len
+        if streak_start is not None and streak_len >= max(1, min_streak):
+            events.append(
+                AnomalyEvent(
+                    kind="lag_frame_trigger",
+                    severity="warning" if streak_len == 1 else "high",
+                    trial_id=trial_id,
+                    frame=streak_start,
+                    address=None,
+                    description=f"Lag window detected at f{streak_start}..f{end_frame} (len={streak_len})",
+                    details={"start_frame": streak_start, "end_frame": end_frame, "lag_frames": streak_len},
+                )
+            )
+        streak_start = None
+        streak_len = 0
+
+    prev = timeline[0]
+    for pos in range(1, len(timeline)):
+        row = timeline[pos]
+        f_idx = int(row.get("frame", pos))
+        is_paused = bool(pause_mask_key and row.get(pause_mask_key, 0))
+        is_lag = False
+        if not is_paused:
+            if row.get(lag_flag_key, 0):
+                is_lag = True
+            elif frame_counter_key and frame_counter_key in row and frame_counter_key in prev:
+                if row[frame_counter_key] == prev[frame_counter_key]:
+                    is_lag = True
+        if is_lag:
+            if streak_start is None:
+                streak_start = f_idx
+            streak_len += 1
+        else:
+            _flush(f_idx - 1)
+        prev = row
+
+    last_frame = int(timeline[-1].get("frame", len(timeline) - 1))
+    _flush(last_frame)
+    return events
+
+
+def detect_subpixel_zip(
+    timeline: list[dict[str, int]],
+    *,
+    x_key: str | None = None,
+    y_key: str | None = None,
+    subpixel_keys: tuple[str, ...] = (),
+    room_keys: tuple[str, ...] = (),
+    baseline_timeline: list[dict[str, int]] | None = None,
+    max_safe_speed: int = 6,
+    trial_id: int = 0,
+) -> list[AnomalyEvent]:
+    """Detect subpixel accumulation overflow / oscillation-induced coordinate zipping."""
+    if len(timeline) < 3 or (x_key is None and y_key is None):
+        return []
+
+    def _same_room(a: dict[str, int], b: dict[str, int]) -> bool:
+        if not room_keys:
+            return True
+        return all(a.get(k) == b.get(k) for k in room_keys)
+
+    def _signed_step(cur: int, nxt: int) -> int:
+        d = (nxt - cur) & 0xFF
+        return d - 256 if d >= 128 else d
+
+    speed_cap = max_safe_speed
+    if baseline_timeline and len(baseline_timeline) >= 2:
+        base_max = 0
+        for idx in range(1, len(baseline_timeline)):
+            b0, b1 = baseline_timeline[idx - 1], baseline_timeline[idx]
+            if not _same_room(b0, b1):
+                continue
+            if x_key and x_key in b0 and x_key in b1:
+                base_max = max(base_max, abs(_signed_step(b0[x_key], b1[x_key])))
+            if y_key and y_key in b0 and y_key in b1:
+                base_max = max(base_max, abs(_signed_step(b0[y_key], b1[y_key])))
+        if base_max > 0:
+            speed_cap = max(speed_cap, base_max * 2)
+
+    events: list[AnomalyEvent] = []
+    seen_axes: set[str] = set()
+    for idx in range(2, len(timeline)):
+        r0, r1, r2 = timeline[idx - 2], timeline[idx - 1], timeline[idx]
+        if not (_same_room(r0, r1) and _same_room(r1, r2)):
+            continue
+        f_idx = int(r2.get("frame", idx))
+        for axis_name, key in (("x", x_key), ("y", y_key)):
+            if not key or axis_name in seen_axes or key not in r1 or key not in r2:
+                continue
+            step_prev = _signed_step(r0[key], r1[key]) if key in r0 else 0
+            step_cur = _signed_step(r1[key], r2[key])
+            abs_cur = abs(step_cur)
+            sub_wrapped = any(
+                sk in r1 and sk in r2 and abs(r2[sk] - r1[sk]) >= 128 for sk in subpixel_keys
+            )
+            oscillated_or_boosted = (step_prev * step_cur < 0 and abs_cur >= speed_cap) or (
+                sub_wrapped and abs_cur > max(2, speed_cap // 2)
+            )
+            if abs_cur > speed_cap or oscillated_or_boosted:
+                seen_axes.add(axis_name)
+                events.append(
+                    AnomalyEvent(
+                        kind="subpixel_zip_anomaly",
+                        severity="high" if abs_cur > speed_cap else "warning",
+                        trial_id=trial_id,
+                        frame=f_idx,
+                        address=None,
+                        description=(
+                            f"Subpixel/speed zip on {axis_name.upper()} at f{f_idx}: "
+                            f"step={step_prev:+d} -> {step_cur:+d} (cap={speed_cap}, sub_wrap={sub_wrapped})"
+                        ),
+                        details={
+                            "axis": axis_name,
+                            "prev_step": step_prev,
+                            "step": step_cur,
+                            "speed_cap": speed_cap,
+                            "subpixel_wrap": sub_wrapped,
+                        },
+                    )
+                )
+    return events
