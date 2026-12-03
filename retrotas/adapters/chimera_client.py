@@ -18,12 +18,15 @@ import subprocess
 from tempfile import TemporaryDirectory
 import threading
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 import uuid
 import weakref
 import zipfile
 
 from .base import CpuStep, MemoryDomain, ProbeWatch, ReplayVerification, TrialOutcome
+
+if TYPE_CHECKING:
+    from retrotas.adapters.quickernes_native import QuickerNesAdapter, QuickerNesClient
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_RUNNER = ROOT / ".build/local/chimera-run"
@@ -704,6 +707,7 @@ class Checkpoint:
     anchor_project: Path | None = None
     anchor_state_file: Path | None = None
     anchor_prefix: tuple[str, ...] = ()
+    native_state: bytes | None = None
     _close_callbacks: list[Callable[[], None]] = field(default_factory=list, repr=False, compare=False)
 
     def close(self) -> None:
@@ -753,17 +757,46 @@ class ChimeraAdapter:
         runner: Path = DEFAULT_RUNNER,
         core: Path = DEFAULT_CORE,
         timeout: float = 30.0,
+        use_native: bool | None = None,
     ) -> None:
         self.runner = runner.resolve()
         self.core = core.resolve()
         self.game = game.resolve()
         self.timeout = timeout
-        self._pools: dict[tuple[str, str], ChimeraWorkerPool] = {}
+        self._use_native = use_native
+        self._native_checked = False
+        self._native_adapter: QuickerNesAdapter | None = None
+        self._pools: dict[tuple[str, str], Any] = {}
         self._pool_order: list[tuple[str, str]] = []
         self._pool_leases: dict[int, int] = {}
-        self._retired_pools: dict[int, ChimeraWorkerPool] = {}
+        self._retired_pools: dict[int, Any] = {}
         self._pool_lock = threading.Lock()
         self._finalizer = weakref.finalize(self, _close_pools_finalizer, self._pools)
+
+    def _get_native(self) -> QuickerNesAdapter | None:
+        """Lazily initialize in-process QuickerNesAdapter when native libquickerNES is built for an NES ROM."""
+        if self._native_checked:
+            return self._native_adapter
+        self._native_checked = True
+        env_flag = os.environ.get("RETROTAS_NATIVE_CORE", "1").strip().lower()
+        want = self._use_native if self._use_native is not None else (env_flag not in ("0", "false", "no"))
+        if not want or self.game.suffix.lower() != ".nes" or not self.game.is_file():
+            return None
+        try:
+            raw_hdr = self.game.read_bytes()[:4]
+        except OSError:
+            return None
+        if raw_hdr != b"NES\x1a":
+            return None
+        from retrotas.adapters.quickernes_native import QuickerNesAdapter, quickernes_native_available
+
+        if not quickernes_native_available():
+            return None
+        try:
+            self._native_adapter = QuickerNesAdapter(self.game, runner=self.runner, core=self.core)
+        except Exception:
+            self._native_adapter = None
+        return self._native_adapter
 
     def close(self) -> None:
         """Close all cached worker pools owned by this adapter."""
@@ -777,6 +810,8 @@ class ChimeraAdapter:
                     self._retired_pools.pop(pid, None)
         for p in to_close:
             p.close()
+        if self._native_adapter is not None:
+            self._native_adapter.close()
 
     def _ckpt_key(self, project: Path, state_file: Path | None) -> tuple[str, str]:
         return (str(project.resolve()), str(state_file.resolve()) if state_file is not None else "")
@@ -866,14 +901,36 @@ class ChimeraAdapter:
         )
         return movie_path, proj_path
 
-    def create_checkpoint(self, movie_lines: list[str], frame: int) -> Checkpoint:
+    def open_client(self, checkpoint: Checkpoint, *, frames: int = 0, allow_changes: bool = True) -> ChimeraPipeClient | QuickerNesClient:
+        """Open a live emulator client positioned at `checkpoint` (native in-process when available)."""
+        nat = self._get_native()
+        if nat is not None and frames == 0:
+            return nat.open_client(checkpoint, frames=0, allow_changes=allow_changes)
+        return ChimeraPipeClient(
+            self.runner,
+            self.core,
+            checkpoint.project,
+            self.game.parent,
+            frames=frames,
+            state_file=checkpoint.state_file,
+            allow_changes=allow_changes,
+        )
+
+    def create_checkpoint(self, movie_lines: list[str], frame: int, *, diskless: bool = False) -> Checkpoint:
         """Replay movie deterministically to `frame`, save binary savestate, and snapshot RAM/PRG/registers."""
-        workdir = TemporaryDirectory(prefix="retrotas-ckpt-")
-        wpath = Path(workdir.name)
-        header = [l for l in movie_lines if not l.startswith("|")]
-        rows = [l for l in movie_lines if l.startswith("|")]
         if frame < 0:
             raise ValueError("checkpoint frame must be >= 0")
+        nat = self._get_native()
+        header = [l for l in movie_lines if not l.startswith("|")]
+        rows = [l for l in movie_lines if l.startswith("|")]
+        if nat is not None and diskless:
+            ckpt = nat.create_checkpoint(movie_lines, frame)
+            key = (f"native:{id(ckpt)}", f"f{frame}")
+            ckpt._close_callbacks.append(lambda: self._evict_pool_key(key))
+            return ckpt
+
+        workdir = TemporaryDirectory(prefix="retrotas-ckpt-")
+        wpath = Path(workdir.name)
         pad = frame + 5
         padded = list(rows)
         if len(padded) < pad:
@@ -900,22 +957,38 @@ class ChimeraAdapter:
                 ],
                 cwd=wpath,
             )
-        with ChimeraPipeClient(
-            self.runner,
-            self.core,
-            proj,
-            self.game.parent,
-            frames=0,
-            state_file=state_file,
-            allow_changes=True,
-        ) as client:
-            ram = client.read_ram(2048)
-            domains = {d.name: d for d in client.list_memory()}
-            prg_size = domains["PRG ROM"].size if "PRG ROM" in domains else 16384
-            prg_rom = client.read_memory("PRG ROM", 0, prg_size)
-            regs = client.registers()
-            controls = client.call("controls")
-            input_key = controls.get("key", "#P1 A|P1 B|P1 Select|P1 Start|P1 Up|P1 Down|P1 Left|P1 Right|")
+        native_state: bytes | None = None
+        input_key = "#P1 A|P1 B|P1 Select|P1 Start|P1 Up|P1 Down|P1 Left|P1 Right|"
+        for hl in header:
+            if hl.startswith("LogKey:"):
+                input_key = hl.split("LogKey:", 1)[1].strip()
+                break
+        if nat is not None:
+            nat_ckpt = nat.create_checkpoint(movie_lines, frame)
+            try:
+                ram = nat_ckpt.ram
+                prg_rom = nat_ckpt.prg_rom
+                regs = nat_ckpt.registers
+                native_state = nat_ckpt.native_state
+            finally:
+                nat_ckpt.work_dir.cleanup()
+        else:
+            with ChimeraPipeClient(
+                self.runner,
+                self.core,
+                proj,
+                self.game.parent,
+                frames=0,
+                state_file=state_file,
+                allow_changes=True,
+            ) as client:
+                ram = client.read_ram(2048)
+                domains = {d.name: d for d in client.list_memory()}
+                prg_size = domains["PRG ROM"].size if "PRG ROM" in domains else 16384
+                prg_rom = client.read_memory("PRG ROM", 0, prg_size)
+                regs = client.registers()
+                controls = client.call("controls")
+                input_key = controls.get("key", input_key)
         raw_hdr = self.game.read_bytes()[:16] if self.game.exists() else b""
         ines_hdr = raw_hdr if raw_hdr[:4] == b"NES\x1a" else b""
         mapper_id = ((ines_hdr[6] >> 4) | (ines_hdr[7] & 0xF0)) if len(ines_hdr) == 16 else 0
@@ -931,6 +1004,7 @@ class ChimeraAdapter:
             work_dir=workdir,
             ines_header=ines_hdr,
             mapper_id=mapper_id,
+            native_state=native_state,
         )
         key = self._ckpt_key(proj, state_file)
 
@@ -940,11 +1014,24 @@ class ChimeraAdapter:
         ckpt._close_callbacks.append(_cleanup_ckpt)
         return ckpt
 
-    def advance_checkpoint(self, checkpoint: Checkpoint, entries: list[str]) -> Checkpoint:
+    def advance_checkpoint(self, checkpoint: Checkpoint, entries: list[str], *, diskless: bool = False) -> Checkpoint:
         """Incrementally advance a savestate checkpoint by `entries` using `--state-file` + `--save-state-file`."""
         n = len(entries)
         if n == 0:
-            return self.create_checkpoint(checkpoint.movie_prefix, checkpoint.frame)
+            return self.create_checkpoint(checkpoint.movie_prefix, checkpoint.frame, diskless=diskless)
+        nat = self._get_native()
+        if nat is not None and (diskless or checkpoint.state_file is None):
+            adv = nat.advance_checkpoint(checkpoint, entries)
+            anchor_proj = checkpoint.anchor_project if checkpoint.anchor_project is not None else checkpoint.project
+            anchor_state = checkpoint.anchor_state_file if checkpoint.anchor_project is not None else checkpoint.state_file
+            anchor_prefix = checkpoint.anchor_prefix + tuple(entries)
+            adv.anchor_project = anchor_proj
+            adv.anchor_state_file = anchor_state
+            adv.anchor_prefix = anchor_prefix
+            key = (f"native:{id(adv)}", f"f{adv.frame}")
+            adv._close_callbacks.append(lambda: self._evict_pool_key(key))
+            return adv
+
         workdir = TemporaryDirectory(prefix="retrotas-adv-")
         wpath = Path(workdir.name)
         width = len(entries[0]) if entries else 10
@@ -970,17 +1057,27 @@ class ChimeraAdapter:
             ]
         )
         self.run_cli(cli_args, cwd=wpath)
-        with ChimeraPipeClient(
-            self.runner,
-            self.core,
-            proj,
-            self.game.parent,
-            frames=0,
-            state_file=next_state,
-            allow_changes=True,
-        ) as client:
-            ram = client.read_ram(2048)
-            regs = client.registers()
+        native_state: bytes | None = None
+        if nat is not None:
+            nat_adv = nat.advance_checkpoint(checkpoint, entries)
+            try:
+                ram = nat_adv.ram
+                regs = nat_adv.registers
+                native_state = nat_adv.native_state
+            finally:
+                nat_adv.work_dir.cleanup()
+        else:
+            with ChimeraPipeClient(
+                self.runner,
+                self.core,
+                proj,
+                self.game.parent,
+                frames=0,
+                state_file=next_state,
+                allow_changes=True,
+            ) as client:
+                ram = client.read_ram(2048)
+                regs = client.registers()
         anchor_proj = checkpoint.anchor_project if checkpoint.anchor_project is not None else checkpoint.project
         anchor_state = checkpoint.anchor_state_file if checkpoint.anchor_project is not None else checkpoint.state_file
         anchor_prefix = checkpoint.anchor_prefix + tuple(entries)
@@ -999,6 +1096,7 @@ class ChimeraAdapter:
             anchor_project=anchor_proj,
             anchor_state_file=anchor_state,
             anchor_prefix=anchor_prefix,
+            native_state=native_state,
         )
         key = self._ckpt_key(proj, next_state)
 
@@ -1015,7 +1113,10 @@ class ChimeraAdapter:
         *,
         ram_size: int = 2048,
     ) -> list[bytes]:
-        """Capture every byte of NES RAM across every frame in `entries` using parallel 32x u32 watch slices."""
+        """Capture every byte of NES RAM across every frame in `entries`."""
+        nat = self._get_native()
+        if nat is not None and ram_size <= 2048:
+            return [b[:ram_size] for b in nat.capture_full_ram_timeline(checkpoint, entries, ram_size=ram_size)]
         n_frames = len(entries)
         if n_frames == 0:
             return []
@@ -1045,9 +1146,12 @@ class ChimeraAdapter:
         *,
         trace_frames: int = 0,
     ) -> tuple[bytes, list[CpuStep], dict[str, int]]:
-        """Run a candidate suffix from checkpoint to extract full RAM, registers, and CPU trace via pooled/parallel pipes."""
+        """Run a candidate suffix from checkpoint to extract full RAM, registers, and CPU trace."""
         if not entries:
             return checkpoint.ram, [], dict(checkpoint.registers)
+        nat = self._get_native()
+        if nat is not None:
+            return nat.inspect_sequence(checkpoint, entries, trace_frames=trace_frames)
 
         if trace_frames < 0:
             watch_slices = [
@@ -1231,6 +1335,9 @@ class ChimeraAdapter:
         domains: tuple[str, ...] = ("OAM", "RAM"),
     ) -> tuple[dict[str, bytes], dict[str, int], list[MemoryDomain]]:
         """Read arbitrary memory domains (RAM, OAM, WRAM, CIRAM, PALRAM) at checkpoint or after `entries`."""
+        nat = self._get_native()
+        if nat is not None:
+            return nat.read_domains_at(checkpoint, entries, domains=domains)
         seq = list(entries or [])
         if not seq:
             key = self._ckpt_key(checkpoint.project, checkpoint.state_file)
@@ -1296,14 +1403,21 @@ class ChimeraAdapter:
         *,
         expected_trials: int | None = None,
         persistent: bool = True,
-    ) -> ChimeraWorkerPool:
-        """Obtain a warm worker pool for `checkpoint`, reusing cached/parent workers and auto-selecting 1-pipe on small batches."""
+    ) -> Any:
+        """Obtain a warm worker pool for `checkpoint`, using native libquickerNES when available."""
+        nat = self._get_native()
+        from retrotas.adapters.quickernes_native import QuickerNesWorkerPool
+
         eff_workers = (
             1
             if (expected_trials is not None and 1 <= expected_trials <= _SMALL_BATCH_WORKER_THRESHOLD)
             else max(1, workers)
         )
-        if not persistent:
+
+        def _make_pool(w_count: int) -> Any:
+            if nat is not None:
+                st = nat._need_state(checkpoint)
+                return QuickerNesWorkerPool(nat._rom_bytes, st, workers=w_count)
             return ChimeraWorkerPool(
                 self.runner,
                 self.core,
@@ -1311,14 +1425,21 @@ class ChimeraAdapter:
                 self.game.parent,
                 state_file=checkpoint.state_file,
                 frames=0,
-                workers=eff_workers,
+                workers=w_count,
                 expected_trials=expected_trials,
             )
 
-        key = self._ckpt_key(checkpoint.project, checkpoint.state_file)
-        pool_to_use: ChimeraWorkerPool | None = None
+        if not persistent:
+            return _make_pool(eff_workers)
+
+        key = (
+            self._ckpt_key(checkpoint.project, checkpoint.state_file)
+            if checkpoint.state_file is not None or nat is None
+            else (f"native:{id(checkpoint)}", f"f{checkpoint.frame}")
+        )
+        pool_to_use: Any = None
         prefix_to_use: list[str] = []
-        evicted: list[ChimeraWorkerPool] = []
+        evicted: list[Any] = []
 
         with self._pool_lock:
             existing = self._pools.get(key)
@@ -1356,16 +1477,7 @@ class ChimeraAdapter:
                 self._pool_leases[pid] = self._pool_leases.get(pid, 0) + 1
             return _ManagedPoolLease(self, pool_to_use, prefix=prefix_to_use or None)
 
-        new_pool = ChimeraWorkerPool(
-            self.runner,
-            self.core,
-            checkpoint.project,
-            self.game.parent,
-            state_file=checkpoint.state_file,
-            frames=0,
-            workers=eff_workers,
-            expected_trials=expected_trials,
-        )
+        new_pool = _make_pool(eff_workers)
         with self._pool_lock:
             raced = self._pools.get(key)
             if raced is not None:

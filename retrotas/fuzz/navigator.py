@@ -20,7 +20,7 @@ from retrotas.adapters.ccleste_adapter import (
     CelesteAdapter,
     CelesteState,
 )
-from retrotas.adapters.chimera_client import Checkpoint, ChimeraAdapter, ChimeraPipeClient
+from retrotas.adapters.chimera_client import Checkpoint, ChimeraAdapter
 from retrotas.fuzz.mutators import NES_BUTTON_CHARS, make_nes_line
 
 
@@ -743,27 +743,8 @@ def _check_pc_hit(
     entries: list[str],
     target_pc: int,
 ) -> bool:
-    """Check whether `entries` executes `target_pc` from `ckpt` using Chimera's fast PC filter."""
-    from tempfile import TemporaryDirectory
-
-    with TemporaryDirectory(prefix="retrotas-pc-") as work:
-        wpath = Path(work)
-        header = [l for l in ckpt.movie_prefix if not l.startswith("|")]
-        if not header:
-            header = [f"LogKey:{ckpt.input_key}"]
-        _, proj = adapter.create_project(header + entries, wpath, "pccheck")
-        with ChimeraPipeClient(
-            adapter.runner,
-            adapter.core,
-            proj,
-            adapter.game.parent,
-            frames=0,
-            state_file=ckpt.state_file,
-            allow_changes=True,
-        ) as client:
-            steps = client.trace_cpu(
-                frames=len(entries),
-                max_lines=10,
-                pc_filter=f"PC:{target_pc:04X}",
-            )
-            return len(steps) > 0
+    """Check whether `entries` executes `target_pc` from `ckpt`."""
+    if not entries:
+        return ckpt.registers.get("PC") == target_pc
+    _, steps, regs = adapter.inspect_sequence(ckpt, entries, trace_frames=len(entries))
+    return regs.get("PC") == target_pc or any(s.pc == target_pc for s in steps)

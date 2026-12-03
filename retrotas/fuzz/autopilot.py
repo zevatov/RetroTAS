@@ -273,7 +273,7 @@ class ControllerRunResult:
 
 
 def _try_input_all_watches(
-    client: ChimeraPipeClient,
+    client: Any,
     entries: list[str],
     watches: list[ProbeWatch],
     *,
@@ -305,12 +305,12 @@ def _try_input_all_watches(
     return rows, final, core_stopped
 
 
-def _read_u32_domain_snapshot(client: ChimeraPipeClient, domain: str, size: int, entries: list[str]) -> bytes:
+def _read_u32_domain_snapshot(client: Any, domain: str, size: int, entries: list[str]) -> bytes:
     """Snapshot an entire memory domain at the end of `entries` using fast 32x u32 try_input slices."""
     if size <= 0:
         return b""
     if not entries:
-        return client.read_memory(domain, 0, size)
+        return bytes(client.read_memory(domain, 0, size))
     buf = bytearray(size)
     for base in range(0, size, 128):
         ws = [
@@ -341,15 +341,7 @@ class ControllerApi:
         self._cfg = cfg
         self._cur_ckpt = root_ckpt
         self._owns_cur_ckpt = False
-        self._client = ChimeraPipeClient(
-            adapter.runner,
-            adapter.core,
-            root_ckpt.project,
-            adapter.game.parent,
-            frames=0,
-            state_file=root_ckpt.state_file,
-            allow_changes=True,
-        )
+        self._client = adapter.open_client(root_ckpt, frames=0, allow_changes=True)
         self._client.start()
 
         self._dom_sizes = {d.name: d.size for d in self._client.list_memory()}
@@ -492,7 +484,7 @@ class ControllerApi:
         if not self._local_entries:
             return
         self._client.close()
-        next_ckpt = self._adapter.advance_checkpoint(self._cur_ckpt, self._local_entries)
+        next_ckpt = self._adapter.advance_checkpoint(self._cur_ckpt, self._local_entries, diskless=True)
         if self._owns_cur_ckpt:
             self._cur_ckpt.close()
         self._cur_ckpt = next_ckpt
@@ -501,15 +493,7 @@ class ControllerApi:
         self._local_entries.clear()
         self._snapshot_key = None
         self._snapshot_cache = None
-        self._client = ChimeraPipeClient(
-            self._adapter.runner,
-            self._adapter.core,
-            self._cur_ckpt.project,
-            self._adapter.game.parent,
-            frames=0,
-            state_file=self._cur_ckpt.state_file,
-            allow_changes=True,
-        )
+        self._client = self._adapter.open_client(self._cur_ckpt, frames=0, allow_changes=True)
         self._client.start()
 
     def _ensure_snapshot(self, include_ciram: bool = False) -> tuple[bytes, bytes, bytes, bytes]:

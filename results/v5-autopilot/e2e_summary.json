@@ -1,0 +1,228 @@
+[
+  {
+    "key": "bobl",
+    "title": "B\u00f6bl 1.1",
+    "native_core": true,
+    "elapsed_sec": 15.445,
+    "intro_frames": 144,
+    "intro_pattern": "single_start",
+    "intro_fallback": false,
+    "ram_map": {
+      "player_x_hex": "0x0007",
+      "player_y_hex": "0x0008",
+      "room_addrs_hex": [
+        "0x005C",
+        "0x0040"
+      ]
+    },
+    "autopilot_frames": 420,
+    "go_explore": {
+      "cells_discovered": 73,
+      "rooms_seen": 7,
+      "frames_emulated": 14396,
+      "emu_fps": 54589.7,
+      "dedup_l1_hits": 15,
+      "dedup_l2_hits": 157,
+      "furthest_cell": {
+        "room": [
+          7,
+          0
+        ],
+        "world_x": 130,
+        "player_y": 147,
+        "min_frame": 236
+      },
+      "best_timesave_frames": 44,
+      "discoveries_count": 38
+    },
+    "autoresearch": {
+      "segments_analyzed": 6,
+      "segments_improved": 1,
+      "total_timesave_frames": 11,
+      "stitched_frames": 554,
+      "socd_used": false
+    },
+    "cold_verify": {
+      "passed": true,
+      "runs": 10,
+      "detail": "10/10 cold runs identical (sha256=57baa104c8ec)"
+    },
+    "socd_used": false,
+    "fm2_files": [
+      "bobl_autopilot.fm2",
+      "bobl_autoresearch.fm2"
+    ],
+    "memory_slug": "446dc9203b26d342"
+  },
+  {
+    "key": "sbp",
+    "title": "Super Bat Puncher Demo",
+    "native_core": true,
+    "elapsed_sec": 29.018,
+    "intro_frames": 1500,
+    "intro_pattern": "adaptive_dwell_burst_a",
+    "intro_fallback": false,
+    "ram_map": {
+      "player_x_hex": "0x0018",
+      "player_y_hex": "0x001A",
+      "room_addrs_hex": [
+        "0x005E",
+        "0x0090",
+        "0x0091"
+      ]
+    },
+    "autopilot_frames": 420,
+    "go_explore": {
+      "cells_discovered": 44,
+      "rooms_seen": 1,
+      "frames_emulated": 14400,
+      "emu_fps": 64690.8,
+      "dedup_l1_hits": 11,
+      "dedup_l2_hits": 153,
+      "furthest_cell": {
+        "room": [
+          115,
+          3,
+          1
+        ],
+        "world_x": 396,
+        "player_y": 100,
+        "min_frame": 1592
+      },
+      "best_timesave_frames": 48,
+      "discoveries_count": 9
+    },
+    "autoresearch": {
+      "segments_analyzed": 4,
+      "segments_improved": 1,
+      "total_timesave_frames": 2,
+      "stitched_frames": 1919,
+      "socd_used": false
+    },
+    "cold_verify": {
+      "passed": true,
+      "runs": 10,
+      "detail": "10/10 cold runs identical (sha256=4c310bd7c3b2)"
+    },
+    "socd_used": false,
+    "fm2_files": [
+      "sbp_autopilot.fm2",
+      "sbp_autoresearch.fm2"
+    ],
+    "memory_slug": "0ff4e19ed3ad6b62"
+  },
+  {
+    "key": "miedow",
+    "title": "Miedow",
+    "native_core": true,
+    "elapsed_sec": 11.02,
+    "intro_frames": 133,
+    "intro_pattern": "single_start",
+    "intro_fallback": false,
+    "ram_map": {
+      "player_x_hex": "0x0022",
+      "player_y_hex": "0x0023",
+      "room_addrs_hex": [
+        "0x0076",
+        "0x0035",
+        "0x00B5"
+      ]
+    },
+    "autopilot_frames": 420,
+    "go_explore": {
+      "cells_discovered": 92,
+      "rooms_seen": 30,
+      "frames_emulated": 14396,
+      "emu_fps": 58758.7,
+      "dedup_l1_hits": 15,
+      "dedup_l2_hits": 125,
+      "furthest_cell": {
+        "room": [
+          10,
+          0,
+          15
+        ],
+        "world_x": 174,
+        "player_y": 179,
+        "min_frame": 253
+      },
+      "best_timesave_frames": 28,
+      "discoveries_count": 75
+    },
+    "autoresearch": {
+      "segments_analyzed": 5,
+      "segments_improved": 1,
+      "total_timesave_frames": 18,
+      "stitched_frames": 536,
+      "socd_used": false
+    },
+    "cold_verify": {
+      "passed": true,
+      "runs": 10,
+      "detail": "10/10 cold runs identical (sha256=6974d4fdb18f)"
+    },
+    "socd_used": false,
+    "fm2_files": [
+      "miedow_autopilot.fm2",
+      "miedow_autoresearch.fm2"
+    ],
+    "memory_slug": "6fe404744ba7a779"
+  },
+  {
+    "key": "nova",
+    "title": "Nova the Squirrel v1.0.6a",
+    "native_core": true,
+    "elapsed_sec": 28.158,
+    "intro_frames": 352,
+    "intro_pattern": "periodic_start_a",
+    "intro_fallback": false,
+    "ram_map": {
+      "player_x_hex": "0x002A",
+      "player_y_hex": "0x002C",
+      "room_addrs_hex": [
+        "0x007D",
+        "0x0060",
+        "0x0068"
+      ]
+    },
+    "autopilot_frames": 420,
+    "go_explore": {
+      "cells_discovered": 60,
+      "rooms_seen": 2,
+      "frames_emulated": 14384,
+      "emu_fps": 54937.4,
+      "dedup_l1_hits": 14,
+      "dedup_l2_hits": 182,
+      "furthest_cell": {
+        "room": [
+          235,
+          204,
+          236
+        ],
+        "world_x": 64,
+        "player_y": 0,
+        "min_frame": 448
+      },
+      "best_timesave_frames": 24,
+      "discoveries_count": 11
+    },
+    "autoresearch": {
+      "segments_analyzed": 5,
+      "segments_improved": 2,
+      "total_timesave_frames": 12,
+      "stitched_frames": 760,
+      "socd_used": false
+    },
+    "cold_verify": {
+      "passed": true,
+      "runs": 10,
+      "detail": "10/10 cold runs identical (sha256=8d39f6279429)"
+    },
+    "socd_used": false,
+    "fm2_files": [
+      "nova_autopilot.fm2",
+      "nova_autoresearch.fm2"
+    ],
+    "memory_slug": "e4780e90b9d15874"
+  }
+]

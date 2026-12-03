@@ -1173,15 +1173,7 @@ def _find_reachable_flaws_in_window(
         key=lambda f: (priority_kinds.index(f.kind) if f.kind in priority_kinds else 99, f.bank_index, f.pc),
     )
     hits: list[StaticFlaw] = []
-    with ChimeraPipeClient(
-        adapter.runner,
-        adapter.core,
-        ckpt.project,
-        adapter.game.parent,
-        frames=0,
-        state_file=ckpt.state_file,
-        allow_changes=True,
-    ) as client:
+    with adapter.open_client(ckpt, frames=0, allow_changes=True) as client:
         steps = client.trace_cpu(frames=max(1, min(window_frames, 48)), max_lines=5000)
         visited_pcs = {s.pc for s in steps}
         for flaw in ordered[: max(max_to_check, 40)]:

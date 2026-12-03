@@ -409,7 +409,7 @@ def auto_reach_gameplay_with_status(
 ) -> IntroReachResult:
     """Autonomously navigate short or long NES intros (>360f up to 1200-1800f) via CIRAM/PALRAM scene-change detection."""
     import struct
-    from retrotas.adapters.chimera_client import ChimeraPipeClient, decode_oam
+    from retrotas.adapters.chimera_client import decode_oam
 
     header = "LogKey:#P1 A|P1 B|P1 Select|P1 Start|P1 Up|P1 Down|P1 Left|P1 Right|"
     eff_max = max(2, min(max_intro_frames, 3500))
@@ -542,18 +542,10 @@ def auto_reach_gameplay_with_status(
         + [ProbeWatch(f"p{i}", "PALRAM", i * 4, 4, signed=False) for i in range(8)]
     )
 
-    ck_zero = adapter.create_checkpoint([header] + ["|........|"] * 16, 0)
+    ck_zero = adapter.create_checkpoint([header] + ["|........|"] * 16, 0, diskless=True)
     all_transitions: list[int] = []
     try:
-        with ChimeraPipeClient(
-            adapter.runner,
-            adapter.core,
-            ck_zero.project,
-            adapter.game.parent,
-            frames=0,
-            state_file=ck_zero.state_file,
-            allow_changes=True,
-        ) as client:
+        with adapter.open_client(ck_zero, frames=0, allow_changes=True) as client:
 
             def _read_oam(seq: list[str]) -> dict[int, dict[str, Any]]:
                 if not seq:
