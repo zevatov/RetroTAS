@@ -32,17 +32,17 @@ Instead of manually hunting memory addresses or brute-forcing millions of frames
 ```mermaid
 flowchart LR
   Agent["Coding Agent / CLI"] <-->|"MCP stdio (30 tools)"| Server["retrotas-mcp + Path Sandbox"]
-  Server --> Static["6502 Disasm (8/16KB) + Taint ($4016 -> Sinks) + Z3"]
-  Server --> Nav["RAM/OAM Discovery + Seam Frontier + Beam Search"]
+  Server --> Static["6502 Disasm ($4010-$4013, Errata) + Taint + Concolic Z3"]
+  Server --> Nav["RAM/OAM Discovery + GameMemory + Go-Explore Archive"]
   Server --> Auto["AutoPILOT (AST Sandbox) + AutoResearch (.fm2 keep/discard)"]
-  Static & Nav & Auto --> Pool["ChimeraWorkerPool (LRU, 10.8x) / ccleste (182k+ fps)"]
+  Static & Nav & Auto --> Pool["libquickerNES C ABI (251k–271k fps) + chimera-run / ccleste"]
   Pool -->|"10/10 cold runs from frame 0"| Proof["Verified .fm2 + .chimeraProject + JSON"]
 ```
 
-- **Adapters (`retrotas/adapters/`)**: Native FIFO `ChimeraPipeClient` + persistent LRU `ChimeraWorkerPool`, FCEUX `.fm2` converter (`fm2.py`), and direct `ctypes` host for Celeste Classic (`ccleste_adapter.py`).
-- **Static & Memory Analysis (`retrotas/analysis/`)**: All-bank 6502 recursive-descent disassembler (`disasm6502.py`), `$4016` input taint & Z3/`r2pipe` witnesses (`static_flaws.py`), auto-RAM/WRAM/OAM mapper & intro bypass (`ram_tracker.py`), and `CIRAM`/OAM `Seam Frontier` (`seam_frontier.py`).
-- **Search & Control (`retrotas/fuzz/`)**: Beam-search navigators (`navigator.py`), AST-sandboxed closed-loop controller `run_nes_controller` + segmented `keep/discard` `AutoResearch` (`autopilot.py`), parallel savestate fuzzer (`fuzzer.py`), and taint-directed `amplifier.py`.
-- **Oracles & Verification (`retrotas/probes/`, `retrotas/verify/`)**: Glitch detectors (`detectors.py`), WR timing window & strict ACE oracles (`oracles.py`), and zero-savestate `10/10` cold replay verifier (`verifier.py`).
+- **Adapters (`retrotas/adapters/`)**: In-process C ABI [`quickernes_native.py`](retrotas/adapters/quickernes_native.py) (`251k–271k emu-fps`), Chimera FIFO `ChimeraPipeClient` + persistent LRU `ChimeraWorkerPool`, FCEUX `.fm2` converter (`fm2.py`), and direct `ctypes` host for Celeste Classic (`ccleste_adapter.py`).
+- **Static & Memory Analysis (`retrotas/analysis/`)**: All-bank 6502 disassembler (`disasm6502.py`), `$4016`/DPCM/`JMP ($xxFF)`/ZP-wrap/subpixel/lag-pause scanners (`static_flaws.py`), Concolic Z3 input bridge (`concolic_z3.py`), persistent `.retrotas/memory/<sha16>/` `GameMemory` (`game_memory.py`), auto-RAM/WRAM/OAM mapper & adaptive menu bypass (`ram_tracker.py`), and `CIRAM`/OAM `Seam Frontier` (`seam_frontier.py`).
+- **Search & Control (`retrotas/fuzz/`)**: `Go-Explore` Cell Archive (`go_explore.py`) with MetroHash128 L1/L2 dedup, beam-search navigators (`navigator.py`), AST-sandboxed closed-loop `run_nes_controller` + segmented `AutoResearch` (`autopilot.py`), parallel fuzzer (`fuzzer.py`), and exploit mutators (`mutators.py`, `amplifier.py`).
+- **Oracles & Verification (`retrotas/probes/`, `retrotas/verify/`)**: Clip, DPCM ghost-input, lag-frame, and subpixel-zip detectors (`detectors.py`), WR timing window & strict `< $8000` ACE oracles (`oracles.py`), and zero-savestate `10/10` cold replay verifier (`verifier.py`).
 
 Details: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
@@ -60,48 +60,48 @@ Details: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## Test & Benchmark Results
 
-### Test Suite & Verification Gates (`v0.4.0`)
+### Test Suite & Verification Gates (`v0.6.0`)
 
 | Check | Scope | Result |
 |---|---|---|
-| `mypy --strict retrotas timing_sweep.py benchmarks tests` | All `55` Python source, benchmark, and test files | **Pass (`0` errors)** |
-| `python3 -m unittest discover -s tests -v` | Full local suite (unit, 6502, AST, `.fm2`, MCP, live NES/Celeste) | **`54/54` passed (`125.2s`)** |
-| CI check without local Chimera binaries | Pure-Python + MCP + mock tests | **`35` passed, `19` skipped, `0` failed** |
+| `mypy --strict retrotas timing_sweep.py benchmarks tests` | All `63` Python source, benchmark, and test files | **Pass (`0` errors)** |
+| `python3 -m unittest discover -s tests -v` | Full local suite (unit, 6502, Z3 concolic, `libquickerNES`, `Go-Explore`, MCP, NES/Celeste) | **`67/67` passed (`70.16s`)** |
 | `bash demo/check.sh` | Synthetic `timing-race.nes` sweep + `--first-byte` marker checks | **Pass** |
 
 ### Benchmarks ([`docs/BENCHMARKS.md`](docs/BENCHMARKS.md))
 
 | Benchmark | Measured Result | Cold Proof | Report |
 |---|---|---:|---|
+| **In-Process `libquickerNES.dylib`** | **`251,799 emu-fps`** (`8w`) / **`271,092 emu-fps`** (`12w`), `0` byte RAM diffs vs `chimera-run` | Byte parity | [`tests/test_v4b_quickernes.py`](tests/test_v4b_quickernes.py) |
+| **E2E `AutoPILOT -> Go-Explore -> AutoResearch`** | **`4/4` real ROMs** (*Böbl* `+11f` AR / `44f` GE, *SBP* `+2f`/`48f`, *Miedow* `+18f`/`28f`, *Nova* `+12f`/`24f`) | **`10/10`** (`socd=False`) | [`e2e_summary.json`](results/v5-autopilot/e2e_summary.json) |
+| **Blind 9-ROM NES Suite (`v4.1`)** | **`9/9` completed in gameplay (`intro_fallback=false`), `0` crashes, `0/9` false positives** | All cold | [`cross_game_summary.json`](results/v4-blind-cross-test/cross_game_summary.json) |
 | **`ChimeraWorkerPool` (`48 x 24f`)** | `628.1 ms -> 58.18 ms` (**`10.8x`**); `timeline`: **`8.49x`**; `inspect(ram)`: **`5.9x`** | Parity OK | [`benchmark.json`](results/v4-stage2-pool/benchmark.json) |
-| **Blind 9-ROM NES Suite (`v3.3 -> v4.0`)** | **`9/9` completed (`0` crashes vs `2` in v3.3)**; **`2.1x–4.3x`** faster; `6/9` at `0` FP; clears `1368f` (*Owlia*) & `1008f` (*Indivisible*) | All cold | [`cross_game_summary.json`](results/v4-blind-cross-test/cross_game_summary.json) |
 | **Celeste Classic (`ccleste`, `31` levels)** | **`8/8`** key-skip rooms solved (`500m +70f`, `1300m +46f`, `1500m +40f`, `1900m +308f`, `3000m +34f`) + `182k+ fps` sweep | **`10/10`** | [`v3_hunt_report.json`](results/v3-discovery-hunt/v3_hunt_report.json) |
-| **Real NES Homebrew (`Nova`, `SBP`, `Böbl`)** | `16`-bank scans (`1.45s`), `TIER-2` discoveries (`+99..+945` PRG PCs), Böbl pipe **6f RTA window** (`-6f`) | **`10/10`** | [`bobl_pipe`](results/bobl-pipe/report.json) |
-| **Synthetic Exploits (`wrong-warp`, `clip`, `slot-ace`)** | Signed underflow **`+53f`**, unclamped math **`+21f`**, `JMP ($0025)` -> **`full_ace`** (`PC=$0027..$002B`) | **`10/10`** | [`v2_audit_report.json`](results/v2-code-first-audit/v2_audit_report.json) |
+| **Synthetic Exploits & Concolic Z3** | `wrong-warp` **`+53f`**, `clip-bounds` **`+21f`** + Z3 concolic wall clip, `slot-dispatch` -> **`full_ace`** | **`10/10`** | [`v2_audit_report.json`](results/v2-code-first-audit/v2_audit_report.json) |
 
 ---
 
 ## Current Code Status
 
-### Working Solidly
-- **Core Analysis & Verification:** 6502 all-bank disassembler, `$4016` taint graph, `ChimeraWorkerPool` (`10.8x`), `10/10` frame-0 cold verifier, `CelesteAdapter` (`8/8` key skips), and Track B timing window separation (`fastest` vs `most_forgiving`).
-- **Blind Crash & Noise Hardening (`v4.0`):** Safe WRAM (`$6000-$7FFF`) and mirror (`>= $0800`) indexing eliminated all `IndexError` crashes across the 9-ROM suite; `Sgt. Helmet`, `Indivisible`, `Nova`, `Miedow`, `Böbl`, and `SBP` run with `0` false positives.
-- **`AutoPILOT` + `AutoResearch` MVP:** Sandboxed `run_nes_controller` MCP tool, wake events, `.fm2` roundtrip with SOCD stripping, and `RomAutoresearchCache` keep/discard optimization verified on synthetic + live ROMs.
+### Working Solidly (`v0.6.0`)
+- **Zero False Positives & Menu Clearing (`v0.4.1`):** All `9/9` blind NES homebrew titles enter gameplay cleanly (`intro_fallback=false`) with `0` crashes and `0` false positives across `GunTneR`, `Owlia`, `Alter Ego`, `Super Bat Puncher Demo`, `Böbl`, `Nova`, `Miedow`, `Indivisible`, and `Sgt. Helmet`.
+- **Native `>250k fps` C Core & `Go-Explore` (`v0.5.0`):** Standalone C ABI `libquickerNES.dylib` (`scripts/build_quickernes.sh`) delivers `251k–271k emu-fps`, `MetroHash128` L1/L2 dedup, persistent `.retrotas/memory/<sha16>/` `GameMemory`, and verified E2E `.fm2` generation with `chimera-run` `10/10` cold proof.
+- **Exploit Detectors & Concolic Z3 Bridge (`v0.6.0`):** Static/dynamic DPCM `$4016`, `JMP ($xxFF)` / ZP wrap, subpixel zipping, lag-pause buffering, and live RAM -> forward-DAG 6502 Z3 synthesis (`solve_concolic_inputs`) verified `10/10` cold.
 
-### Will Be Revisited / Improved Next
-- **Remaining 3 Blind-Test Edge Cases:** *GunTneR* (`2` `TIER-3`) and *Owlia* (`5` `TIER-3`) still trigger `evaluate_ace_nes` on legitimate indirect ROM dispatchers; *Alter Ego* (`8` `TIER-2`) flags mirrored twin-swap teleports as `velocity_or_coord_jump`; *Super Bat Puncher Demo* hits `intro_fallback` on its animated start menu.
-- **Waterbox Subprocess Overhead (`~155 ms` cold spawn):** `quickernes-aarch64.chimeraCore` runs Waterbox `core.wbx` via `chimera-run`. Needs a native in-process C ABI `libquickerNES` library to reach `100k+ fps` without IPC overhead.
-- **2 KB NES RAM Assumption:** `Checkpoint.ram` and differential profiling assume 2 KB NES RAM; scaling to SNES (`128 KB` WRAM), GBA, or Genesis requires snapshot diffs, a `ConsoleProfile` abstraction, and `capstone` disassembly.
+### Next Up
+- **Extended Homebrew `AutoResearch` Campaigns:** Scale long multi-room `Go-Explore` + Concolic Z3 runs across remaining blind-suite titles.
+- **2 KB NES RAM -> Multi-Console (`v1.0.0`):** Generalize `ConsoleProfile` for **SNES (`128 KB` WRAM)**, **GB/GBC**, **GBA**, and **Genesis**.
 
 ---
 
 ## Roadmap
 
-- **Next (`v0.4.1` — `0` False Positives):** Eliminate remaining false `TIER-3`/`TIER-2` hits in *GunTneR*, *Owlia*, and *Alter Ego*, and pass *Super Bat Puncher Demo*'s menu transition to hit `0` FP across all 9 blind ROMs.
-- **Mid-Term (`v0.5.0` — Native Speed & Full-Level `AutoPILOT`):** Build native in-process `libquickerNES` (`100k+ fps`, keeping `10/10` cold `chimera-run` as final proof) and add reusable 2D/room traversal skills to `run_nes_controller` -> `AutoResearch` for multi-level `.fm2` runs.
-- **Long-Term (`v1.0.0` — Multi-Console):** Generalize `ConsoleProfile` + `libretro` / Chimera cores for **SNES (65816)**, **GB/GBC (LR35902)**, **GBA (ARM7TDMI)**, and **Genesis (M68K)**.
+- [x] **`v0.4.1` — Phase 4A (`0` False Positives):** Closed *GunTneR*, *Owlia*, *Alter Ego*, and *Super Bat Puncher Demo* edge cases (`9/9` gameplay, `0` FP).
+- [x] **`v0.5.0` — Phase 4B (`>250k fps` Native Core & `Go-Explore` E2E):** In-process C ABI `libquickerNES.dylib`, `GoExploreArchive`, `GameMemory`, and `4/4` real ROM E2E `.fm2` runs verified `10/10` cold.
+- [x] **`v0.6.0` — Phase 4C (Exploit Detectors & Concolic Z3 Bridge):** `JMP ($xxFF)`/ZP wrap/DPCM/subpixel/lag-pause scanners, legal mutators, and live `solve_concolic_inputs` Z3 synthesis (`67/67` unit tests pass).
+- [ ] **`v1.0.0` — Multi-Console Architecture:** Generalize `ConsoleProfile` + `libretro` / Chimera cores for **SNES (65816)**, **GB/GBC (LR35902)**, **GBA (ARM7TDMI)**, and **Genesis (M68K)**.
 
-Full roadmap & next-session notes: [`docs/ROADMAP.md`](docs/ROADMAP.md) · [`docs/HANDOFF.md`](docs/HANDOFF.md).
+Full roadmap & engineering handoff: [`docs/ROADMAP.md`](docs/ROADMAP.md) · [`docs/HANDOFF.md`](docs/HANDOFF.md).
 
 ---
 

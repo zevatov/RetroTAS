@@ -32,17 +32,17 @@
 ```mermaid
 flowchart LR
   Agent["Агент / CLI"] <-->|"MCP stdio (30 инструментов)"| Server["retrotas-mcp + Sandbox"]
-  Server --> Static["6502 Дизассемблер (8/16KB) + Taint ($4016 -> Sinks) + Z3"]
-  Server --> Nav["Поиск RAM/OAM + Seam Frontier + Beam Search"]
+  Server --> Static["6502 Дизасм ($4010-$4013, Errata) + Taint + Concolic Z3"]
+  Server --> Nav["Поиск RAM/OAM + GameMemory + Go-Explore Archive"]
   Server --> Auto["AutoPILOT (AST-песочница) + AutoResearch (.fm2 keep/discard)"]
-  Static & Nav & Auto --> Pool["ChimeraWorkerPool (LRU, 10.8x) / ccleste (182k+ fps)"]
+  Static & Nav & Auto --> Pool["libquickerNES C ABI (251k–271k fps) + chimera-run / ccleste"]
   Pool -->|"10/10 холодный реплей с кадра 0"| Proof["Проверенный .fm2 + .chimeraProject + JSON"]
 ```
 
-- **Адаптеры (`retrotas/adapters/`)**: нативный FIFO-клиент `ChimeraPipeClient` + долгоживущий пул `ChimeraWorkerPool`, конвертер `.fm2` (`fm2.py`) и прямой `ctypes`-адаптер для Celeste Classic (`ccleste_adapter.py`).
-- **Статика и память (`retrotas/analysis/`)**: многобанковый рекурсивный дизассемблер 6502 (`disasm6502.py`), taint-анализ от `$4016` и свидетели Z3/`r2pipe` (`static_flaws.py`), автопоиск RAM/WRAM/OAM и пропуск интро (`ram_tracker.py`), поиск физических швов `Seam Frontier` (`seam_frontier.py`).
-- **Поиск и управление (`retrotas/fuzz/`)**: beam-search навигаторы (`navigator.py`), AST-песочница `run_nes_controller` + сегментный `keep/discard` `AutoResearch` (`autopilot.py`), параллельный фаззер (`fuzzer.py`) и taint-направленный `amplifier.py`.
-- **Оракулы и верификация (`retrotas/probes/`, `retrotas/verify/`)**: детекторы аномалий (`detectors.py`), оракулы окон тайминга WR и строгого ACE (`oracles.py`), холодная проверка `10/10` (`verifier.py`).
+- **Адаптеры (`retrotas/adapters/`)**: нативный C ABI [`quickernes_native.py`](retrotas/adapters/quickernes_native.py) (`251k–271k emu-fps`), FIFO-клиент `ChimeraPipeClient` + пул `ChimeraWorkerPool`, конвертер `.fm2` (`fm2.py`) и `ctypes`-адаптер Celeste Classic (`ccleste_adapter.py`).
+- **Статика и память (`retrotas/analysis/`)**: 6502 дизассемблер (`disasm6502.py`), детекторы `$4016`/DPCM/`JMP ($xxFF)`/ZP-wrap/subpixel/lag-pause (`static_flaws.py`), Concolic Z3 Bridge (`concolic_z3.py`), память игры `.retrotas/memory/<sha16>/` (`game_memory.py`), авторазметка RAM/WRAM/OAM и пропуск меню (`ram_tracker.py`), швы `Seam Frontier` (`seam_frontier.py`).
+- **Поиск и управление (`retrotas/fuzz/`)**: `Go-Explore` архив ячеек с MetroHash128 (`go_explore.py`), навигаторы (`navigator.py`), AST-песочница `run_nes_controller` + `AutoResearch` (`autopilot.py`), фаззер (`fuzzer.py`) и мутаторы (`mutators.py`, `amplifier.py`).
+- **Оракулы и верификация (`retrotas/probes/`, `retrotas/verify/`)**: детекторы клипов/DPCM/лагов/subpixel (`detectors.py`), оракулы окон тайминга WR и строгого `< $8000` ACE (`oracles.py`), холодная проверка `10/10` (`verifier.py`).
 
 Подробно: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
@@ -60,46 +60,46 @@ flowchart LR
 
 ## Результаты тестов и замеров
 
-### Тесты и проверки кода (`v0.4.0`)
+### Тесты и проверки кода (`v0.6.0`)
 
 | Проверка | Покрытие | Статус |
 |---|---|---|
-| `mypy --strict retrotas timing_sweep.py benchmarks tests` | Все `55` файлов исходников, бенчмарков и тестов | **Pass (`0` ошибок)** |
-| `python3 -m unittest discover -s tests -v` | Полный локальный прогон (unit, 6502, AST, `.fm2`, MCP, NES/Celeste) | **`54/54` пройдено (`125.2s`)** |
-| Прогон CI без бинарников Chimera | Чистый Python + AST + MCP + моки | **`35` пройдено, `19` пропущено, `0` ошибок** |
+| `mypy --strict retrotas timing_sweep.py benchmarks tests` | Все `63` файла исходников, бенчмарков и тестов | **Pass (`0` ошибок)** |
+| `python3 -m unittest discover -s tests -v` | Полный локальный прогон (unit, 6502, Z3 Concolic, `libquickerNES`, `Go-Explore`, MCP) | **`67/67` пройдено (`70.16s`)** |
 | `bash demo/check.sh` | Синтетический `timing-race.nes` и тест `--first-byte` | **Pass** |
 
 ### Бенчмарки ([`docs/BENCHMARKS.md`](docs/BENCHMARKS.md))
 
 | Бенчмарк | Результат | Верификация | Отчёт |
 |---|---|---|---|
+| **In-Process `libquickerNES.dylib`** | **`251,799 emu-fps`** (`8` потоков) / **`271,092 emu-fps`** (`12` потоков), `0` отличий RAM от `chimera-run` | Паритет OK | [`tests/test_v4b_quickernes.py`](tests/test_v4b_quickernes.py) |
+| **E2E `AutoPILOT -> Go-Explore -> AutoResearch`** | **`4/4` реальных ROM** (*Böbl* `+11f` AR / `44f` GE, *SBP* `+2f`/`48f`, *Miedow* `+18f`/`28f`, *Nova* `+12f`/`24f`) | **`10/10`** (`socd=False`) | [`e2e_summary.json`](results/v5-autopilot/e2e_summary.json) |
+| **Слепой тест 9 NES ROM (`v4.1`)** | **`9/9` вошли в геймплей (`intro_fallback=false`), `0` крашей, `0/9` ложных срабатываний** | Холодный прогон | [`cross_game_summary.json`](results/v4-blind-cross-test/cross_game_summary.json) |
 | **`ChimeraWorkerPool` (`48 x 24f`)** | `628.1 ms -> 58.18 ms` (**`10.8x`**); `timeline`: **`8.49x`**; `inspect(ram)`: **`5.9x`** | Паритет OK | [`benchmark.json`](results/v4-stage2-pool/benchmark.json) |
-| **Слепой тест 9 NES ROM (`v3.3 -> v4.0`)** | **`9/9` завершены (`0` крашей против `2` в v3.3)**; **`2.1x–4.3x`** быстрее; `6/9` с `0` FP; пройдены интро `1368f` (*Owlia*) и `1008f` (*Indivisible*) | Холодный прогон | [`cross_game_summary.json`](results/v4-blind-cross-test/cross_game_summary.json) |
-| **Celeste Classic (`ccleste`, `31` уровень)** | **`8/8`** комнат без ключа (`500m +70f`, `1300m +46f`, `1500m +40f`, `1900m +308f`, `3000m +34f`) + скан `182k+ fps` | **`10/10`** | [`v3_hunt_report.json`](results/v3-discovery-hunt/v3_hunt_report.json) |
-| **Реальный NES Homebrew (`Nova`, `SBP`, `Böbl`)** | Анализ 16 банков за `1.45с`, `TIER-2` (`+99..+945` новых PC), труба Böbl: **окно RTA `6f`** (`-6f`) | **`10/10`** | [`bobl_pipe`](results/bobl-pipe/report.json) |
-| **Синтетика (`wrong-warp`, `clip`, `slot-ace`)** | Знаковое переполнение **`+53f`**, клип границ **`+21f`**, `JMP ($0025)` -> **`full_ace`** (`PC=$0027..$002B`) | **`10/10`** | [`v2_audit_report.json`](results/v2-code-first-audit/v2_audit_report.json) |
+| **Celeste Classic (`ccleste`, `31` уровень)** | **`8/8`** комнат без ключа (`500m +70f`, `1300m +46f`, `1500m +40f`, `1900m +308f`, `3000m +34f`) + `182k+ fps` | **`10/10`** | [`v3_hunt_report.json`](results/v3-discovery-hunt/v3_hunt_report.json) |
+| **Синтетика + Concolic Z3** | Знаковое переполнение **`+53f`**, клип **`+21f`** + Z3 синтез клипа стены, `slot-dispatch` -> **`full_ace`** | **`10/10`** | [`v2_audit_report.json`](results/v2-code-first-audit/v2_audit_report.json) |
 
 ---
 
-## Текущее состояние кода
+## Текущее состояние кода (`v0.6.0`)
 
-### Что уже сделано хорошо
-- **Аналитика и верификация:** многобанковый 6502 дизассемблер, `$4016` taint-граф, пул `ChimeraWorkerPool` (`10.8x`), жёсткий `10/10` холодный верификатор, `CelesteAdapter` (`8/8` скипов) и разделение окон тайминга (`fastest` vs `most_forgiving`).
-- **Защита от крашей и шума (`v4.0`):** безопасная индексация WRAM (`$6000-$7FFF`) и зеркал (`>= $0800`) полностью убрала падения на 9-ROM тесте; `Sgt. Helmet`, `Indivisible`, `Nova`, `Miedow`, `Böbl` и `SBP` проходят с `0` ложных срабатываний.
-- **`AutoPILOT` + `AutoResearch` MVP:** AST-песочница `run_nes_controller`, wake-события, `.fm2` туда-обратно с очисткой SOCD и кэш неудач `RomAutoresearchCache` проверены на синтетике и живых ROM.
+### Что уже работает надёжно
+- **Чистые `0` FP на слепом тесте (`v0.4.1`):** закрыты оставшиеся границы у *GunTneR* (`0`), *Owlia* (`0`), *Alter Ego* (`0`) и *Super Bat Puncher Demo* (`intro_fallback=false` на `1500f`); итого `9/9` в геймплее с `0` крашей и `0` ложных срабатываний.
+- **Нативный `libquickerNES` >250k fps и `Go-Explore` (`v0.5.0`):** прямой C ABI `.build/local/libquickerNES.dylib` без Waterbox, `MetroHash128` L1/L2 дедупликация, память игры `.retrotas/memory/<sha16>/` и сквозной прогон 4 homebrew ROM в `.fm2` с доказательством `10/10` на `chimera-run`.
+- **Детекторы эксплойтов и Concolic Z3 Bridge (`v0.6.0`):** статические/динамические детекторы DPCM `$4016`, `JMP ($xxFF)` / ZP wrap, subpixel zipping, lag-pause, специализированные мутаторы и живой солвер `solve_concolic_inputs` (RAM -> 6502 DAG Z3 -> `10/10`).
 
-### Что будет пересматриваться дальше
-- **3 остаточных кейса из слепого прогона:** *GunTneR* (`2` `TIER-3`) и *Owlia* (`5` `TIER-3`) всё ещё поднимают `evaluate_ace_nes` на легитимных табличных переходах ROM; *Alter Ego* (`8` `TIER-2`) принимает обмен координатами с двойником за `velocity_or_coord_jump`; *Super Bat Puncher Demo* упирается в `intro_fallback` на анимированном меню.
-- **Прослойка Waterbox (`~155 ms` холодный старт):** внутри `quickernes-aarch64.chimeraCore` работает Waterbox `core.wbx` через `chimera-run`. Планируется замена на прямой C ABI `libquickerNES` в памяти без IPC-оверхеда под `100k+ fps`.
-- **Завязка на 2 KB NES RAM:** `Checkpoint.ram` и профилировщик жёстко рассчитаны на 2 KB памяти NES; для `SNES` (`128 KB` WRAM), `GBA` и `Genesis` нужна абстракция `ConsoleProfile`, снапшот-диффы и `capstone`.
+### Дальнейшие цели
+- **Масштабирование `AutoResearch`:** прогоны `Go-Explore -> Concolic Z3 -> AutoResearch` на оставшихся играх слепого набора с сохранением `.fm2` регрессий в `.retrotas/memory/`.
+- **Выход на мульти-консоль (`v1.0.0`):** обобщение `ConsoleProfile` для **SNES (65816)**, **GB/GBC (LR35902)**, **GBA (ARM7TDMI)** и **Genesis (M68K)**.
 
 ---
 
-## Ближайшая роадмапа
+## Роадмапа
 
-- **Следующий шаг (`v0.4.1` — `0` ложных срабатываний):** дочистить оставшиеся FP у *GunTneR*, *Owlia*, *Alter Ego* и пробить меню *Super Bat Puncher Demo*, чтобы получить чистые `0` FP на всех 9 ROM.
-- **Среднесрочно (`v0.5.0` — нативная скорость и полные уровни на `AutoPILOT`):** собрать in-process `libquickerNES` (`100k+ fps`, сохраняя `10/10` холодный `chimera-run` как арбитр) и добавить универсальные навигационные примитивы для прохождения целых уровней с последующим сжатием `.fm2` через `AutoResearch`.
-- **Дальше (`v1.0.0` — мульти-консоль):** вынести `ConsoleProfile` и подключить ядра **SNES (65816)**, **GB/GBC (LR35902)**, **GBA (ARM7TDMI)** и **Genesis (M68K)**.
+- [x] **`v0.4.1` — Фаза 4A (`0` ложных срабатываний):** `9/9` в геймплее, `0` крашей, `0/9` FP на всех слепых NES ROM.
+- [x] **`v0.5.0` — Фаза 4B (`>250k fps` нативное ядро и `Go-Explore`):** C ABI `libquickerNES.dylib`, `GoExploreArchive`, `GameMemory` и `4/4` сквозных `.fm2` с проверкой `10/10`.
+- [x] **`v0.6.0` — Фаза 4C (детекторы 6502/DPCM/subpixel/lag и Concolic Z3):** `67/67` юнит- и интеграционных тестов пройдено.
+- [ ] **`v1.0.0` — Мульти-консоль:** `ConsoleProfile` + **SNES / GB / GBA / Genesis**.
 
 Детально: [`docs/ROADMAP.md`](docs/ROADMAP.md) · [`docs/HANDOFF.md`](docs/HANDOFF.md).
 

@@ -10,19 +10,18 @@
   - Stage 2: Persistent LRU `ChimeraWorkerPool`, derived-parent state reuse, 1-pipe small batch, diskless concurrent `inspect_sequence` (`10.8x` pool / `8.49x` timeline / `2.1x–4.3x` across blind ROMs, `9/9` zero crashes).
   - Stage 3: Bidirectional `.fm2` bridge with SOCD sanitization, sandboxed closed-loop `run_nes_controller` MCP tool (`30` total), segmented keep/discard `AutoResearch` + `RomAutoresearchCache`.
   - GitHub Release Prep: Open-source governance (`LICENSE`, `NOTICE.md`, `CONTRIBUTING.md`, `SECURITY.md`, `.github/` CI & templates), `setup_chimera.sh`, runnable examples, `docs/`.
+- [x] **v0.4.1 — Phase 4A (`0` FP Across 9 Blind NES ROMs)**: Tightened `evaluate_ace_nes` (`touched_pc=False`, `>= $8000` `both_const`), pit-respawn detector filtering (*Alter Ego*), and menu dwell bypass (*Super Bat Puncher Demo* at `1500f`, *Owlia* after cursor) -> `9/9` gameplay entry, `0` crashes, `0` FP (`results/v4-blind-cross-test/cross_game_summary.json`).
+- [x] **v0.5.0 — Phase 4B (Native `>250k fps` Core, `Go-Explore` & `AutoPILOT->AutoResearch` E2E)**: Built direct C ABI `.build/local/libquickerNES.dylib` (`251k–271k emu-fps`, `0` RAM diffs vs `chimera-run`, MetroHash128 L1/L2 dedup), `GoExploreArchive`, persistent `.retrotas/memory/<sha16>/` `GameMemory`, and verified `4/4` real homebrew `.fm2` routes `10/10` cold (`results/v5-autopilot/e2e_summary.json`).
+- [x] **v0.6.0 — Phase 4C (6502 Errata, DPCM/Subpixel/Lag Modules & Concolic Z3 Bridge)**: Added `JMP ($xxFF)` / ZP wrap / DPCM `$4016` / subpixel zip / lag-pause static & dynamic detectors, legal exploit mutators, and live `solve_concolic_inputs` 6502 DAG Z3 bridge verified `10/10` cold (`tests/test_v4c_exploits_z3.py`, `67/67` unit tests pass).
 
 ---
 
-## Next Up: Phase 4 (`v0.5.0`) — Zero False Positives & Native Speed
+## Next Up: Phase 4D (`v0.6.x`) — Native Core Depth & Real-Game AutoPILOT Scaling
 
-- [ ] **P4.1 — Blind 9-ROM `0` False-Positive Sweeps**:
-  - Eliminate remaining `TIER-3` false positives in *GunTneR* (`2`) and *Owlia* (`5`) by proving dynamic jump-table pointer writes originate from `$4016`-tainted RAM rather than static ROM tables loaded at boot/frame setup.
-  - Suppress multi-sprite swap teleports (e.g., *Alter Ego* twin-swap `8` `TIER-2` hits) by correlating `velocity_or_coord_jump` against controller button state + swap animation / paired entity coordinate inversion.
-  - Enhance `auto_reach_gameplay_with_status` title/menu probing (`B`+`Start`, menu cursor cycling + wait budgets up to `2400f`) so animated menus like *Super Bat Puncher Demo* clear into gameplay automatically.
-- [ ] **P4.2 — Full-Game `AutoPILOT` -> `AutoResearch` Pipeline**:
-  - Extend `run_nes_controller` with reusable exploration skills (camera-scroll tracking, hazard avoidance from `OAM` velocity diffs, pit/doorway detection) so agents generate full multi-level `.fm2` routes autonomously from frame `0` — then feed generated routes straight into `run_autoresearch_segments` for iterative WR skip mining.
-- [ ] **P4.3 — Native In-Process NES Core (`libquickerNES`)**:
-  - Compile `ToolAssisted-run/chimera-core-quickernes` directly into a shared native `.dylib` / `.so` (`ctypes` / CFFI bridge) bypassing Waterbox (`core.wbx`) and subprocess FIFO setup — targeting `< 1 ms` cold core init and `50,000+ fps` headless fuzzing throughput comparable to `CelesteAdapter`.
+- [ ] **P4D.1 — Extended Homebrew `AutoResearch` & Multi-Room `.fm2` Runs**:
+  - Run longer `AutoPILOT -> Go-Explore -> Concolic Z3 -> AutoResearch` campaigns across remaining blind suite titles (*Owlia*, *Indivisible*, *GunTneR*, *Alter Ego*, *Sgt. Helmet*) to archive curated `.fm2` timesaves under `.retrotas/memory/<sha16>/regress/`.
+- [ ] **P4D.2 — Mapper Coverage & Hardware Trace Parity**:
+  - Audit additional mapper edge cases inside native `libquickerNES` against `chimera-run` (`MMC1`/`MMC3`/audio IRQ edge cases) before expanding console targets.
 
 ## Future: Phase 5 (`v1.0.0`) — Multi-Console Architecture
 

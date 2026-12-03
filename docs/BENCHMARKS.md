@@ -25,30 +25,48 @@ Inspecting `quickernes-aarch64.chimeraCore` revealed it ships a Waterbox ELF pay
 
 ---
 
-## 2. Blind 9-ROM Autonomous Cross-Game Suite (`v3.3` vs `v4.0`)
+## 2. Phase 4B Native Core & E2E `AutoPILOT -> Go-Explore -> AutoResearch` (`v0.5.0`)
+
+Measured with [`benchmarks/run_v5_autopilot_e2e.py`](../benchmarks/run_v5_autopilot_e2e.py) (`--waves 8 --verify 10`) using the in-process C ABI `.build/local/libquickerNES.dylib` (`380,928 bytes`, headless PPU skip, `APUR`/`CHRR`/`NTAB` state masking, `RtQuickerNesPool`, MetroHash128 L1/L2 dedup) plus `10/10` frame-0 `chimera-run` cold verification ([`results/v5-autopilot/e2e_summary.json`](../results/v5-autopilot/e2e_summary.json)):
+
+- **Raw Native Core Throughput (`libquickerNES.dylib`)**: **`251,799 emu-fps`** (`8` workers) and **`271,092 emu-fps`** (`12` workers) on *Böbl 1.1* (`flat_code_map=False`, `22,941`-byte state), with **`0` RAM byte diffs** vs `chimera-run` across *Böbl*, *Nova*, *Indivisible*, `wrong-warp`, `clip-bounds`, and `slot-dispatch`.
+
+| Game | Intro Cleared | `Go-Explore` Cells / Speed | Best GE Timesave | `AutoResearch` Kept | Stitched `.fm2` | `10/10` Cold Proof (`socd=False`) |
+|---|---|---|---:|---|---:|---|
+| **Böbl 1.1** | `144f` (`single_start`) | `73` cells / `7` rooms (`54,589.7 emu_fps`) | `+44f` | `1/6` segs (`+11f`) | `554f` | `true` (`sha256=57baa104c8ec`) |
+| **Super Bat Puncher Demo** | `1500f` (`adaptive_dwell_burst_a`) | `44` cells (`64,690.8 emu_fps`) | `+48f` | `1/4` segs (`+2f`) | `1919f` | `true` (`sha256=4c310bd7c3b2`) |
+| **Miedow** | `133f` (`single_start`) | `92` cells / `30` rooms (`58,758.7 emu_fps`) | `+28f` | `1/5` segs (`+18f`) | `536f` | `true` (`sha256=6974d4fdb18f`) |
+| **Nova the Squirrel v1.0.6a** | `352f` (`periodic_start_a`) | `60` cells / `2` rooms (`54,937.4 emu_fps`) | `+24f` | `2/5` segs (`+12f`) | `760f` | `true` (`sha256=8d39f6279429`) |
+
+---
+
+## 3. Blind 9-ROM Autonomous Cross-Game Suite (`v3.3 -> v4.0 -> v4.1`)
 
 Zero-movie `--autonomous` execution across 9 diverse open-source / homebrew NES ROMs ([`benchmarks/run_blind_9rom_v4.py`](../benchmarks/run_blind_9rom_v4.py), full data: [`results/v4-blind-cross-test/cross_game_summary.json`](../results/v4-blind-cross-test/cross_game_summary.json)):
 
-| # | Game | Genre / Mapper | v3.3 Status & Time | v4.0 Status & Time | Intro Skipped | Player X / Y Discovered | v3.3 -> v4.0 Discoveries |
+| # | Game | Genre / Mapper | v3.3 Status & Time | v4.1 Status & Time | Intro Skipped (`v4.1`) | Player X / Y Discovered | `v3.3 -> v4.0 -> v4.1` FPs |
 |---|---|---|---|---|---|---|---:|
-| 1 | **Böbl 1.1** | Metroidvania (UxROM, 64KB) | `completed` (`44.69s`) | **`completed` (`21.14s`, 2.1x)** | `144f` (`single_start`) | `$0007` / `$0008` (OAM `60`) | `0 -> 0` |
-| 2 | **Nova the Squirrel v1.0.6a** | Platformer (MMC1, 256KB) | **`crashed` (`IndexError`)** | **`completed` (`106.98s`)** | `336f` (`periodic_start_a`) | `$0023` / `$002C` (OAM `6`) | `crash -> 0` |
-| 3 | **Super Bat Puncher Demo** | Platformer (MMC1, 128KB) | `completed` (`54.14s`) | **`completed` (`17.39s`, 3.1x)** | `40f` (`intro_fallback`) | `—` *(title menu transition pending)* | `0 -> 0` |
-| 4 | **GunTneR v1.3** | Vertical Shmup (NROM, 16KB) | `completed` (`146.85s`) | **`completed` (`57.84s`, 2.5x)** | `158f` (`periodic_start_a`) | `$0017` / `$0018` (OAM `1`) | `5 -> 2` `TIER-3` |
-| 5 | **Alter Ego** | Puzzle-Platformer (NROM, 32KB) | `completed` (`201.71s`) | **`completed` (`72.99s`, 2.8x)** | `264f` (`periodic_start_a`) | `$0621` / `$0022` (OAM `60`) | `9 -> 8` `TIER-2` |
-| 6 | **The Legends of Owlia** | Top-Down Adventure (UxROM, 512KB) | **`crashed` (`IndexError`)** | **`completed` (`119.05s`)** | `1368f` (`adaptive_cursor_confirm`) | `—` *(title/cutscene after cursor)* | `crash -> 5` `TIER-3` |
-| 7 | **Miedow** | Top-Down Adventure (CNROM, 32KB) | `completed` (`117.95s`) | **`completed` (`46.36s`, 2.5x)** | `133f` (`single_start`) | `$0022` / `$0023` (OAM `7`) | `0 -> 0` |
-| 8 | **Indivisible NES** | Action-RPG (MMC3, 128KB) | `completed` (`122.29s`) | **`completed` (`155.58s`)** | `1008f` (`adaptive_start_a_b`) | `$003F` / `$003E` (OAM `42`) | `2 -> 0` |
-| 9 | **Sgt. Helmet - Training Day** | Top-Down Shooter (NROM, 32KB) | `completed` (`158.38s`) | **`completed` (`36.81s`, 4.3x)** | `172f` (`periodic_start_a`) | Rooms `[$0094, $0004, $0006]` | `3 -> 0` |
+| 1 | **Böbl 1.1** | Metroidvania (UxROM, 64KB) | `completed` (`44.69s`) | **`completed` (`20.49s`)** | `144f` (`single_start`) | `$0007` / `$0008` (OAM `60`) | `0 -> 0 -> 0` |
+| 2 | **Nova the Squirrel v1.0.6a** | Platformer (MMC1, 256KB) | **`crashed` (`IndexError`)** | **`completed` (`108.27s`)** | `352f` (`periodic_start_a`) | `$002A` / `$002C` (OAM `6`) | `crash -> 0 -> 0` |
+| 3 | **Super Bat Puncher Demo** | Platformer (MMC1, 128KB) | `completed` (`54.14s`) | **`completed` (`62.85s`)** | `1500f` (`adaptive_dwell_burst_a`) | `$0018` / `$00CB` (OAM `15`) | `0 -> 0 -> 0` |
+| 4 | **GunTneR v1.3** | Vertical Shmup (NROM, 16KB) | `completed` (`146.85s`) | **`completed` (`55.24s`)** | `174f` (`periodic_start_a`) | `$0017` / `$0018` (OAM `1`) | `5 -> 2 -> 0` |
+| 5 | **Alter Ego** | Puzzle-Platformer (NROM, 32KB) | `completed` (`201.71s`) | **`completed` (`60.34s`)** | `264f` (`periodic_start_a`) | `$0621` / `$0022` (OAM `60`) | `9 -> 8 -> 0` |
+| 6 | **The Legends of Owlia** | Top-Down Adventure (UxROM, 512KB) | **`crashed` (`IndexError`)** | **`completed` (`134.25s`)** | `1500f` (`adaptive_dwell_burst_a`) | `$0024` / `$0022` (OAM `4`) | `crash -> 5 -> 0` |
+| 7 | **Miedow** | Top-Down Adventure (CNROM, 32KB) | `completed` (`117.95s`) | **`completed` (`45.93s`)** | `133f` (`single_start`) | `$0022` / `$0023` (OAM `7`) | `0 -> 0 -> 0` |
+| 8 | **Indivisible NES** | Action-RPG (MMC3, 128KB) | `completed` (`122.29s`) | **`completed` (`152.45s`)** | `1008f` (`adaptive_start_a_b`) | `$003F` / `$003E` (OAM `42`) | `2 -> 0 -> 0` |
+| 9 | **Sgt. Helmet - Training Day** | Top-Down Shooter (NROM, 32KB) | `completed` (`158.38s`) | **`completed` (`67.57s`)** | `201f` (`periodic_start_a`) | `$0091` / `$0092` (OAM `32`) | `3 -> 0 -> 0` |
 
-### Key Takeaways & Honest Residual Gaps
+### Key Takeaways (`v0.4.1`)
 
-- **9/9 Zero-Crash Completion**: WRAM (`$6000-$7FFF`) + RAM-mirror (`>= $0800`) safety guards eliminated both `v3.3` crashes (*Nova*, *Owlia*).
-- **Noise Cut Without Loss**: False-positive discoveries dropped on *Sgt. Helmet* (`3 -> 0`), *Indivisible NES* (`2 -> 0`), and *GunTneR* (`5 -> 2`), while running **`2.1x–4.3x`** faster.
-- **Open Research Gaps (Phase 4 Targets — see [`HANDOFF.md`](HANDOFF.md))**:
-  1. *GunTneR* still emits `2` `TIER-3` hits and *Owlia* emits `5` `TIER-3` hits (both need stricter RAM taint/write-origin proof before promoting `JMP (ind)`).
-  2. *Alter Ego* emits `8` `TIER-2` hits caused by normal mirrored twin/alter-ego teleport swaps that look like `velocity_or_coord_jump`.
-  3. *Super Bat Puncher Demo* stops at `intro_fallback=True` because its animated title screen requires menu confirmation beyond `40f`.
+- **9/9 Gameplay Entry & Zero False Positives (`0/9`)**: Every ROM completes with `intro_fallback=false`, `0` crashes, and `0` false positives (`GunTneR`, `Owlia`, and `Alter Ego` edge cases closed in Phase 4A).
+
+---
+
+## 4. Phase 4C Verification Gates (`v0.6.0`)
+
+- `mypy --strict retrotas timing_sweep.py benchmarks tests`: **Pass (`63` source files, `0` errors)**
+- `python3 -m unittest discover -s tests -v`: **`67/67` passed (`70.159s`)** including live Concolic Z3 combo & wall-clip `10/10` cold synthesis in [`tests/test_v4c_exploits_z3.py`](../tests/test_v4c_exploits_z3.py).
+- `bash demo/check.sh`: **Pass**.
 
 ---
 

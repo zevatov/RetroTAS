@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-12-03
+
+### Added
+
+- **Phase 4C — Hardware/Physics Exploit Detectors, Specialized Mutators & Concolic Z3 Bridge**:
+  - Added 6502 DMC audio register labels (`$4010-$4013`) and hardware errata hazard tags (`jmp_indirect_page_wrap`, `zp_index_wrap`, `dmc_dma_register`) in `retrotas/analysis/disasm6502.py`.
+  - Added 5 Phase 4C static detectors in `retrotas/analysis/static_flaws.py` (`jmp_indirect_page_wrap`, `zp_index_wrap_risk`, `dpcm_controller_glitch`, `subpixel_zipping_candidate`, `lag_pause_window`) and widened `$0300-$07FF` UAF slot-reuse scanning, prioritizing these kinds in `retrotas/fuzz/hunter.py`.
+  - Added dynamic anomaly detectors `detect_dpcm_ghost_input`, `detect_lag_frame_trigger`, and `detect_subpixel_zip` in `retrotas/probes/detectors.py`.
+  - Added hardware-legal exploit mutators `mutate_dpcm_parity_alignment`, `mutate_subpixel_zip_osc`, `mutate_lag_pause_buffer`, and `PHASE4C_EXPLOIT_STRATEGIES` in `retrotas/fuzz/mutators.py`.
+  - Implemented Concolic Z3 Bridge (`retrotas/analysis/concolic_z3.py`: `solve_concolic_inputs`, `ConcolicSolveResult`): couples live emulator RAM snapshots with a topological forward-DAG 6502 Z3 bitvector interpreter (including `$4016` `ROL`/`ROR` bit-order detection and `allow_socd=False` legality constraints) to synthesize multi-frame inputs verified live and `10/10` cold.
+  - Added `tests/test_v4c_exploits_z3.py` (`67/67` total tests pass locally, `63` `mypy --strict` files clean).
+
+## [0.5.0] — 2026-12-03
+
+### Added
+
+- **Phase 4B — Native In-Process `libquickerNES` (`>250k fps`), `Go-Explore` Archive & Persistent `GameMemory`**:
+  - Built standalone C ABI shared library builder (`retrotas/native/quickernes_bridge.cpp`, `scripts/build_quickernes.sh` -> `.build/local/libquickerNES.dylib`, no Waterbox `core.wbx`), with headless PPU skip, `"APUR"`/`"CHRR"`/`"NTAB"` state masking, in-C++ `RtQuickerNesPool`, MetroHash128 L1/L2 dedup, and `< $8000` trace filtering. Benchmarked `251,799 emu-fps` (`8` workers) / `271,092 emu-fps` (`12` workers) with byte-exact (`0 diffs`) RAM parity vs `chimera-run`.
+  - Added `retrotas/adapters/quickernes_native.py` (`QuickerNesLib`, `QuickerNesClient`, `QuickerNesWorkerPool`, `QuickerNesAdapter`) wired transparently into `ChimeraAdapter(..., use_native=None)` while retaining `chimera-run` for `10/10` frame-0 cold verification.
+  - Implemented `Go-Explore` Cell Archive (`retrotas/fuzz/go_explore.py`: `GoExploreArchive`, `CellRecord`, `run_go_explore_nes`) and persistent `.retrotas/memory/<sha16>/` `GameMemory` (`retrotas/analysis/game_memory.py`).
+  - Added `benchmarks/run_v5_autopilot_e2e.py` demonstrating end-to-end `AutoPILOT -> Go-Explore -> AutoResearch -> .fm2` across `Böbl 1.1`, `Super Bat Puncher Demo`, `Miedow`, and `Nova the Squirrel v1.0.6a` (`10/10` cold verified, `socd_used=false`), plus `tests/test_v4b_quickernes.py` and `tests/test_v4b_go_explore.py`.
+
+## [0.4.1] — 2026-12-03
+
+### Fixed
+
+- **Phase 4A — Blind Cross-Game `0` False Positives & `9/9` Gameplay Entry**:
+  - Tightened `evaluate_ace_nes` (`retrotas/probes/oracles.py`) with `touched_pc=False` and `>= $8000` `both_const` pointer checks to eliminate false `TIER-3` hits in *GunTneR* and *The Legends of Owlia*.
+  - Added paired/instant pit-respawn transition suppression in `retrotas/probes/detectors.py` (closing *Alter Ego* twin/pit respawn `TIER-2` false positives) and fade-in settle / subpixel / menu dwell handling in `retrotas/analysis/ram_tracker.py` (clearing *Super Bat Puncher Demo*'s animated menu via `adaptive_dwell_burst_a`).
+  - Re-ran `benchmarks/run_blind_9rom_v4.py` (`results/v4-blind-cross-test/cross_game_summary.json`): **`9/9` completed in gameplay (`intro_fallback=false` on all 9), `0` crashes, `0` false positives (`0/9`)**.
+
 ## [0.4.0] — 2026-12-02
 
 ### Added
