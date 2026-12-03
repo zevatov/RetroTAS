@@ -65,6 +65,7 @@ def amplify_nes_finding(
     workers: int = 4,
     seed: int = 101,
     allowed_buttons: int = 0xFF,
+    allow_socd: bool = False,
 ) -> AmplificationResult:
     """Iteratively mutate and extend a seed anomaly, optionally steered by taint sink addresses."""
     rng = random.Random(seed)
@@ -195,10 +196,18 @@ def amplify_nes_finding(
                 # Try both extending sequence and amplifying repeated action pulses.
                 if t % 3 == 0 and len(parent_seq) < 240:
                     extended = parent_seq + mutate_nes_entries(
-                        parent_seq[-min(16, len(parent_seq)) :], rng, allowed_buttons=allowed_buttons
+                        parent_seq[-min(16, len(parent_seq)) :],
+                        rng,
+                        allowed_buttons=allowed_buttons,
+                        allow_socd=allow_socd,
                     )
                 else:
-                    extended = mutate_nes_entries(parent_seq, rng, allowed_buttons=allowed_buttons)
+                    extended = mutate_nes_entries(
+                        parent_seq,
+                        rng,
+                        allowed_buttons=allowed_buttons,
+                        allow_socd=allow_socd,
+                    )
                 total_trials += 1
                 batch.append((total_trials, extended, parent_node))
 

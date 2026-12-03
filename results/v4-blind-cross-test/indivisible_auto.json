@@ -1,5 +1,5 @@
 {
-  "elapsed_sec": 155.582,
+  "elapsed_sec": 152.446,
   "intro_frames_skipped": 1008,
   "intro_fallback": false,
   "intro_pattern": "adaptive_start_a_b",
@@ -116,13 +116,13 @@
     ],
     "x_candidates": [
       63,
-      1811,
-      1819,
-      1863,
-      1871,
+      1951,
       1915,
+      1871,
       1923,
-      1951
+      1863,
+      1811,
+      1819
     ],
     "y_candidates": [
       62,

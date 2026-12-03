@@ -447,6 +447,36 @@ def auto_reach_gameplay_with_status(
         stage_b_patterns.extend(
             [
                 (
+                    "adaptive_dwell_burst_a",
+                    [
+                        (
+                            "|........|"
+                            if i < 120
+                            else (
+                                "|...S....|"
+                                if (i <= 620 and (i - 120) % 120 in (0, 1, 2))
+                                else ("|A.......|" if (i > 620 and (i % 60) in (0, 1, 2)) else "|........|")
+                            )
+                        )
+                        for i in range(eff_max)
+                    ],
+                ),
+                (
+                    "adaptive_dwell_start_a",
+                    [
+                        (
+                            "|........|"
+                            if i < 96
+                            else (
+                                "|...S....|"
+                                if ((i - 96) % 160) in (0, 1, 2, 3)
+                                else ("|A.......|" if ((i - 96) % 160) in (80, 81, 82) else "|........|")
+                            )
+                        )
+                        for i in range(eff_max)
+                    ],
+                ),
+                (
                     "adaptive_start_a_b",
                     [
                         (
@@ -632,12 +662,18 @@ def auto_reach_gameplay_with_status(
                     return 0
                 zp_i = _read_zp(prefix + probe_i)
                 lr_slots: list[int] = []
+                one_side_x_slots: list[int] = []
+                oam_turn_slots: list[int] = []
                 for sl in oi:
                     if sl in or_map and sl in ol_map:
                         dxr = _signed_byte_delta(int(oi[sl]["x"]), int(or_map[sl]["x"]))
                         dxl = _signed_byte_delta(int(oi[sl]["x"]), int(ol_map[sl]["x"]))
                         if 2 <= dxr <= 56 and -56 <= dxl <= -2 and max(dxr, -dxl) <= 4 * min(dxr, -dxl):
                             lr_slots.append(sl)
+                        elif (4 <= dxr <= 56 and abs(dxl) <= 1) or (-56 <= dxl <= -4 and abs(dxr) <= 1):
+                            one_side_x_slots.append(sl)
+                        if or_map[sl]["tile"] != oi[sl]["tile"] or ol_map[sl]["tile"] != oi[sl]["tile"]:
+                            oam_turn_slots.append(sl)
 
                 zp_lr = [
                     a
@@ -647,7 +683,17 @@ def auto_reach_gameplay_with_status(
                     and max(_signed_byte_delta(zp_i[a], zp_r[a]), -_signed_byte_delta(zp_i[a], zp_l[a]))
                     <= 4 * min(_signed_byte_delta(zp_i[a], zp_r[a]), -_signed_byte_delta(zp_i[a], zp_l[a]))
                 ]
-                if not lr_slots and not (zp_lr and len(oi) >= 2):
+                zp_scroll_lr = [
+                    a
+                    for a in range(0x100)
+                    if zp_r[a] != zp_l[a]
+                    and (
+                        2 <= abs(_signed_byte_delta(zp_i[a], zp_r[a])) <= 56
+                        or 2 <= abs(_signed_byte_delta(zp_i[a], zp_l[a])) <= 56
+                    )
+                ]
+                has_4way_hint = len(oi) >= 4 and (bool(oam_turn_slots) or len(zp_scroll_lr) >= 2)
+                if not lr_slots and not one_side_x_slots and not (zp_lr and len(oi) >= 2) and not has_4way_hint:
                     return 0
 
                 ri = _read_ram_2kb(prefix + probe_i)
@@ -660,18 +706,29 @@ def auto_reach_gameplay_with_status(
 
                 diff_a = sum(1 for a, b in zip(ri, ra) if a != b)
                 diff_r = sum(1 for a, b in zip(ri, rr) if a != b)
-                if diff_a >= 96 or diff_r >= 96:
+                diff_l = sum(1 for a, b in zip(ri, rl) if a != b)
+                if diff_a >= 96 or (diff_r >= 96 and diff_l >= 96):
+                    return 0
+                if not lr_slots and (diff_r >= 96 or diff_l >= 96):
                     return 0
                 if len(oi) >= 4 and (len(oa) <= len(oi) // 3 or len(oa) >= len(oi) * 2 + 4):
                     return 0
-                if not lr_slots and diff_r >= 64:
+                if not lr_slots and not one_side_x_slots and not has_4way_hint and diff_r >= 64:
                     return 0
 
-                jump_check_slots = lr_slots if lr_slots else list(oi.keys())
-                if any(
-                    sl in oa and 2 <= abs(_signed_byte_delta(int(oi[sl]["y"]), int(oa[sl]["y"]))) <= 64
-                    for sl in jump_check_slots
-                ):
+                jump_lr_slots = [
+                    sl
+                    for sl in lr_slots
+                    if sl in oa and 2 <= abs(_signed_byte_delta(int(oi[sl]["y"]), int(oa[sl]["y"]))) <= 64
+                ]
+                if jump_lr_slots:
+                    return 3
+                jump_one_side_slots = [
+                    sl
+                    for sl in one_side_x_slots
+                    if sl in oa and 4 <= abs(_signed_byte_delta(int(oi[sl]["y"]), int(oa[sl]["y"]))) <= 64
+                ]
+                if jump_one_side_slots and len(oi) >= 3:
                     return 3
 
                 ru = _read_ram_2kb(prefix + probe_u)
@@ -684,12 +741,17 @@ def auto_reach_gameplay_with_status(
                 od = _read_oam(prefix + probe_d)
 
                 ud_slots: list[int] = []
-                for sl in jump_check_slots:
+                ud_all_slots: list[int] = []
+                for sl in oi:
                     if sl in ou and sl in od:
                         dyu = _signed_byte_delta(int(oi[sl]["y"]), int(ou[sl]["y"]))
                         dyd = _signed_byte_delta(int(oi[sl]["y"]), int(od[sl]["y"]))
-                        if -56 <= dyu <= -2 and 2 <= dyd <= 56 and max(-dyu, dyd) <= 4 * min(-dyu, dyd):
+                        sym_ud = -56 <= dyu <= -2 and 2 <= dyd <= 56 and max(-dyu, dyd) <= 4 * min(-dyu, dyd)
+                        one_ud = (-56 <= dyu <= -4 and abs(dyd) <= 1) or (4 <= dyd <= 56 and abs(dyu) <= 1)
+                        if sym_ud:
                             ud_slots.append(sl)
+                        if sym_ud or one_ud:
+                            ud_all_slots.append(sl)
                 zp_ud = [
                     a
                     for a in range(0x100)
@@ -698,11 +760,38 @@ def auto_reach_gameplay_with_status(
                     and max(-_signed_byte_delta(ri[a], ru[a]), _signed_byte_delta(ri[a], rd[a]))
                     <= 4 * min(-_signed_byte_delta(ri[a], ru[a]), _signed_byte_delta(ri[a], rd[a]))
                 ]
-                if (lr_slots and ud_slots) or (zp_lr and zp_ud and len(oi) >= 2):
+                if (lr_slots and any(sl in ud_slots for sl in lr_slots)) or (zp_lr and zp_ud and len(oi) >= 2):
                     return 3 if (len(oi) >= 3 or diff_a >= 2) else 2
+                if one_side_x_slots and any(sl in ud_all_slots for sl in one_side_x_slots) and len(oi) >= 3:
+                    return 3
+                if ud_all_slots and has_4way_hint and len(oi) >= 4:
+                    return 3
                 if lr_slots and (len(oa) > len(oi) or 2 <= diff_a < 64):
                     return 2
-                return 1
+                return 1 if lr_slots else 0
+
+            def _has_immediate_oam_control(prefix: list[str], probe_n: int = 12) -> bool:
+                """Verify player sprite is already visible and controllable immediately (not mid-fade-in)."""
+                oi = _read_oam(prefix + ["|........|"] * probe_n)
+                orr = _read_oam(prefix + ["|.......R|"] * probe_n)
+                ol = _read_oam(prefix + ["|......L.|"] * probe_n)
+                ou = _read_oam(prefix + ["|....U...|"] * probe_n)
+                od = _read_oam(prefix + ["|.....D..|"] * probe_n)
+                for sl, s0 in oi.items():
+                    if sl in orr and sl in ol:
+                        dxr = _signed_byte_delta(int(s0["x"]), int(orr[sl]["x"]))
+                        dxl = _signed_byte_delta(int(s0["x"]), int(ol[sl]["x"]))
+                        if (2 <= dxr <= 48 and -48 <= dxl <= -2) or (
+                            sl in ou and sl in od
+                            and -48 <= _signed_byte_delta(int(s0["y"]), int(ou[sl]["y"])) <= -2
+                            and 2 <= _signed_byte_delta(int(s0["y"]), int(od[sl]["y"])) <= 48
+                        ):
+                            return True
+                        if (4 <= dxr <= 48 and abs(dxl) <= 1) or (-48 <= dxl <= -4 and abs(dxr) <= 1):
+                            oa = _read_oam(prefix + ["|A.......|"] * probe_n)
+                            if sl in oa and abs(_signed_byte_delta(int(s0["y"]), int(oa[sl]["y"]))) >= 3:
+                                return True
+                return False
 
             best_fallback: IntroReachResult | None = None
 
@@ -732,16 +821,27 @@ def auto_reach_gameplay_with_status(
                     if step_frames > len(body):
                         continue
                     cand_frames, transitions = _detect_scene_candidates(body)
-                    if len(cand_frames) > 20:
-                        step_c = max(1, len(cand_frames) // 18)
-                        cand_frames = cand_frames[::step_c]
+                    if len(cand_frames) > 24:
+                        # Subsample evenly while preserving the final frame so long cutscenes always get checked after settling.
+                        idxs = sorted({round(i * (len(cand_frames) - 1) / 23) for i in range(24)})
+                        cand_frames = [cand_frames[i] for i in idxs]
                     all_transitions.extend(transitions)
                     for cur_f in cand_frames:
                         tier = _classify_seq_gameplay(body[:cur_f])
                         if tier >= 3:
+                            final_body = list(body[:cur_f])
+                            final_f = cur_f
+                            # If screen/level intro is still fading in (sprites not yet active in 12f), settle until OAM responds.
+                            if not _has_immediate_oam_control(final_body):
+                                for settle_f in (16, 24, 32):
+                                    settled = final_body + ["|........|"] * settle_f
+                                    if _has_immediate_oam_control(settled) and _classify_seq_gameplay(settled) >= 3:
+                                        final_body = settled
+                                        final_f = cur_f + settle_f
+                                        break
                             return IntroReachResult(
-                                frame=cur_f,
-                                movie_lines=[header] + body[:cur_f],
+                                frame=final_f,
+                                movie_lines=[header] + final_body,
                                 used_fallback=False,
                                 tier=tier,
                                 pattern_name=pname,
@@ -963,6 +1063,23 @@ def auto_discover_nes_ram(
                         best_sc = sc
                         slot = sl
                         dr_best, dl_best, da_best = dxr, dxl, dya
+        if slot is not None:
+            return slot, dr_best, dl_best, da_best
+        # Fallback for wall-adjacent or top-down corner spawns (one-sided L/R + jump/U/D, or U/D motion)
+        for sl, s0 in o_map["idle"].items():
+            dxr = _signed_byte_delta(int(s0["x"]), int(o_map["R"][sl]["x"])) if sl in o_map["R"] else 0
+            dxl = _signed_byte_delta(int(s0["x"]), int(o_map["L"][sl]["x"])) if sl in o_map["L"] else 0
+            dya = _signed_byte_delta(int(s0["y"]), int(o_map["A"][sl]["y"])) if sl in o_map["A"] else 0
+            dyu = _signed_byte_delta(int(s0["y"]), int(o_map["U"][sl]["y"])) if sl in o_map["U"] else 0
+            dyd = _signed_byte_delta(int(s0["y"]), int(o_map["D"][sl]["y"])) if sl in o_map["D"] else 0
+            one_x = (4 <= dxr <= 48 and abs(dxl) <= 1) or (-48 <= dxl <= -4 and abs(dxr) <= 1)
+            vert_any = max(abs(dya), abs(dyu), abs(dyd))
+            if (one_x and vert_any >= 4) or ((-48 <= dyu <= -2 and 2 <= dyd <= 48) or vert_any >= 6):
+                sc = float(abs(dxr - dxl) + vert_any)
+                if sc > best_sc:
+                    best_sc = sc
+                    slot = sl
+                    dr_best, dl_best, da_best = dxr, dxl, (dya if abs(dya) >= 2 else (dyd - dyu))
         return slot, dr_best, dl_best, da_best
 
     ppu_stack_pcs: set[int] = set()
@@ -984,14 +1101,26 @@ def auto_discover_nes_ram(
             break
 
     # 2. Identify active player OAM slot via horizontal opposition (R moves right, L moves left).
-    # Retry with a 16-frame window (2 neutral release frames + 14 active) when inertia/landing hides motion in 8 frames.
+    # Retry with 16f / 28f settled windows when inertia, landing, or fade-in hides bidirectional L/R motion in 8 frames.
     player_slot, oam_dr, oam_dl, oam_da = _find_player_slot(oams)
-    if player_slot is None and probe_frames < 16:
+    has_bidir_x = player_slot is not None and 2 <= oam_dr <= 48 and -48 <= oam_dl <= -2
+    if not has_bidir_x and probe_frames < 16:
         rams_16, oams_16 = _run_probe_suite(16, neutral_lead=2)
         slot_16, dr_16, dl_16, da_16 = _find_player_slot(oams_16)
-        if slot_16 is not None:
+        bidir_16 = slot_16 is not None and 2 <= dr_16 <= 48 and -48 <= dl_16 <= -2
+        has_more_motion = slot_16 is not None and (
+            player_slot is None or bidir_16 or (abs(dr_16 - dl_16) > abs(oam_dr - oam_dl))
+        )
+        if has_more_motion or (player_slot is None and any(rams_16["U"][a] != rams_16["D"][a] for a in range(0x100))):
             rams, oams = rams_16, oams_16
             player_slot, oam_dr, oam_dl, oam_da = slot_16, dr_16, dl_16, da_16
+            eff_probe_frames = 14
+    if player_slot is None and probe_frames < 24:
+        rams_28, oams_28 = _run_probe_suite(28, neutral_lead=12)
+        slot_28, dr_28, dl_28, da_28 = _find_player_slot(oams_28)
+        if slot_28 is not None:
+            rams, oams = rams_28, oams_28
+            player_slot, oam_dr, oam_dl, oam_da = slot_28, dr_28, dl_28, da_28
             eff_probe_frames = 16
 
     # 3. Locate player_x_addr (prefer Zero Page < $100 over shadow OAM pages $0200..$07FF).
@@ -1006,8 +1135,21 @@ def auto_discover_nes_ram(
         da = abs(_signed_byte_delta(idle_ram[addr], rams["A"][addr]))
         if dr >= 2 and dl <= -2 and 4 <= (dr - dl) <= 96 and da <= 4:
             zp_bonus = 100.0 if addr < 0x100 else 0.0
-            oam_fit = -(abs(dr - oam_dr) + abs(dl - oam_dl)) if player_slot is not None else 0.0
+            oam_fit = -(abs(dr - oam_dr) + abs(dl - oam_dl)) if (player_slot is not None and (oam_dr or oam_dl)) else 0.0
             x_scored.append((zp_bonus + oam_fit - da * 2.0, addr))
+    if not x_scored:
+        # One-sided wall-spawn or camera-scrolling X fallback
+        for addr in range(ram_size):
+            if 0x0100 <= addr <= 0x01FF or addr == controller_addr:
+                continue
+            dr = _signed_byte_delta(idle_ram[addr], rams["R"][addr])
+            dl = _signed_byte_delta(idle_ram[addr], rams["L"][addr])
+            da = abs(_signed_byte_delta(idle_ram[addr], rams["A"][addr]))
+            one_side = (dr >= 4 and abs(dl) <= 2) or (dl <= -4 and abs(dr) <= 2)
+            if one_side and abs(dr - dl) >= 4 and da <= 4:
+                zp_bonus = 100.0 if addr < 0x100 else 0.0
+                oam_fit = -(abs(dr - oam_dr) + abs(dl - oam_dl)) if (player_slot is not None and (oam_dr or oam_dl)) else 0.0
+                x_scored.append((zp_bonus + oam_fit + abs(dr - dl) * 0.2 - da * 2.0, addr))
     x_scored.sort(key=lambda item: (-item[0], item[1]))
     x_cands = tuple(addr for _, addr in x_scored[:8])
     player_x_addr = x_cands[0] if x_cands else None
@@ -1061,9 +1203,28 @@ def auto_discover_nes_ram(
     normal_max_dy = max(4, max(abs(oam_da), 6) // max(1, eff_probe_frames // 4))
 
     if tl and len(tl) >= 20:
+        sample_n = min(len(tl), 800)
+        # Refine player_x_addr against timeline smoothness (penalize non-zero subpixel wraps without letting $0200+ buffers override ZP).
+        if len(x_cands) >= 2:
+            refined_x: list[tuple[float, int]] = []
+            for rank_i, xa in enumerate(x_cands):
+                vals_x = [tl[i][xa] for i in range(sample_n)]
+                uniq_x = len(set(vals_x))
+                subpix_jumps = sum(
+                    1
+                    for i in range(1, sample_n)
+                    if vals_x[i] != 0 and vals_x[i - 1] != 0 and _wrapped_byte_dist(vals_x[i - 1], vals_x[i]) >= 16
+                )
+                zp_b = 120.0 if xa < 0x100 else 0.0
+                span_b = min(uniq_x, 40) * 0.8 if uniq_x >= 4 else -30.0
+                eff_jumps = subpix_jumps if subpix_jumps >= 3 else 0
+                refined_x.append((zp_b + span_b - eff_jumps * 15.0 - rank_i * 2.0, xa))
+            refined_x.sort(key=lambda item: (-item[0], item[1]))
+            x_cands = tuple(addr for _, addr in refined_x[:8])
+            player_x_addr = x_cands[0]
+
         # Refine player_y_addr against timeline smoothness & continuous pixel span (reject discrete 4-value mode flags).
         if len(y_cands) >= 2:
-            sample_n = min(len(tl), 800)
             refined_y: list[tuple[float, int]] = []
             for rank_i, ya in enumerate(y_cands):
                 vals_y = [tl[i][ya] for i in range(sample_n)]

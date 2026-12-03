@@ -405,6 +405,7 @@ def hunt_nes_flaws(
                     workers=hcfg.workers,
                     seed=hcfg.seed + f_idx,
                     allowed_buttons=hcfg.allowed_buttons,
+                    allow_socd=hcfg.allow_socd,
                 )
                 best_node = graph.nodes[amp.best_node_id]
                 best_local_seq = list(best_node.suffix_entries)

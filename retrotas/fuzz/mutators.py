@@ -41,6 +41,7 @@ def mutate_nes_entries(
     rng: random.Random,
     *,
     allowed_buttons: int = 0xFF,
+    allow_socd: bool = False,
     min_len: int | None = None,
     max_len: int | None = None,
 ) -> list[str]:
@@ -164,6 +165,8 @@ def mutate_nes_entries(
         out.extend(["|........|"] * (lo_len - len(out)))
     elif len(out) > hi_len:
         out = out[:hi_len]
+    if not allow_socd:
+        out = [make_nes_line(sanitize_socd_bits(parse_nes_line(line))) for line in out]
     return out
 
 

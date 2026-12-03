@@ -16,10 +16,17 @@ from retrotas.adapters.chimera_client import (
 )
 from retrotas.analysis.coverage import CoverageTracker
 from retrotas.analysis.disasm6502 import disassemble_all_banks
-from retrotas.analysis.ram_tracker import RamAddressStats, RamProfile, auto_reach_gameplay_with_status, profile_ram_timeline
+from retrotas.analysis.ram_tracker import (
+    RamAddressStats,
+    RamProfile,
+    auto_discover_nes_ram,
+    auto_reach_gameplay_with_status,
+    profile_ram_timeline,
+)
 from retrotas.fuzz.amplifier import amplify_nes_finding
 from retrotas.fuzz.findings import FindingGraph
 from retrotas.fuzz.hunter import AutonomousHuntConfig, hunt_autonomous_nes
+from retrotas.fuzz.mutators import has_socd_conflict, mutate_nes_entries
 from retrotas.probes.detectors import DetectorSuite, detect_nes_physics_clip_or_skip
 from retrotas.probes.oracles import build_discovery_report, evaluate_ace_nes
 
@@ -348,17 +355,65 @@ class RetroTasV4Stage1Tests(unittest.TestCase):
                 )
                 self.assertEqual(disc_scratch.tier, "FILTERED_NOISE")
 
-                # True latent hijack: pointer redirected to RAM (< $8000) before JMP executes + constant corruption -> TIER-3
-                hijack_ram = bytearray(base_ram)
-                hijack_ram[0x0050] = 0x99
-                hijack_ram[0x0086] = 0x40
-                hijack_ram[0x0087] = 0x03  # $0340 RAM target
+                # Unexecuted dynamic pointer (touched_pc=False, e.g. GunTneR $DB8F) -> NOT TIER-3
+                unreached_dyn_ram = bytearray(base_ram)
+                unreached_dyn_ram[0x0050] = 0x99
+                unreached_dyn_ram[0x0086] = 0x91
+                unreached_dyn_ram[0x0087] = 0x00
                 latent_trace = [CpuStep(frame=1, pc=0xC010, opcode=0xEA, a=0, x=0, y=0, sp=0xFD, p=0x24)]
-                rep_true = evaluate_ace_nes(
+                rep_unreached = evaluate_ace_nes(
                     adapter,
                     ckpt,
                     baseline_final_ram=bytes(base_ram),
                     ram_profile=prof,
+                    coverage=cov,
+                    all_banks=all_banks,
+                    candidate_entries=["|.......R|"],
+                    precomputed=(bytes(unreached_dyn_ram), latent_trace, {"PC": 0xC010}),
+                    precomputed_oam=(b"", b""),
+                )
+                self.assertNotIn(rep_unreached.ace_tier, ("full_ace", "control_flow_hijack_primitive"))
+
+                # Constant ROM vector pointing to >= $8000 (Owlia both_const) -> NOT TIER-3
+                const_prof = RamProfile(
+                    size=2048,
+                    frames_sampled=10,
+                    stats=[
+                        RamAddressStats(0x0050, 0x00, 0x00, 0x00, 0x00, 0, 0, True, "constant"),
+                        RamAddressStats(0x0086, 0x10, 0x10, 0x10, 0x10, 0, 0, True, "constant"),
+                        RamAddressStats(0x0087, 0xC5, 0xC5, 0xC5, 0xC5, 0, 0, True, "constant"),
+                    ],
+                    constant_addresses=[0x0050, 0x0086, 0x0087],
+                    counter_addresses=[],
+                    dynamic_addresses=[],
+                )
+                rom_vec_ram = bytearray(base_ram)
+                rom_vec_ram[0x0050] = 0x99
+                rom_vec_ram[0x0086] = 0x6B
+                rom_vec_ram[0x0087] = 0xED  # 0xED6B >= 0x8000 valid PRG ROM target
+                rep_rom_vec = evaluate_ace_nes(
+                    adapter,
+                    ckpt,
+                    baseline_final_ram=bytes(base_ram),
+                    ram_profile=const_prof,
+                    coverage=cov,
+                    all_banks=all_banks,
+                    candidate_entries=["|.......R|"],
+                    precomputed=(bytes(rom_vec_ram), trace, {"PC": 0xED6B}),
+                    precomputed_oam=(b"", b""),
+                )
+                self.assertNotIn(rep_rom_vec.ace_tier, ("full_ace", "control_flow_hijack_primitive"))
+
+                # True latent hijack: constant ROM vector redirected to RAM (< $8000) -> TIER-3
+                hijack_ram = bytearray(base_ram)
+                hijack_ram[0x0050] = 0x99
+                hijack_ram[0x0086] = 0x40
+                hijack_ram[0x0087] = 0x03  # $0340 RAM target
+                rep_true = evaluate_ace_nes(
+                    adapter,
+                    ckpt,
+                    baseline_final_ram=bytes(base_ram),
+                    ram_profile=const_prof,
                     coverage=cov,
                     all_banks=all_banks,
                     candidate_entries=["|.......R|"],
@@ -459,6 +514,200 @@ class RetroTasV4Stage1Tests(unittest.TestCase):
             ckpt = adapter.create_checkpoint(intro.movie_lines, intro.frame)
             try:
                 self.assertEqual(ckpt.ram[0x0004], 1)
+            finally:
+                ckpt.close()
+
+    def test_pit_respawn_and_socd_sanitization(self) -> None:
+        # 1. Idle baseline freezes after pit respawn (72, 58/94) while R candidate keeps walking (73, 75, 77...)
+        base_seq = [
+            ({"x": 192, "y": 128 + i * 4} if i < 14 else {"x": 72, "y": 58 if i % 2 == 0 else 94})
+            for i in range(24)
+        ]
+        cand_seq = [
+            ({"x": 192, "y": 128 + i * 4} if i < 14 else {"x": 73 + (i - 14) * 2, "y": 58 if i % 2 == 0 else 94})
+            for i in range(24)
+        ]
+        self.assertEqual(
+            detect_nes_physics_clip_or_skip(
+                cand_seq,
+                x_key="x",
+                y_key="y",
+                normal_max_dx=4,
+                normal_max_dy=40,
+                baseline_timeline=base_seq,
+            ),
+            [],
+        )
+        # Simultaneous lower-screen pit drop (py 180->58) + X snapback (192->73) suppressed even without baseline
+        self.assertEqual(
+            detect_nes_physics_clip_or_skip(
+                cand_seq,
+                x_key="x",
+                y_key="y",
+                normal_max_dx=4,
+                normal_max_dy=40,
+                baseline_timeline=None,
+            ),
+            [],
+        )
+
+        # 2. mutate_nes_entries must never emit L+R / U+D SOCD conflicts when allow_socd=False
+        import random
+
+        rng = random.Random(42)
+        seed = ["|........|"] * 16
+        for _ in range(80):
+            mut = mutate_nes_entries(seed, rng, allowed_buttons=0xFF, allow_socd=False)
+            self.assertFalse(any(has_socd_conflict(line) for line in mut))
+
+    @unittest.skipUnless(chimera_available(), "Chimera runner/core missing in .build/local/")
+    def test_wall_spawn_and_dwell_menu_detection(self) -> None:
+        # Synthetic ROM: 80f boot dwell before Start works, then spawns against right wall (R blocked, L moves, A jumps)
+        tick, pad1, prev_pad, new_pad, mode, px, py = 0x00, 0x02, 0x03, 0x04, 0x05, 0x18, 0x1A
+        asm = NesAsm()
+        _emit_nes_warmup(asm, [tick, pad1, prev_pad, new_pad, mode, px, py])
+        asm.emit(0xA2, 0x00, 0xA9, 0xFE)
+        asm.label("clr")
+        asm.emit(0x9D, 0x00, 0x02, 0xE8)
+        asm.branch(0xD0, "clr")
+        asm.emit(0xA9, 200, 0x85, px)
+        asm.emit(0xA9, 140, 0x85, py)
+        asm.emit(0xA9, 0x80, 0x8D, 0x00, 0x20)
+        asm.emit(0xA9, 0x18, 0x8D, 0x01, 0x20)
+        asm.label("idle")
+        asm.jump("idle")
+
+        asm.label("nmi")
+        asm.emit(0xE6, tick)
+        asm.emit_read_pad1(pad1)
+        asm.emit(0xA5, pad1, 0x45, prev_pad, 0x25, pad1, 0x85, new_pad)
+        asm.emit(0xA5, pad1, 0x85, prev_pad)
+        asm.emit(0xA5, mode)
+        asm.branch(0xD0, "in_game")
+        asm.emit(0xA5, tick, 0xC9, 80)
+        asm.branch(0x90, "oam_draw")
+        asm.emit(0xA5, new_pad, 0x29, 0x10)
+        asm.branch(0xF0, "oam_draw")
+        asm.emit(0xA9, 0x01, 0x85, mode)
+        asm.jump("oam_draw")
+
+        asm.label("in_game")
+        # Wall at right edge px=200 (Right blocked, Left decrements px, A sets py=120)
+        asm.emit(0xA5, pad1, 0x29, 0x02)
+        asm.branch(0xF0, "chk_a")
+        asm.emit(0xC6, px, 0xC6, px)
+        asm.label("chk_a")
+        asm.emit(0xA5, pad1, 0x29, 0x80)
+        asm.branch(0xF0, "stand")
+        asm.emit(0xA9, 120, 0x85, py)
+        asm.jump("oam_draw")
+        asm.label("stand")
+        asm.emit(0xA9, 140, 0x85, py)
+
+        asm.label("oam_draw")
+        # Draw 4-sprite player metasprite at slots 0..3 so len(oi) >= 3
+        for sl in range(4):
+            asm.emit(0xA5, py, 0x8D, sl * 4, 0x02)
+            asm.emit(0xA9, 0x01, 0x8D, sl * 4 + 1, 0x02)
+            asm.emit(0xA9, 0x00, 0x8D, sl * 4 + 2, 0x02)
+            asm.emit(0xA5, px, 0x8D, sl * 4 + 3, 0x02)
+        asm.emit(0xA9, 0x02, 0x8D, 0x14, 0x40)
+        asm.emit(0x40)
+        asm.label("irq")
+        asm.emit(0x40)
+
+        with TemporaryDirectory() as tmp:
+            rom_path = Path(tmp) / "wall_dwell.nes"
+            rom_path.write_bytes(asm.build_rom())
+            adapter = ChimeraAdapter(rom_path)
+            intro = auto_reach_gameplay_with_status(adapter, max_intro_frames=400, step_frames=24)
+            self.assertFalse(intro.used_fallback)
+            self.assertGreater(intro.frame, 80)
+            self.assertEqual(intro.tier, 3)
+
+    @unittest.skipUnless(chimera_available(), "Chimera runner/core missing in .build/local/")
+    def test_fade_in_settle_and_subpixel_x_rejection(self) -> None:
+        # Synthetic ROM: Start at tick>=8 triggers a 14f fade-in before OAM renders; sub_lo wraps +24/f while px/py move 1px/f.
+        tick, pad1, mode, fade, sub_lo, px, py = 0x00, 0x02, 0x05, 0x06, 0x7A, 0x91, 0x92
+        asm = NesAsm()
+        _emit_nes_warmup(asm, [tick, pad1, mode, fade, sub_lo, px, py])
+        asm.emit(0xA2, 0x00, 0xA9, 0xFE)
+        asm.label("clr")
+        asm.emit(0x9D, 0x00, 0x02, 0xE8)
+        asm.branch(0xD0, "clr")
+        asm.emit(0xA9, 128, 0x85, px)
+        asm.emit(0xA9, 128, 0x85, py)
+        asm.emit(0xA9, 0x80, 0x8D, 0x00, 0x20)
+        asm.emit(0xA9, 0x18, 0x8D, 0x01, 0x20)
+        asm.label("idle")
+        asm.jump("idle")
+
+        asm.label("nmi")
+        asm.emit(0xE6, tick)
+        asm.emit_read_pad1(pad1)
+        asm.emit(0xA5, mode)
+        asm.branch(0xD0, "check_fade")
+        asm.emit(0xA5, tick, 0xC9, 8)
+        asm.branch(0x90, "skip_to_dma")
+        asm.emit(0xA5, pad1, 0x29, 0x10)
+        asm.branch(0xF0, "skip_to_dma")
+        asm.emit(0xA9, 0x01, 0x85, mode)
+        asm.emit(0xA9, 0x00, 0x85, fade)
+        asm.label("skip_to_dma")
+        asm.jump("oam_dma")
+
+        asm.label("check_fade")
+        asm.emit(0xA5, fade, 0xC9, 14)
+        asm.branch(0xB0, "in_game")
+        asm.emit(0xE6, fade)
+        asm.jump("oam_dma")
+
+        asm.label("in_game")
+        asm.emit(0xA5, pad1, 0x29, 0x01)
+        asm.branch(0xF0, "chk_l")
+        asm.emit(0x18, 0xA5, sub_lo, 0x69, 24, 0x85, sub_lo)
+        asm.emit(0xE6, px, 0xE6, px)
+        asm.label("chk_l")
+        asm.emit(0xA5, pad1, 0x29, 0x02)
+        asm.branch(0xF0, "chk_u")
+        asm.emit(0x38, 0xA5, sub_lo, 0xE9, 24, 0x85, sub_lo)
+        asm.emit(0xC6, px, 0xC6, px)
+        asm.label("chk_u")
+        asm.emit(0xA5, pad1, 0x29, 0x08)
+        asm.branch(0xF0, "chk_d")
+        asm.emit(0xC6, py, 0xC6, py)
+        asm.label("chk_d")
+        asm.emit(0xA5, pad1, 0x29, 0x04)
+        asm.branch(0xF0, "draw")
+        asm.emit(0xE6, py, 0xE6, py)
+
+        asm.label("draw")
+        for sl in range(4):
+            asm.emit(0xA5, py, 0x8D, sl * 4, 0x02)
+            asm.emit(0xA9, 0x01, 0x8D, sl * 4 + 1, 0x02)
+            asm.emit(0xA9, 0x00, 0x8D, sl * 4 + 2, 0x02)
+            asm.emit(0xA5, px, 0x8D, sl * 4 + 3, 0x02)
+        asm.label("oam_dma")
+        asm.emit(0xA9, 0x02, 0x8D, 0x14, 0x40)
+        asm.emit(0x40)
+        asm.label("irq")
+        asm.emit(0x40)
+
+        with TemporaryDirectory() as tmp:
+            rom_path = Path(tmp) / "fade_subpix.nes"
+            rom_path.write_bytes(asm.build_rom())
+            adapter = ChimeraAdapter(rom_path)
+            intro = auto_reach_gameplay_with_status(adapter, max_intro_frames=200, step_frames=16)
+            self.assertFalse(intro.used_fallback)
+            self.assertEqual(intro.tier, 3)
+            ckpt = adapter.create_checkpoint(intro.movie_lines, intro.frame)
+            try:
+                tl = adapter.capture_full_ram_timeline(ckpt, ["|.......R|"] * 24)
+                rmap = auto_discover_nes_ram(adapter, ckpt, probe_frames=8, ram_timeline=tl)
+                self.assertIsNotNone(rmap.player_oam_slot)
+                self.assertEqual(rmap.player_x_addr, px)
+                self.assertEqual(rmap.player_y_addr, py)
+                self.assertLessEqual(rmap.normal_max_dx, 8)
             finally:
                 ckpt.close()
 

@@ -462,6 +462,15 @@ def detect_nes_physics_clip_or_skip(
 
         not_hidden = (px is None or py is None) or not ((px == 0 and py == 0) or (ppx == 0 and ppy == 0))
         respawn_freeze = _is_respawn_freeze(cand_timeline, pos, x_key, y_key) if not_hidden else True
+        pit_respawn = (
+            px is not None
+            and ppx is not None
+            and py is not None
+            and ppy is not None
+            and ppy >= 144
+            and py <= ppy - 48
+            and (abs((wx or 0) - (pwx or 0)) >= 32)
+        )
         edge_x = False
         if px is not None and ppx is not None:
             if x_hi_key is None:
@@ -473,7 +482,7 @@ def detect_nes_physics_clip_or_skip(
         edge_y = py is not None and ppy is not None and (ppy <= 16 or ppy >= 224 or py <= 16 or py >= 224)
         at_screen_edge = edge_x or edge_y
 
-        if same_room and not_hidden and not respawn_freeze and not at_screen_edge:
+        if same_room and not_hidden and not respawn_freeze and not pit_respawn and not at_screen_edge:
             if wx is not None and pwx is not None and px is not None and ppx is not None:
                 raw_dx = abs(wx - pwx)
                 dx = raw_dx if x_hi_key is not None else min(raw_dx, 256 - raw_dx)
@@ -578,7 +587,26 @@ def detect_nes_physics_clip_or_skip(
             wall_barriers=wall_barriers,
             baseline_timeline=None,
         )
-        if base_events:
+        # Also extract raw baseline coordinate jumps (even if the idle baseline stood still afterward
+        # and got flagged as _is_respawn_freeze, whereas a walking candidate moved right after respawning).
+        raw_base_jumps: list[tuple[str, int, int]] = []
+        for bpos in range(1, len(baseline_timeline)):
+            bprev = baseline_timeline[bpos - 1]
+            brow = baseline_timeline[bpos]
+            if room_keys and _room(bprev) != _room(brow):
+                continue
+            bwx, bpwx = _world_x(brow), _world_x(bprev)
+            if bwx is not None and bpwx is not None:
+                bdx = abs(bwx - bpwx) if x_hi_key is not None else min(abs(bwx - bpwx), 256 - abs(bwx - bpwx))
+                if bdx > dx_limit:
+                    raw_base_jumps.append(("x", bpos + 1, bwx))
+            if y_key is not None:
+                bpy, bcy = bprev.get(y_key, 0), brow.get(y_key, 0)
+                bdy = min(abs(bcy - bpy), 256 - abs(bcy - bpy))
+                if bdy > dy_limit:
+                    raw_base_jumps.append(("y", bpos + 1, bcy))
+
+        if base_events or raw_base_jumps:
             def _matches_baseline(ev: ClipOrZipEvent) -> bool:
                 for bev in base_events:
                     if ev.kind in ("velocity_or_coord_jump", "coord_wrap_or_teleport") and bev.kind in (
@@ -595,6 +623,12 @@ def detect_nes_physics_clip_or_skip(
                             return True
                     elif ev.kind == bev.kind:
                         return True
+                if ev.kind in ("velocity_or_coord_jump", "coord_wrap_or_teleport"):
+                    e_axis = ev.details.get("axis")
+                    e_after = int(ev.details.get("after", -999))
+                    for b_axis, b_frame, b_after in raw_base_jumps:
+                        if e_axis == b_axis and (abs(e_after - b_after) <= 8 and abs(ev.frame - b_frame) <= 4):
+                            return True
                 return False
 
             events = [ev for ev in events if not _matches_baseline(ev)]

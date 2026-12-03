@@ -1,6 +1,6 @@
 {
-  "elapsed_sec": 106.979,
-  "intro_frames_skipped": 336,
+  "elapsed_sec": 108.274,
+  "intro_frames_skipped": 352,
   "intro_fallback": false,
   "intro_pattern": "periodic_start_a",
   "scene_transitions": [
@@ -25,26 +25,26 @@
   "ram_map": {
     "controller_addr": 21,
     "player_oam_slot": 6,
-    "player_x_addr": 35,
+    "player_x_addr": 42,
     "player_y_addr": 44,
     "x_vel_addr": 42,
     "y_vel_addr": null,
     "room_addrs": [
-      211,
       125,
-      201
+      201,
+      215
     ],
-    "normal_max_dx": 16,
+    "normal_max_dx": 4,
     "normal_max_dy": 40,
     "player_x_hi_addr": null,
     "ppu_stack_pcs": [],
     "x_candidates": [
-      35,
       42,
       539,
       543,
       547,
       551,
+      35,
       555,
       559
     ],
@@ -65,13 +65,13 @@
       "timeline_frames": 64
     },
     "controller_hex": "0x0015",
-    "player_x_hex": "0x0023",
+    "player_x_hex": "0x002A",
     "player_x_hi_hex": null,
     "player_y_hex": "0x002C",
     "room_addrs_hex": [
-      "0x00D3",
       "0x007D",
-      "0x00C9"
+      "0x00C9",
+      "0x00D7"
     ],
     "ppu_stack_pcs_count": 0
   },
@@ -80,93 +80,93 @@
     {
       "wave": 0,
       "frontier_frames": [
-        360,
-        360,
-        360
+        376,
+        376,
+        376
       ],
       "frontier_rooms": [
         [
-          150,
           0,
-          117
+          117,
+          149
         ],
         [
-          150,
           0,
-          117
+          117,
+          149
         ],
         [
-          150,
           0,
-          117
+          117,
+          149
         ]
       ],
       "frontier_world_x": [
-        80,
-        48,
-        16
+        224,
+        44,
+        0
       ],
       "discoveries_so_far": 0
     },
     {
       "wave": 1,
       "frontier_frames": [
-        384,
-        384,
-        384
+        400,
+        400,
+        400
       ],
       "frontier_rooms": [
         [
-          152,
-          229,
-          176
-        ],
-        [
-          152,
           0,
-          117
+          117,
+          151
         ],
         [
-          152,
-          236,
-          144
+          235,
+          112,
+          151
+        ],
+        [
+          0,
+          117,
+          151
         ]
       ],
       "frontier_world_x": [
-        160,
-        128,
-        128
+        224,
+        228,
+        44
       ],
       "discoveries_so_far": 0
     },
     {
       "wave": 2,
       "frontier_frames": [
-        408,
-        408,
-        408
+        424,
+        424,
+        424
       ],
       "frontier_rooms": [
         [
-          154,
           229,
-          176
+          176,
+          151
         ],
         [
-          154,
           236,
-          144
+          144,
+          151
         ],
         [
-          154,
-          236,
-          144
+          0,
+          117,
+          151
         ]
       ],
       "frontier_world_x": [
-        240,
-        192,
-        176
+        64,
+        32,
+        228
       ],
       "discoveries_so_far": 0
     }

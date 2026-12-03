@@ -1,6 +1,6 @@
 {
-  "elapsed_sec": 36.812,
-  "intro_frames_skipped": 172,
+  "elapsed_sec": 67.567,
+  "intro_frames_skipped": 201,
   "intro_fallback": false,
   "intro_pattern": "periodic_start_a",
   "scene_transitions": [
@@ -35,36 +35,52 @@
   "gameplay_reached": true,
   "ram_map": {
     "controller_addr": null,
-    "player_oam_slot": null,
-    "player_x_addr": null,
-    "player_y_addr": null,
-    "x_vel_addr": null,
+    "player_oam_slot": 32,
+    "player_x_addr": 145,
+    "player_y_addr": 146,
+    "x_vel_addr": 4,
     "y_vel_addr": null,
     "room_addrs": [
-      148,
-      4,
-      6
+      44,
+      187,
+      62
     ],
     "normal_max_dx": 4,
     "normal_max_dy": 4,
     "player_x_hi_addr": null,
     "ppu_stack_pcs": [],
-    "x_candidates": [],
-    "y_candidates": [],
+    "x_candidates": [
+      145,
+      643,
+      647,
+      651,
+      655,
+      2042
+    ],
+    "y_candidates": [
+      146,
+      11,
+      191,
+      176,
+      177,
+      42,
+      133,
+      160
+    ],
     "detail": {
-      "oam_dx_R": 0,
-      "oam_dx_L": 0,
+      "oam_dx_R": 3,
+      "oam_dx_L": -4,
       "oam_dy_A": 0,
       "timeline_frames": 64
     },
     "controller_hex": null,
-    "player_x_hex": null,
+    "player_x_hex": "0x0091",
     "player_x_hi_hex": null,
-    "player_y_hex": null,
+    "player_y_hex": "0x0092",
     "room_addrs_hex": [
-      "0x0094",
-      "0x0004",
-      "0x0006"
+      "0x002C",
+      "0x00BB",
+      "0x003E"
     ],
     "ppu_stack_pcs_count": 0
   },
@@ -73,93 +89,93 @@
     {
       "wave": 0,
       "frontier_frames": [
-        196,
-        196,
-        196
+        225,
+        225,
+        225
       ],
       "frontier_rooms": [
         [
-          12,
-          128,
-          128
+          5,
+          42,
+          99
         ],
         [
-          12,
-          129,
-          129
+          5,
+          168,
+          98
         ],
         [
-          12,
-          130,
-          130
+          5,
+          42,
+          99
         ]
       ],
       "frontier_world_x": [
-        0,
-        0,
-        0
+        226,
+        226,
+        192
       ],
       "discoveries_so_far": 0
     },
     {
       "wave": 1,
       "frontier_frames": [
-        220,
-        220,
-        220
+        249,
+        249,
+        249
       ],
       "frontier_rooms": [
         [
-          14,
-          128,
-          128
+          5,
+          42,
+          99
         ],
         [
-          14,
-          129,
-          129
+          5,
+          168,
+          98
         ],
         [
-          14,
-          130,
-          130
+          5,
+          42,
+          99
         ]
       ],
       "frontier_world_x": [
-        0,
-        0,
-        0
+        228,
+        228,
+        192
       ],
       "discoveries_so_far": 0
     },
     {
       "wave": 2,
       "frontier_frames": [
-        244,
-        244,
-        244
+        273,
+        273,
+        273
       ],
       "frontier_rooms": [
         [
-          14,
-          131,
-          131
+          5,
+          42,
+          99
         ],
         [
-          14,
-          160,
-          160
+          5,
+          168,
+          98
         ],
         [
-          14,
-          144,
-          144
+          5,
+          42,
+          99
         ]
       ],
       "frontier_world_x": [
-        0,
-        0,
-        0
+        228,
+        228,
+        192
       ],
       "discoveries_so_far": 0
     }

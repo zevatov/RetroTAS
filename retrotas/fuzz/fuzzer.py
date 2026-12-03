@@ -23,6 +23,7 @@ class ChimeraFuzzConfig:
     workers: int = 4
     seed: int = 42
     allowed_buttons: int = 0xFF
+    allow_socd: bool = False
     batch_size: int = 24
     inspect_top_hits: int = 12
 
@@ -139,7 +140,12 @@ class ChimeraFuzzer:
                 batch: list[tuple[int, list[str]]] = []
                 for _ in range(batch_n):
                     parent = rng.choice(elite_corpus if (elite_corpus and rng.random() < 0.65) else corpus)
-                    mutated = mutate_nes_entries(parent, rng, allowed_buttons=cfg.allowed_buttons)
+                    mutated = mutate_nes_entries(
+                        parent,
+                        rng,
+                        allowed_buttons=cfg.allowed_buttons,
+                        allow_socd=cfg.allow_socd,
+                    )
                     batch.append((next_id, mutated))
                     next_id += 1
 

@@ -398,8 +398,20 @@ def evaluate_ace_nes(
                 base_target = baseline_final_ram[ptr] | (baseline_final_ram[ptr + 1] << 8)
                 both_const = (ptr in const_set) and ((ptr + 1) in const_set)
                 target_in_ram = cand_target < 0x8000 and (cand_target < 0x2000 or 0x6000 <= cand_target < 0x8000)
-                valid_runtime_target = target_in_ram and (not touched_pc or cand_target in cov.non_rom_pcs)
-                if touched_ram and real_ptr_addr and cand_target != base_target and (valid_runtime_target or both_const):
+                executed_ram_target = target_in_ram and (
+                    cand_target in cov.non_rom_pcs or regs.get("PC", 0x8000) == cand_target
+                )
+                # If JMP (ptr) actually ran in the candidate trace (`touched_pc=True`), require real RAM execution.
+                # Never let `both_const` promote a PRG ROM vector (>= $8000) or stale scratch when `non_rom_pcs=[]`.
+                # On an unexecuted site (`touched_pc=False`), only flag if a confirmed constant ROM vector
+                # (`both_const` and `base_target >= 0x8000`) was hijacked into writable RAM (< $8000).
+                latent_const_hijack = (
+                    not touched_pc
+                    and both_const
+                    and target_in_ram
+                    and base_target >= 0x8000
+                )
+                if touched_ram and real_ptr_addr and cand_target != base_target and (executed_ram_target or latent_const_hijack):
                     is_hijack = True
             elif f.kind == "ram_exec_target" and raw_ptr is not None:
                 cand_target = raw_ptr

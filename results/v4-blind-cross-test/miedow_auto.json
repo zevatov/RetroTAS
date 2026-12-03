@@ -1,5 +1,5 @@
 {
-  "elapsed_sec": 46.361,
+  "elapsed_sec": 45.925,
   "intro_frames_skipped": 133,
   "intro_fallback": false,
   "intro_pattern": "single_start",
@@ -33,8 +33,8 @@
       121,
       551,
       555,
-      559,
-      2047
+      2047,
+      559
     ],
     "y_candidates": [
       35,

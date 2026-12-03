@@ -1,5 +1,5 @@
 {
-  "elapsed_sec": 21.141,
+  "elapsed_sec": 20.494,
   "intro_frames_skipped": 144,
   "intro_fallback": false,
   "intro_pattern": "single_start",
@@ -154,11 +154,11 @@
     "x_candidates": [
       7,
       127,
+      719,
       2035,
       2039,
       2043,
       2047,
-      719,
       1799
     ],
     "y_candidates": [
