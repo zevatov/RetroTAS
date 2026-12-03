@@ -15,7 +15,7 @@ from benchmarks.nes_glitch_roms import (
     slot_dispatch_normal_movie,
 )
 from retrotas.adapters.base import ProbeWatch
-from retrotas.adapters.chimera_client import ChimeraAdapter, ChimeraPipeClient
+from retrotas.adapters.chimera_client import ChimeraAdapter, ChimeraPipeClient, chimera_available
 from retrotas.analysis.coverage import CoverageTracker
 from retrotas.analysis.ram_tracker import profile_ram_timeline
 from retrotas.fuzz.amplifier import amplify_nes_finding
@@ -26,6 +26,7 @@ from retrotas.probes.library import ProbeSpec, calibrate_probe
 from retrotas.verify.verifier import verify_chimera_cold
 
 
+@unittest.skipUnless(chimera_available(), "Chimera runner/core missing in .build/local/")
 class GlitchRomsIntegrationTests(unittest.TestCase):
     def test_clip_bounds_blind_rediscovery_and_probe_calibration(self) -> None:
         with TemporaryDirectory() as tmp:

@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 from typing import Any, cast
 import unittest
 
+from retrotas.adapters.chimera_client import chimera_available
 from retrotas.timing.scenario import ScenarioConfig, hash_tga_region, run_scenario
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,7 +41,7 @@ def _read_rpc(proc: subprocess.Popen[str]) -> dict[str, object]:
 
 
 class ScenarioAndMcpTests(unittest.TestCase):
-    @unittest.skipUnless(TIMING_CFG.exists(), "timing_race.json missing")
+    @unittest.skipUnless(TIMING_CFG.exists() and chimera_available(), "timing_race.json or Chimera binary missing")
     def test_scenario_config_and_run_on_timing_race(self) -> None:
         cfg = ScenarioConfig.from_json(TIMING_CFG)
         self.assertEqual(cfg.target_kind, "ram_byte")
@@ -118,6 +119,7 @@ class ScenarioAndMcpTests(unittest.TestCase):
                 "scan_celeste_levels",
                 "find_seam_targets",
                 "hunt_flaw",
+                "run_nes_controller",
                 "run_timing_sweep_scenario",
             }
             self.assertEqual(tools, expected_tools)

@@ -9,6 +9,8 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
+from retrotas.adapters.chimera_client import chimera_available
+
 ROOT = Path(__file__).resolve().parents[1]
 CELESTE_SRC = ROOT / ".build/ccleste-src"
 TIMING_ROM = ROOT / "results/timing-race/timing-race.nes"
@@ -16,7 +18,10 @@ TIMING_MOVIE = ROOT / "results/timing-race/baseline.txt"
 
 
 class CliTests(unittest.TestCase):
-    @unittest.skipUnless(TIMING_ROM.exists() and TIMING_MOVIE.exists(), "timing-race fixture missing")
+    @unittest.skipUnless(
+        TIMING_ROM.exists() and TIMING_MOVIE.exists() and chimera_available(),
+        "timing-race fixture or Chimera binary missing",
+    )
     def test_cli_scan_and_disasm_all_banks(self) -> None:
         res_dis = subprocess.run(
             [sys.executable, "-m", "retrotas.cli", "disasm", "--game", str(TIMING_ROM), "--all-banks"],

@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from retrotas.adapters.ccleste_adapter import BTN_DASH, BTN_JUMP, BTN_RIGHT, CelesteAdapter
-from retrotas.adapters.chimera_client import ChimeraAdapter
+from retrotas.adapters.chimera_client import ChimeraAdapter, chimera_available
 from retrotas.fuzz.findings import FindingGraph, FindingNode
 from retrotas.fuzz.fuzzer import CelesteFuzzer
 from retrotas.fuzz.mutators import make_nes_line, mutate_celeste_inputs, mutate_nes_entries, parse_nes_line
@@ -91,6 +91,7 @@ class FuzzerAndVerifierTests(unittest.TestCase):
         self.assertTrue(ok, msg=f"Celeste cold digests mismatch: {digests}")
         self.assertEqual(final_st.digest(), top.final_state.digest())
 
+    @unittest.skipUnless(chimera_available(), "Chimera runner/core missing in .build/local/")
     def test_chimera_checkpoint_ram_parity_and_cold_verifier(self) -> None:
         self.assertTrue(TIMING_RACE_ROM.exists(), "timing-race.nes missing in results/timing-race")
         adapter = ChimeraAdapter(TIMING_RACE_ROM)

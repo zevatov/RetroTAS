@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from retrotas.adapters.ccleste_adapter import CelesteAdapter
-from retrotas.adapters.chimera_client import ChimeraAdapter
+from retrotas.adapters.chimera_client import ChimeraAdapter, chimera_available
 from retrotas.fuzz.navigator import (
     CelesteNavConfig,
     NesNavConfig,
@@ -100,7 +100,10 @@ def _build_oam_cycle_and_16bit_rom() -> bytes:
 
 
 class RetroTasV3Stage1Tests(unittest.TestCase):
-    @unittest.skipUnless(TIMING_ROM.exists() and TIMING_MOV.exists(), "timing-race fixture missing")
+    @unittest.skipUnless(
+        TIMING_ROM.exists() and TIMING_MOV.exists() and chimera_available(),
+        "timing-race fixture or Chimera binary missing",
+    )
     def test_advance_checkpoint_ram_parity(self) -> None:
         mov = TIMING_MOV.read_text(encoding="utf-8").splitlines()
         rows = [l for l in mov if l.startswith("|")]
@@ -117,6 +120,7 @@ class RetroTasV3Stage1Tests(unittest.TestCase):
             ckpt22_cold.close()
             ckpt22_inc.close()
 
+    @unittest.skipUnless(chimera_available(), "Chimera runner/core missing in .build/local/")
     def test_nes_16bit_hi_lo_and_oam_tile_cycling_navigation(self) -> None:
         with TemporaryDirectory(prefix="retrotas-v3-nav-") as tmp:
             tpath = Path(tmp)

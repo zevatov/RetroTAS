@@ -1,0 +1,176 @@
+{
+  "elapsed_sec": 106.979,
+  "intro_frames_skipped": 336,
+  "intro_fallback": false,
+  "intro_pattern": "periodic_start_a",
+  "scene_transitions": [
+    16,
+    62,
+    69,
+    78,
+    82,
+    126,
+    134,
+    173,
+    190,
+    195,
+    301,
+    308,
+    315,
+    354,
+    408,
+    450
+  ],
+  "gameplay_reached": true,
+  "ram_map": {
+    "controller_addr": 21,
+    "player_oam_slot": 6,
+    "player_x_addr": 35,
+    "player_y_addr": 44,
+    "x_vel_addr": 42,
+    "y_vel_addr": null,
+    "room_addrs": [
+      211,
+      125,
+      201
+    ],
+    "normal_max_dx": 16,
+    "normal_max_dy": 40,
+    "player_x_hi_addr": null,
+    "ppu_stack_pcs": [],
+    "x_candidates": [
+      35,
+      42,
+      539,
+      543,
+      547,
+      551,
+      555,
+      559
+    ],
+    "y_candidates": [
+      44,
+      536,
+      540,
+      544,
+      548,
+      552,
+      556,
+      39
+    ],
+    "detail": {
+      "oam_dx_R": 11,
+      "oam_dx_L": -4,
+      "oam_dy_A": -41,
+      "timeline_frames": 64
+    },
+    "controller_hex": "0x0015",
+    "player_x_hex": "0x0023",
+    "player_x_hi_hex": null,
+    "player_y_hex": "0x002C",
+    "room_addrs_hex": [
+      "0x00D3",
+      "0x007D",
+      "0x00C9"
+    ],
+    "ppu_stack_pcs_count": 0
+  },
+  "waves_completed": 3,
+  "wave_summaries": [
+    {
+      "wave": 0,
+      "frontier_frames": [
+        360,
+        360,
+        360
+      ],
+      "frontier_rooms": [
+        [
+          150,
+          0,
+          117
+        ],
+        [
+          150,
+          0,
+          117
+        ],
+        [
+          150,
+          0,
+          117
+        ]
+      ],
+      "frontier_world_x": [
+        80,
+        48,
+        16
+      ],
+      "discoveries_so_far": 0
+    },
+    {
+      "wave": 1,
+      "frontier_frames": [
+        384,
+        384,
+        384
+      ],
+      "frontier_rooms": [
+        [
+          152,
+          229,
+          176
+        ],
+        [
+          152,
+          0,
+          117
+        ],
+        [
+          152,
+          236,
+          144
+        ]
+      ],
+      "frontier_world_x": [
+        160,
+        128,
+        128
+      ],
+      "discoveries_so_far": 0
+    },
+    {
+      "wave": 2,
+      "frontier_frames": [
+        408,
+        408,
+        408
+      ],
+      "frontier_rooms": [
+        [
+          154,
+          229,
+          176
+        ],
+        [
+          154,
+          236,
+          144
+        ],
+        [
+          154,
+          236,
+          144
+        ]
+      ],
+      "frontier_world_x": [
+        240,
+        192,
+        176
+      ],
+      "discoveries_so_far": 0
+    }
+  ],
+  "confirmed_discoveries_count": 0,
+  "discoveries": []
+}

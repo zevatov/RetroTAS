@@ -1,0 +1,143 @@
+{
+  "elapsed_sec": 117.948,
+  "intro_frames_skipped": 144,
+  "ram_map": {
+    "controller_addr": 15,
+    "player_oam_slot": 9,
+    "player_x_addr": 34,
+    "player_y_addr": 116,
+    "x_vel_addr": 17,
+    "y_vel_addr": null,
+    "room_addrs": [
+      53,
+      181
+    ],
+    "normal_max_dx": 4,
+    "normal_max_dy": 4,
+    "player_x_hi_addr": null,
+    "ppu_stack_pcs": [],
+    "x_candidates": [
+      34,
+      115,
+      121,
+      551,
+      555,
+      559,
+      2047
+    ],
+    "y_candidates": [
+      116,
+      122,
+      145,
+      556,
+      2046,
+      532,
+      536,
+      544
+    ],
+    "detail": {
+      "oam_dx_R": 5,
+      "oam_dx_L": -6,
+      "oam_dy_A": 5,
+      "timeline_frames": 64
+    },
+    "controller_hex": "0x000F",
+    "player_x_hex": "0x0022",
+    "player_x_hi_hex": null,
+    "player_y_hex": "0x0074",
+    "room_addrs_hex": [
+      "0x0035",
+      "0x00B5"
+    ],
+    "ppu_stack_pcs_count": 0
+  },
+  "waves_completed": 3,
+  "wave_summaries": [
+    {
+      "wave": 0,
+      "frontier_frames": [
+        168,
+        168,
+        168
+      ],
+      "frontier_rooms": [
+        [
+          0,
+          15
+        ],
+        [
+          3,
+          5
+        ],
+        [
+          3,
+          5
+        ]
+      ],
+      "frontier_world_x": [
+        69,
+        81,
+        72
+      ],
+      "discoveries_so_far": 0
+    },
+    {
+      "wave": 1,
+      "frontier_frames": [
+        192,
+        192,
+        192
+      ],
+      "frontier_rooms": [
+        [
+          3,
+          5
+        ],
+        [
+          0,
+          15
+        ],
+        [
+          3,
+          5
+        ]
+      ],
+      "frontier_world_x": [
+        121,
+        88,
+        88
+      ],
+      "discoveries_so_far": 0
+    },
+    {
+      "wave": 2,
+      "frontier_frames": [
+        216,
+        216,
+        216
+      ],
+      "frontier_rooms": [
+        [
+          3,
+          5
+        ],
+        [
+          0,
+          15
+        ],
+        [
+          0,
+          15
+        ]
+      ],
+      "frontier_world_x": [
+        161,
+        128,
+        120
+      ],
+      "discoveries_so_far": 0
+    }
+  ],
+  "confirmed_discoveries_count": 0,
+  "discoveries": []
+}

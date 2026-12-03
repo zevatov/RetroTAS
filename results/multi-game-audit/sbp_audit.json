@@ -332,7 +332,7 @@
           }
         ]
       },
-      "top_hit_screenshot": "/Users/stanislav/\u041f\u0440\u043e\u0435\u043a\u0442\u044b/zevan/.build/mcp-shots/sbp_cave_spawn_walls_punch_top_hit.png",
+      "top_hit_screenshot": ".build/mcp-shots/sbp_cave_spawn_walls_punch_top_hit.png",
       "amplification": {
         "chain_depth": 2,
         "escalated_to_ace": false,
@@ -948,7 +948,7 @@
           }
         ]
       },
-      "top_hit_screenshot": "/Users/stanislav/\u041f\u0440\u043e\u0435\u043a\u0442\u044b/zevan/.build/mcp-shots/sbp_stage1_cavern_hall_top_hit.png",
+      "top_hit_screenshot": ".build/mcp-shots/sbp_stage1_cavern_hall_top_hit.png",
       "amplification": {
         "chain_depth": 3,
         "escalated_to_ace": false,
@@ -963,7 +963,7 @@
         ]
       },
       "checkpoint_frame": 1382,
-      "start_screenshot": "/Users/stanislav/\u041f\u0440\u043e\u0435\u043a\u0442\u044b/zevan/.build/mcp-shots/sbp_scene2_start.png"
+      "start_screenshot": ".build/mcp-shots/sbp_scene2_start.png"
     }
   ]
 }

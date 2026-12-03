@@ -4,14 +4,47 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "retrotas"
-version = "0.3.0"
-description = "Universal emulator connector, 6502 static-to-TAS bridge, and automated speedrun glitch hunter"
+version = "0.4.0"
+description = "Universal emulator connector, 6502 static-to-TAS bridge, AutoPILOT/AutoResearch loop, and automated speedrun glitch hunter"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }
+authors = [
+    { name = "Stanislav" },
+]
+keywords = [
+    "tas",
+    "speedrun",
+    "nes",
+    "6502",
+    "fuzzing",
+    "static-analysis",
+    "mcp",
+    "emulator",
+    "chimera",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Disassemblers",
+    "Topic :: Software Development :: Testing",
+]
 dependencies = [
     "mcp>=1.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/zevatov/RetroTAS"
+Repository = "https://github.com/zevatov/RetroTAS"
+Issues = "https://github.com/zevatov/RetroTAS/issues"
+Changelog = "https://github.com/zevatov/RetroTAS/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 analysis = [

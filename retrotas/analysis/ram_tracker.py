@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import asdict, dataclass, field
+import struct
 from typing import TYPE_CHECKING, Any
 
 from retrotas.adapters.base import ByteDiff, ProbeWatch
@@ -41,9 +42,10 @@ class RamProfile:
         seen: set[int] = set()
 
         def add(addr: int) -> None:
-            if 0 <= addr < self.size and addr not in seen and len(selected) < limit:
-                seen.add(addr)
-                selected.append(addr)
+            phys = (addr & 0x07FF) if (0 <= addr < 0x2000) else addr
+            if 0 <= phys < self.size and phys not in seen and len(selected) < limit:
+                seen.add(phys)
+                selected.append(phys)
 
         for addr in extra_addresses or []:
             add(addr)
@@ -180,7 +182,9 @@ def profile_ram_timeline(frames_ram: list[bytes]) -> RamProfile:
             )
         )
 
-    strides = _detect_strides([a for a in dynamic_addrs if not 0x0100 <= a <= 0x01FF])
+    # Exclude 6502 hardware stack ($0100..$01FF), NES OAM shadow DMA ($0200..$02FF),
+    # and C/BSS object/audio pools ($0300..$07FF) from automatic stride inference.
+    strides = _detect_strides([a for a in dynamic_addrs if not 0x0100 <= a <= 0x07FF])
     return RamProfile(
         size=size,
         frames_sampled=len(frames_ram),
@@ -218,7 +222,8 @@ def pack_u32_watches(
 
     chosen_blocks: list[int] = []
     seen_blocks: set[int] = set()
-    for addr in priority:
+    for raw_addr in priority:
+        addr = (raw_addr & 0x07FF) if (0 <= raw_addr < 0x2000) else raw_addr
         if not 0 <= addr < profile.size:
             continue
         blk = addr & ~0x3
@@ -384,78 +389,413 @@ def _infer_x_hi_addr(
     return best[1] if best[1] >= 0 else None
 
 
-def auto_reach_gameplay(
+@dataclass(frozen=True)
+class IntroReachResult:
+    """Outcome of autonomous NES intro / title / cutscene navigation."""
+
+    frame: int
+    movie_lines: list[str]
+    used_fallback: bool
+    tier: int
+    pattern_name: str
+    scene_transitions: tuple[int, ...] = ()
+
+
+def auto_reach_gameplay_with_status(
     adapter: ChimeraAdapter,
     *,
-    max_intro_frames: int = 240,
+    max_intro_frames: int = 1500,
     step_frames: int = 24,
-) -> tuple[int, list[str]]:
-    """Autonomously navigate NES title screens & intros from frame 0 until Left/Right produces player motion."""
-    from retrotas.adapters.chimera_client import decode_oam
+) -> IntroReachResult:
+    """Autonomously navigate short or long NES intros (>360f up to 1200-1800f) via CIRAM/PALRAM scene-change detection."""
+    import struct
+    from retrotas.adapters.chimera_client import ChimeraPipeClient, decode_oam
 
     header = "LogKey:#P1 A|P1 B|P1 Select|P1 Start|P1 Up|P1 Down|P1 Left|P1 Right|"
-    patterns: list[tuple[str, list[str]]] = [
+    eff_max = max(2, min(max_intro_frames, 3500))
+    short_cap = min(eff_max, 360)
+
+    stage_a_patterns: list[tuple[str, list[str]]] = [
         ("immediate", []),
-        ("single_start", [("|...S....|" if i in (16, 17, 112, 113) else "|........|") for i in range(max_intro_frames)]),
+        ("idle_only", ["|........|"] * short_cap),
+        ("single_start", [("|...S....|" if i in (16, 17, 112, 113) else "|........|") for i in range(short_cap)]),
+        (
+            "periodic_start_a",
+            [
+                ("|...S....|" if (i % 48) in (12, 13) else ("|A.......|" if (i % 48) in (28, 29) else "|........|"))
+                for i in range(min(eff_max, 480))
+            ],
+        ),
         (
             "start_then_a",
             [
-                ("|...S....|" if i in (16, 17, 128, 129) else ("|A.......|" if i in (48, 49, 80, 81, 160, 161, 192, 193) else "|........|"))
-                for i in range(max_intro_frames)
+                (
+                    "|...S....|"
+                    if i in (16, 17, 112, 113)
+                    else ("|A.......|" if (i >= 44 and (i - 44) % 32 in (0, 1)) else "|........|")
+                )
+                for i in range(min(eff_max, 480))
             ],
         ),
-        ("delayed_start", [("|...S....|" if i in (48, 49, 96, 97, 160, 161) else "|........|") for i in range(max_intro_frames)]),
+        (
+            "delayed_start",
+            [("|...S....|" if i in (48, 49, 96, 97, 160, 161, 224, 225, 288, 289) else "|........|") for i in range(short_cap)],
+        ),
     ]
-
-    def _is_ckpt_controllable(ck: Checkpoint) -> bool:
-        dr, _, _ = adapter.read_domains_at(ck, ["|.......R|"] * 8, domains=("RAM", "OAM"))
-        dl, _, _ = adapter.read_domains_at(ck, ["|......L.|"] * 8, domains=("RAM", "OAM"))
-        rr = dr.get("RAM") or adapter.inspect_sequence(ck, ["|.......R|"] * 8, trace_frames=-1)[0]
-        rl = dl.get("RAM") or adapter.inspect_sequence(ck, ["|......L.|"] * 8, trace_frames=-1)[0]
-        if rr == rl:
-            return False
-        or_map = {int(s["slot"]): int(s["x"]) for s in decode_oam(dr.get("OAM", b""), only_visible=True)}
-        ol_map = {int(s["slot"]): int(s["x"]) for s in decode_oam(dl.get("OAM", b""), only_visible=True)}
-        if any(sl in ol_map and 2 <= _signed_byte_delta(ol_map[sl], or_map[sl]) <= 64 for sl in or_map):
-            return True
-        r0 = ck.ram
-        zp_hits = sum(
-            1
-            for a in range(0x100)
-            if 2 <= _signed_byte_delta(r0[a], rr[a]) <= 48 and -48 <= _signed_byte_delta(r0[a], rl[a]) <= -2
+    stage_b_patterns: list[tuple[str, list[str]]] = []
+    if eff_max > 360:
+        stage_b_patterns.extend(
+            [
+                (
+                    "adaptive_start_a_b",
+                    [
+                        (
+                            "|...S....|"
+                            if (i % 96) in (12, 13, 14, 15)
+                            else (
+                                "|A.......|"
+                                if (i % 96) in (44, 45, 46, 47)
+                                else ("|.B......|" if (i % 96) in (76, 77, 78, 79) else "|........|")
+                            )
+                        )
+                        for i in range(eff_max)
+                    ],
+                ),
+                (
+                    "adaptive_start_hold",
+                    [
+                        (
+                            "|...S....|"
+                            if (i % 64) in (16, 17, 18, 19)
+                            else ("|A.......|" if (i % 64) in (44, 45, 46, 47) else "|........|")
+                        )
+                        for i in range(eff_max)
+                    ],
+                ),
+                (
+                    "adaptive_cursor_confirm",
+                    [
+                        (
+                            "|.....D..|"
+                            if (i % 120) in (12, 13, 14)
+                            else (
+                                "|A.......|"
+                                if (i % 120) in (36, 37, 38)
+                                else (
+                                    "|...S....|"
+                                    if (i % 120) in (68, 69, 70)
+                                    else ("|.B......|" if (i % 120) in (96, 97, 98) else "|........|")
+                                )
+                            )
+                        )
+                        for i in range(eff_max)
+                    ],
+                ),
+            ]
         )
-        return zp_hits >= 1
 
-    for _pname, body in patterns:
-        if not body:
-            mov = [header] + ["|........|"] * 16
-            ck0 = adapter.create_checkpoint(mov, 2)
-            try:
-                if _is_ckpt_controllable(ck0):
-                    return 2, [header, "|........|", "|........|"]
-            finally:
-                ck0.close()
-            continue
+    # Prepend 2 neutral release frames before holding directional/action buttons so edge-triggered jumps fire.
+    probe_r = ["|........|", "|........|"] + ["|.......R|"] * 14
+    probe_l = ["|........|", "|........|"] + ["|......L.|"] * 14
+    probe_i = ["|........|"] * 16
+    probe_a = ["|........|", "|........|"] + ["|A.......|"] * 14
+    probe_u = ["|........|", "|........|"] + ["|....U...|"] * 14
+    probe_d = ["|........|", "|........|"] + ["|.....D..|"] * 14
 
-        cur_f = step_frames
-        cur_ck = adapter.create_checkpoint([header] + body, cur_f)
-        try:
-            if _is_ckpt_controllable(cur_ck):
-                return cur_f, [header] + body[:cur_f]
-            while cur_f + step_frames <= max_intro_frames:
-                nxt_f = cur_f + step_frames
-                nxt_ck = adapter.advance_checkpoint(cur_ck, body[cur_f:nxt_f])
-                cur_ck.close()
-                cur_ck = nxt_ck
-                cur_f = nxt_f
-                if _is_ckpt_controllable(cur_ck):
-                    return cur_f, [header] + body[:cur_f]
-        finally:
-            cur_ck.close()
+    oam_watches_lo = [ProbeWatch(f"o{s}", "OAM", s * 4, 4, signed=False) for s in range(32)]
+    oam_watches_hi = [ProbeWatch(f"o{s}", "OAM", s * 4, 4, signed=False) for s in range(32, 64)]
+    zp_watches = [ProbeWatch(f"z{a}", "RAM", a, 4, signed=False) for a in range(0, 128, 4)]
+    zp_watches_hi = [ProbeWatch(f"z{a}", "RAM", a, 4, signed=False) for a in range(128, 256, 4)]
+    scene_watches = (
+        [ProbeWatch(f"c{i}", "CIRAM (nametables)", i * 60, 4, signed=False) for i in range(16)]
+        + [ProbeWatch(f"c{16 + i}", "CIRAM (nametables)", 1024 + i * 120, 4, signed=False) for i in range(8)]
+        + [ProbeWatch(f"p{i}", "PALRAM", i * 4, 4, signed=False) for i in range(8)]
+    )
 
-    # Fallback: return after brief 30f Start warmup if game checks other buttons or vertical motion first.
+    ck_zero = adapter.create_checkpoint([header] + ["|........|"] * 16, 0)
+    all_transitions: list[int] = []
+    try:
+        with ChimeraPipeClient(
+            adapter.runner,
+            adapter.core,
+            ck_zero.project,
+            adapter.game.parent,
+            frames=0,
+            state_file=ck_zero.state_file,
+            allow_changes=True,
+        ) as client:
+
+            def _read_oam(seq: list[str]) -> dict[int, dict[str, Any]]:
+                if not seq:
+                    raw_oam = client.read_memory("OAM", 0, 256)
+                else:
+                    buf = bytearray(256)
+                    for ws in (oam_watches_lo, oam_watches_hi):
+                        res = client.try_input(seq, ws, each_frame=False)
+                        for item in res.get("values", []):
+                            if "value" in item:
+                                sl = int(item["name"][1:])
+                                buf[sl * 4 : sl * 4 + 4] = struct.pack("<I", int(item["value"]) & 0xFFFFFFFF)
+                    raw_oam = bytes(buf)
+                return {int(s["slot"]): s for s in decode_oam(raw_oam, only_visible=True)}
+
+            def _read_zp(seq: list[str]) -> bytes:
+                if not seq:
+                    return client.read_memory("RAM", 0, 256)
+                buf = bytearray(256)
+                for ws in (zp_watches, zp_watches_hi):
+                    res = client.try_input(seq, ws, each_frame=False)
+                    for item in res.get("values", []):
+                        if "value" in item:
+                            a = int(item["name"][1:])
+                            buf[a : a + 4] = struct.pack("<I", int(item["value"]) & 0xFFFFFFFF)
+                return bytes(buf)
+
+            def _read_ram_2kb(seq: list[str]) -> bytes:
+                if not seq:
+                    return client.read_ram(2048)
+                if len(seq) > 120:
+                    return adapter.inspect_sequence(ck_zero, seq, trace_frames=-1)[0]
+                buf = bytearray(2048)
+                for base in range(0, 2048, 128):
+                    ws = [ProbeWatch(f"w{a}", "RAM", a, 4, signed=False) for a in range(base, base + 128, 4)]
+                    res = client.try_input(seq, ws, each_frame=False)
+                    for item in res.get("values", []):
+                        if "value" in item:
+                            a = int(item["name"][1:])
+                            buf[a : a + 4] = struct.pack("<I", int(item["value"]) & 0xFFFFFFFF)
+                return bytes(buf)
+
+            def _detect_scene_candidates(body: list[str]) -> tuple[list[int], list[int]]:
+                """Run one fast each_frame CIRAM+PALRAM scan to find stabilized screen-transition checkpoints."""
+                n = len(body)
+                base_grid = list(range(step_frames, min(n, 360) + 1, step_frames))
+                if n > 360:
+                    base_grid.extend(range(min(n, 432), n + 1, max(72, step_frames * 3)))
+                    if n not in base_grid:
+                        base_grid.append(n)
+                res = client.try_input(body, scene_watches, each_frame=True)
+                ef = res.get("each_frame", [])
+                if len(ef) < 4:
+                    return sorted(set(base_grid)), []
+                transitions: list[int] = []
+                cand_frames: set[int] = set(base_grid)
+                prev_vals = {it["name"]: int(it.get("value", 0)) for it in ef[0].get("values", [])}
+                in_transition = False
+                stable_run = 0
+                last_change_f = 0
+                for idx, row in enumerate(ef[1:], start=2):
+                    cur_vals = {it["name"]: int(it.get("value", 0)) for it in row.get("values", [])}
+                    cd = sum(1 for i in range(24) if cur_vals.get(f"c{i}") != prev_vals.get(f"c{i}"))
+                    pd = sum(1 for i in range(8) if cur_vals.get(f"p{i}") != prev_vals.get(f"p{i}"))
+                    if cd >= 3 or pd >= 2:
+                        in_transition = True
+                        stable_run = 0
+                        last_change_f = idx
+                    elif in_transition:
+                        if cd <= 1 and pd == 0:
+                            stable_run += 1
+                            if stable_run >= 3:
+                                stab_f = min(n, idx + 2)
+                                transitions.append(last_change_f)
+                                cand_frames.add(stab_f)
+                                in_transition = False
+                                stable_run = 0
+                        else:
+                            stable_run = 0
+                    prev_vals = cur_vals
+                return sorted(f for f in cand_frames if 1 <= f <= n), transitions
+
+            def _classify_seq_gameplay(prefix: list[str]) -> int:
+                """Return 3=verified level gameplay, 2=4-way fallback, 1=1D L/R cursor only, 0=non-gameplay/menu."""
+                o0 = _read_oam(prefix)
+                if not o0:
+                    return 0
+
+                or_map = _read_oam(prefix + probe_r)
+                ol_map = _read_oam(prefix + probe_l)
+                if not or_map and not ol_map:
+                    return 0
+
+                has_oam_lr = any(
+                    sl in ol_map and 2 <= _signed_byte_delta(int(ol_map[sl]["x"]), int(or_map[sl]["x"])) <= 112
+                    for sl in or_map
+                )
+                zp_r = _read_zp(prefix + probe_r)
+                zp_l = _read_zp(prefix + probe_l)
+                has_zp_lr = any(2 <= _signed_byte_delta(zp_l[a], zp_r[a]) <= 112 for a in range(0x100))
+                if not has_oam_lr and not has_zp_lr:
+                    return 0
+
+                oi = _read_oam(prefix + probe_i)
+                if not oi:
+                    return 0
+                zp_i = _read_zp(prefix + probe_i)
+                lr_slots: list[int] = []
+                for sl in oi:
+                    if sl in or_map and sl in ol_map:
+                        dxr = _signed_byte_delta(int(oi[sl]["x"]), int(or_map[sl]["x"]))
+                        dxl = _signed_byte_delta(int(oi[sl]["x"]), int(ol_map[sl]["x"]))
+                        if 2 <= dxr <= 56 and -56 <= dxl <= -2 and max(dxr, -dxl) <= 4 * min(dxr, -dxl):
+                            lr_slots.append(sl)
+
+                zp_lr = [
+                    a
+                    for a in range(0x100)
+                    if 2 <= _signed_byte_delta(zp_i[a], zp_r[a]) <= 56
+                    and -56 <= _signed_byte_delta(zp_i[a], zp_l[a]) <= -2
+                    and max(_signed_byte_delta(zp_i[a], zp_r[a]), -_signed_byte_delta(zp_i[a], zp_l[a]))
+                    <= 4 * min(_signed_byte_delta(zp_i[a], zp_r[a]), -_signed_byte_delta(zp_i[a], zp_l[a]))
+                ]
+                if not lr_slots and not (zp_lr and len(oi) >= 2):
+                    return 0
+
+                ri = _read_ram_2kb(prefix + probe_i)
+                rr = _read_ram_2kb(prefix + probe_r)
+                rl = _read_ram_2kb(prefix + probe_l)
+                if rr == rl:
+                    return 0
+                ra = _read_ram_2kb(prefix + probe_a)
+                oa = _read_oam(prefix + probe_a)
+
+                diff_a = sum(1 for a, b in zip(ri, ra) if a != b)
+                diff_r = sum(1 for a, b in zip(ri, rr) if a != b)
+                if diff_a >= 96 or diff_r >= 96:
+                    return 0
+                if len(oi) >= 4 and (len(oa) <= len(oi) // 3 or len(oa) >= len(oi) * 2 + 4):
+                    return 0
+                if not lr_slots and diff_r >= 64:
+                    return 0
+
+                jump_check_slots = lr_slots if lr_slots else list(oi.keys())
+                if any(
+                    sl in oa and 2 <= abs(_signed_byte_delta(int(oi[sl]["y"]), int(oa[sl]["y"]))) <= 64
+                    for sl in jump_check_slots
+                ):
+                    return 3
+
+                ru = _read_ram_2kb(prefix + probe_u)
+                rd = _read_ram_2kb(prefix + probe_d)
+                diff_u = sum(1 for a, b in zip(ri, ru) if a != b)
+                diff_d = sum(1 for a, b in zip(ri, rd) if a != b)
+                if diff_u >= 96 or diff_d >= 96:
+                    return 0
+                ou = _read_oam(prefix + probe_u)
+                od = _read_oam(prefix + probe_d)
+
+                ud_slots: list[int] = []
+                for sl in jump_check_slots:
+                    if sl in ou and sl in od:
+                        dyu = _signed_byte_delta(int(oi[sl]["y"]), int(ou[sl]["y"]))
+                        dyd = _signed_byte_delta(int(oi[sl]["y"]), int(od[sl]["y"]))
+                        if -56 <= dyu <= -2 and 2 <= dyd <= 56 and max(-dyu, dyd) <= 4 * min(-dyu, dyd):
+                            ud_slots.append(sl)
+                zp_ud = [
+                    a
+                    for a in range(0x100)
+                    if -56 <= _signed_byte_delta(ri[a], ru[a]) <= -2
+                    and 2 <= _signed_byte_delta(ri[a], rd[a]) <= 56
+                    and max(-_signed_byte_delta(ri[a], ru[a]), _signed_byte_delta(ri[a], rd[a]))
+                    <= 4 * min(-_signed_byte_delta(ri[a], ru[a]), _signed_byte_delta(ri[a], rd[a]))
+                ]
+                if (lr_slots and ud_slots) or (zp_lr and zp_ud and len(oi) >= 2):
+                    return 3 if (len(oi) >= 3 or diff_a >= 2) else 2
+                if lr_slots and (len(oa) > len(oi) or 2 <= diff_a < 64):
+                    return 2
+                return 1
+
+            best_fallback: IntroReachResult | None = None
+
+            def _scan_pattern_list(plist: list[tuple[str, list[str]]]) -> IntroReachResult | None:
+                nonlocal best_fallback
+                for pname, body in plist:
+                    if not body:
+                        tier0 = _classify_seq_gameplay(["|........|", "|........|"])
+                        if tier0 >= 3:
+                            return IntroReachResult(
+                                frame=2,
+                                movie_lines=[header, "|........|", "|........|"],
+                                used_fallback=False,
+                                tier=tier0,
+                                pattern_name=pname,
+                            )
+                        if tier0 > 0 and (best_fallback is None or tier0 > best_fallback.tier):
+                            best_fallback = IntroReachResult(
+                                frame=2,
+                                movie_lines=[header, "|........|", "|........|"],
+                                used_fallback=False,
+                                tier=tier0,
+                                pattern_name=pname,
+                            )
+                        continue
+
+                    if step_frames > len(body):
+                        continue
+                    cand_frames, transitions = _detect_scene_candidates(body)
+                    if len(cand_frames) > 20:
+                        step_c = max(1, len(cand_frames) // 18)
+                        cand_frames = cand_frames[::step_c]
+                    all_transitions.extend(transitions)
+                    for cur_f in cand_frames:
+                        tier = _classify_seq_gameplay(body[:cur_f])
+                        if tier >= 3:
+                            return IntroReachResult(
+                                frame=cur_f,
+                                movie_lines=[header] + body[:cur_f],
+                                used_fallback=False,
+                                tier=tier,
+                                pattern_name=pname,
+                                scene_transitions=tuple(transitions),
+                            )
+                        if tier > 0 and (best_fallback is None or tier > best_fallback.tier):
+                            best_fallback = IntroReachResult(
+                                frame=cur_f,
+                                movie_lines=[header] + body[:cur_f],
+                                used_fallback=False,
+                                tier=tier,
+                                pattern_name=pname,
+                                scene_transitions=tuple(transitions),
+                            )
+                return None
+
+            hit_a = _scan_pattern_list(stage_a_patterns)
+            if hit_a is not None:
+                return hit_a
+            if best_fallback is not None:
+                return best_fallback
+            if stage_b_patterns:
+                hit_b = _scan_pattern_list(stage_b_patterns)
+                if hit_b is not None:
+                    return hit_b
+                if best_fallback is not None:
+                    return best_fallback
+    finally:
+        ck_zero.close()
+
     fallback_body = [("|...S....|" if i in (8, 9) else "|........|") for i in range(40)]
-    return 40, [header] + fallback_body
+    return IntroReachResult(
+        frame=40,
+        movie_lines=[header] + fallback_body,
+        used_fallback=True,
+        tier=0,
+        pattern_name="intro_fallback",
+        scene_transitions=tuple(sorted(set(all_transitions))),
+    )
+
+
+def auto_reach_gameplay(
+    adapter: ChimeraAdapter,
+    *,
+    max_intro_frames: int = 1500,
+    step_frames: int = 24,
+) -> tuple[int, list[str]]:
+    """Autonomously navigate NES title screens, menus & world maps until real gameplay physics respond."""
+    res = auto_reach_gameplay_with_status(
+        adapter,
+        max_intro_frames=max_intro_frames,
+        step_frames=step_frames,
+    )
+    return res.frame, res.movie_lines
 
 
 def _infer_room_addrs(
@@ -470,15 +810,27 @@ def _infer_room_addrs(
     if n < 30:
         return ()
 
-    # Detect screen scroll / transition frames where X or Y jumps sharply (> 96px) or zeroes.
+    # Detect screen scroll / transition frames where X or Y jumps sharply (>= 32px) or wraps,
+    # plus non-OAM WRAM room-load bursts ($0300..$07FF).
     scroll_frames: set[int] = set()
+    wram_bursts: list[int] = []
+    has_full_ram = len(frames_ram[0]) >= 0x800
     for i in range(1, n):
         for ca in (x_addr, y_addr):
-            if ca is not None and abs(frames_ram[i][ca] - frames_ram[i - 1][ca]) > 96:
+            if ca is not None and abs(frames_ram[i][ca] - frames_ram[i - 1][ca]) >= 32:
                 scroll_frames.add(i)
+        if has_full_ram:
+            wram_bursts.append(sum(1 for a in range(0x300, 0x800) if frames_ram[i][a] != frames_ram[i - 1][a]))
+    if wram_bursts:
+        med_wram = sorted(wram_bursts)[len(wram_bursts) // 2]
+        burst_thresh = max(24, int(med_wram * 1.8) + 16)
+        for idx, cnt in enumerate(wram_bursts, start=1):
+            if cnt >= burst_thresh:
+                scroll_frames.add(idx)
 
     max_changes = max(6, n // 45)
     min_plateau_req = min(60, max(12, n // 15))
+    short_rollout = n <= 150
     scored: list[tuple[float, int]] = []
     for addr in range(0x100):
         if addr in exclude or 0x0100 <= addr <= 0x01FF:
@@ -495,28 +847,49 @@ def _infer_room_addrs(
         uniq_vals = len(set(vals))
         if uniq_vals < 2:
             continue
-        # Prefer integer room/map IDs (+1/-1/small steps) over binary flags or pixel-aligned scroll offsets (multiples of 8).
+
+        # Count A->B->A value revisits (oscillating action/grounded/animation flags on a short rollout).
+        seen_runs: set[int] = {vals[0]}
+        revisit_runs = 0
+        for c in changes:
+            v = vals[c]
+            if v in seen_runs:
+                revisit_runs += 1
+            seen_runs.add(v)
+
         state_variety_ratio = (uniq_vals - 1) / max(1, len(changes))
         unit_step_ratio = sum(1 for d in deltas if 1 <= abs(d) <= 6) / max(1, len(deltas))
         small_step_ratio = sum(1 for d in deltas if 1 <= abs(d) <= 16) / max(1, len(deltas))
-        sync_hits = sum(1 for c in changes if any(abs(c - sf) <= 8 for sf in scroll_frames))
+        sync_hits = sum(1 for c in changes if any(abs(c - sf) <= 4 for sf in scroll_frames))
+        unsynced = len(changes) - sync_hits
+
         two_val_penalty = -35.0 if uniq_vals <= 2 and len(changes) >= 4 else 0.0
+        binary_unsynced_penalty = -55.0 if (set(vals) <= {0, 1} and sync_hits == 0) else 0.0
+        early_settle_penalty = -45.0 if (n >= 40 and len(changes) == 1 and changes[0] <= 15 and sync_hits == 0) else 0.0
+        revisit_penalty = (-45.0 * revisit_runs - 10.0 * unsynced) if (short_rollout and revisit_runs > 0) else 0.0
         pixel_grid_penalty = -30.0 if (uniq_vals >= 2 and all((v & 0x07) == 0 for v in vals)) else 0.0
         score = (
             unit_step_ratio * 24.0
             + small_step_ratio * 12.0
-            + sync_hits * 18.0
+            + sync_hits * 22.0
             + state_variety_ratio * 25.0
             + min(uniq_vals, 12) * 3.0
             + min(median_plateau, 300) * 0.05
             + two_val_penalty
+            + binary_unsynced_penalty
+            + early_settle_penalty
+            + revisit_penalty
             + pixel_grid_penalty
         )
-        scored.append((score, addr))
+        if score >= 15.0:
+            scored.append((score, addr))
 
     scored.sort(key=lambda item: (-item[0], item[1]))
-    # Keep top plateau variables (cap at 3 so room_tuple stays crisp and clean).
-    return tuple(addr for _, addr in scored[:3])
+    if not scored:
+        return ()
+    top_score = scored[0][0]
+    kept = [addr for sc, addr in scored[:3] if sc >= top_score * 0.60]
+    return tuple(kept)
 
 
 def auto_discover_nes_ram(
@@ -530,31 +903,71 @@ def auto_discover_nes_ram(
     """Automatically locate controller mirror, player X/Y, room IDs, velocity bounds, and NMI PPU stack PCs."""
     from retrotas.adapters.chimera_client import decode_oam
 
-    probes: dict[str, list[str]] = {
-        "idle": ["|........|"] * probe_frames,
-        "R": ["|.......R|"] * probe_frames,
-        "L": ["|......L.|"] * probe_frames,
-        "A": ["|A.......|"] * probe_frames,
-        "U": ["|....U...|"] * probe_frames,
-        "D": ["|.....D..|"] * probe_frames,
-    }
-    rams: dict[str, bytes] = {}
-    oams: dict[str, dict[int, dict[str, Any]]] = {}
-    ppu_stack_pcs: set[int] = set()
+    ram_slices = [
+        [ProbeWatch(f"r{a}", "RAM", a, 4, signed=False) for a in range(base, base + 128, 4)]
+        for base in range(0, 2048, 128)
+    ]
+    oam_slices = [
+        [ProbeWatch(f"o{a}", "OAM", a, 4, signed=False) for a in range(base, base + 128, 4)]
+        for base in range(0, 256, 128)
+    ]
 
-    for pname, seq in probes.items():
-        if pname == "idle":
-            ram, tr, _ = adapter.inspect_sequence(checkpoint, seq, trace_frames=2)
-            doms, _, _ = adapter.read_domains_at(checkpoint, seq, domains=("OAM",))
-        else:
-            tr = []
-            doms, _, _ = adapter.read_domains_at(checkpoint, seq, domains=("RAM", "OAM"))
-            ram = doms.get("RAM") or adapter.inspect_sequence(checkpoint, seq, trace_frames=-1)[0]
-        rams[pname] = ram
-        oams[pname] = {int(s["slot"]): s for s in decode_oam(doms.get("OAM", b""), only_visible=True)}
+    def _run_probe_suite(n_frames: int, *, neutral_lead: int = 0) -> tuple[dict[str, bytes], dict[str, dict[int, dict[str, Any]]]]:
+        lead = ["|........|"] * neutral_lead
+        act = max(1, n_frames - neutral_lead)
+        p_defs: dict[str, list[str]] = {
+            "idle": ["|........|"] * (neutral_lead + act),
+            "R": lead + ["|.......R|"] * act,
+            "L": lead + ["|......L.|"] * act,
+            "A": lead + ["|A.......|"] * act,
+            "U": lead + ["|....U...|"] * act,
+            "D": lead + ["|.....D..|"] * act,
+        }
+        r_out: dict[str, bytes] = {}
+        o_out: dict[str, dict[int, dict[str, Any]]] = {}
+        all_slices = ram_slices + oam_slices
+        with adapter.spawn_pool(checkpoint, workers=4) as pool:
+            for pname, seq in p_defs.items():
+                outs = pool.run_watch_slices(seq, all_slices, each_frame=False)
+                rbuf = bytearray(2048)
+                obuf = bytearray(256)
+                for out in outs:
+                    for name, val in out.watches_final.items():
+                        packed = struct.pack("<I", val & 0xFFFFFFFF)
+                        if name.startswith("r"):
+                            a = int(name[1:])
+                            rbuf[a : a + 4] = packed
+                        elif name.startswith("o"):
+                            a = int(name[1:])
+                            obuf[a : a + 4] = packed
+                r_out[pname] = bytes(rbuf)
+                o_out[pname] = {int(s["slot"]): s for s in decode_oam(bytes(obuf), only_visible=True)}
+        _, tr, _ = adapter.inspect_sequence(checkpoint, p_defs["idle"], trace_frames=2)
         for step in tr:
             if 0 < step.sp < 0x40 and step.pc >= 0x8000:
                 ppu_stack_pcs.add(step.pc)
+        return r_out, o_out
+
+    def _find_player_slot(o_map: dict[str, dict[int, dict[str, Any]]]) -> tuple[int | None, int, int, int]:
+        slot: int | None = None
+        best_sc = -1.0
+        dr_best, dl_best, da_best = 0, 0, 0
+        for sl, s0 in o_map["idle"].items():
+            if sl in o_map["R"] and sl in o_map["L"]:
+                dxr = _signed_byte_delta(int(s0["x"]), int(o_map["R"][sl]["x"]))
+                dxl = _signed_byte_delta(int(s0["x"]), int(o_map["L"][sl]["x"]))
+                if 2 <= dxr <= 48 and -48 <= dxl <= -2:
+                    dya = _signed_byte_delta(int(s0["y"]), int(o_map["A"][sl]["y"])) if sl in o_map["A"] else 0
+                    sc = float(dxr - dxl) + abs(dya) * 0.5
+                    if sc > best_sc:
+                        best_sc = sc
+                        slot = sl
+                        dr_best, dl_best, da_best = dxr, dxl, dya
+        return slot, dr_best, dl_best, da_best
+
+    ppu_stack_pcs: set[int] = set()
+    eff_probe_frames = probe_frames
+    rams, oams = _run_probe_suite(probe_frames, neutral_lead=0)
 
     # 1. Controller mirror ZP finder via 1-frame isolated button holds.
     pad_a, _, _ = adapter.inspect_sequence(checkpoint, ["|A.......|"], trace_frames=-1)
@@ -571,22 +984,15 @@ def auto_discover_nes_ram(
             break
 
     # 2. Identify active player OAM slot via horizontal opposition (R moves right, L moves left).
-    player_slot: int | None = None
-    best_oam_score = -1.0
-    oam_dr = 0
-    oam_dl = 0
-    oam_da = 0
-    for sl, s0 in oams["idle"].items():
-        if sl in oams["R"] and sl in oams["L"]:
-            dxr = _signed_byte_delta(int(s0["x"]), int(oams["R"][sl]["x"]))
-            dxl = _signed_byte_delta(int(s0["x"]), int(oams["L"][sl]["x"]))
-            if 2 <= dxr <= 48 and -48 <= dxl <= -2:
-                dya = _signed_byte_delta(int(s0["y"]), int(oams["A"][sl]["y"])) if sl in oams["A"] else 0
-                sc = float(dxr - dxl) + abs(dya) * 0.5
-                if sc > best_oam_score:
-                    best_oam_score = sc
-                    player_slot = sl
-                    oam_dr, oam_dl, oam_da = dxr, dxl, dya
+    # Retry with a 16-frame window (2 neutral release frames + 14 active) when inertia/landing hides motion in 8 frames.
+    player_slot, oam_dr, oam_dl, oam_da = _find_player_slot(oams)
+    if player_slot is None and probe_frames < 16:
+        rams_16, oams_16 = _run_probe_suite(16, neutral_lead=2)
+        slot_16, dr_16, dl_16, da_16 = _find_player_slot(oams_16)
+        if slot_16 is not None:
+            rams, oams = rams_16, oams_16
+            player_slot, oam_dr, oam_dl, oam_da = slot_16, dr_16, dl_16, da_16
+            eff_probe_frames = 16
 
     # 3. Locate player_x_addr (prefer Zero Page < $100 over shadow OAM pages $0200..$07FF).
     idle_ram = rams["idle"]
@@ -651,8 +1057,8 @@ def auto_discover_nes_ram(
                 ppu_stack_pcs.add(step.pc)
 
     room_addrs: tuple[int, ...] = ()
-    normal_max_dx = max(4, max(abs(oam_dr), abs(oam_dl), 6) // max(1, probe_frames // 4))
-    normal_max_dy = max(4, max(abs(oam_da), 6) // max(1, probe_frames // 4))
+    normal_max_dx = max(4, max(abs(oam_dr), abs(oam_dl), 6) // max(1, eff_probe_frames // 4))
+    normal_max_dy = max(4, max(abs(oam_da), 6) // max(1, eff_probe_frames // 4))
 
     if tl and len(tl) >= 20:
         # Refine player_y_addr against timeline smoothness & continuous pixel span (reject discrete 4-value mode flags).

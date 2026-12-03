@@ -1,0 +1,48 @@
+{
+  "rom": ".build/bench-roms/wrong-warp.nes",
+  "v3_baseline_ms": {
+    "spawn_pool_4": 566.4,
+    "pool_4_batch48_total": 628.1,
+    "inspect_sequence_trace24": 808.5,
+    "inspect_sequence_ram_only": 145.8,
+    "capture_full_ram_timeline_24": 282.1,
+    "read_domains_at_none": 192.4
+  },
+  "v4_stage2_ms": {
+    "create_checkpoint_f10": 353.89,
+    "cold4_parallel_spawn": 155.91,
+    "cold4_batch48_exec": 58.75,
+    "auto1_workers": 1,
+    "auto1_spawn": 139.15,
+    "auto1_batch24_exec": 114.67,
+    "warm_first_spawn": 155.82,
+    "warm_reuse_spawn": 0.26,
+    "warm_reuse_batch48_exec": 57.92,
+    "warm_reuse_total_48": 58.18,
+    "advance_checkpoint_24f": 311.8,
+    "adv_parent_reuse_spawn": 0.12,
+    "adv_parent_reuse_batch24": 39.08,
+    "inspect_sequence_trace24": 306.15,
+    "inspect_sequence_ram_only": 24.72,
+    "capture_full_ram_timeline_24": 33.24,
+    "read_domains_at_none": 18.88,
+    "auto_discover_nes_ram": 784.99
+  },
+  "speedup_vs_v3": {
+    "warm_pool_48trials_x": 10.8,
+    "cold4_spawn_x": 3.63,
+    "inspect_sequence_trace24_x": 2.64,
+    "inspect_sequence_ram_only_x": 5.9,
+    "timeline24_x": 8.49,
+    "read_domains_none_x": 10.19
+  },
+  "parity": {
+    "batch_parity_ok": true,
+    "ram_trace_eq_ram_only": true,
+    "ram_timeline_final_eq": true,
+    "trace_steps": 10000,
+    "regs_pc": "0xC043",
+    "oam_bytes": 256,
+    "player_x_addr": 16
+  }
+}

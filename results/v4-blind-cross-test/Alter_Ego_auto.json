@@ -1,0 +1,2761 @@
+{
+  "elapsed_sec": 72.989,
+  "intro_frames_skipped": 264,
+  "intro_fallback": false,
+  "intro_pattern": "periodic_start_a",
+  "scene_transitions": [
+    4,
+    23,
+    28,
+    33,
+    38,
+    63,
+    68,
+    72,
+    83,
+    88,
+    93,
+    97,
+    172,
+    177,
+    181,
+    186,
+    191,
+    202,
+    206,
+    211,
+    216,
+    302,
+    355,
+    398,
+    454
+  ],
+  "gameplay_reached": true,
+  "ram_map": {
+    "controller_addr": 4,
+    "player_oam_slot": 60,
+    "player_x_addr": 1569,
+    "player_y_addr": 34,
+    "x_vel_addr": 5,
+    "y_vel_addr": null,
+    "room_addrs": [],
+    "normal_max_dx": 4,
+    "normal_max_dy": 50,
+    "player_x_hi_addr": null,
+    "ppu_stack_pcs": [],
+    "x_candidates": [
+      1569
+    ],
+    "y_candidates": [
+      34,
+      41,
+      35,
+      9,
+      25,
+      21,
+      1711,
+      515
+    ],
+    "detail": {
+      "oam_dx_R": 5,
+      "oam_dx_L": -5,
+      "oam_dy_A": 0,
+      "timeline_frames": 64
+    },
+    "controller_hex": "0x0004",
+    "player_x_hex": "0x0621",
+    "player_x_hi_hex": null,
+    "player_y_hex": "0x0022",
+    "room_addrs_hex": [],
+    "ppu_stack_pcs_count": 0
+  },
+  "waves_completed": 3,
+  "wave_summaries": [
+    {
+      "wave": 0,
+      "frontier_frames": [
+        288,
+        288,
+        288
+      ],
+      "frontier_rooms": [
+        [],
+        [],
+        []
+      ],
+      "frontier_world_x": [
+        212,
+        192,
+        172
+      ],
+      "discoveries_so_far": 0
+    },
+    {
+      "wave": 1,
+      "frontier_frames": [
+        312,
+        312,
+        312
+      ],
+      "frontier_rooms": [
+        [],
+        [],
+        []
+      ],
+      "frontier_world_x": [
+        232,
+        184,
+        216
+      ],
+      "discoveries_so_far": 8
+    },
+    {
+      "wave": 2,
+      "frontier_frames": [
+        336,
+        336,
+        336
+      ],
+      "frontier_rooms": [
+        [],
+        [],
+        []
+      ],
+      "frontier_world_x": [
+        204,
+        240,
+        232
+      ],
+      "discoveries_so_far": 8
+    }
+  ],
+  "confirmed_discoveries_count": 8,
+  "discoveries": [
+    {
+      "tier": "TIER-2 NEW_TECH_OR_CLIP",
+      "title": "Verified Tech / Clip / Sequence Anomaly (velocity_or_coord_jump (f15): Same-room X jumped 192->73 (delta=119 > limit=10))",
+      "mechanism_explanation": "Controller sequence (24f) triggered memory_corruption_primitive with RAM changes [$0004:0->128, $0005:0->128, $0016:0->128, $0017:0->128] -> TIER-2 NEW_TECH_OR_CLIP (10/10 cold runs identical (sha256=9f0bf86e0288)).",
+      "bank_index": null,
+      "pc": null,
+      "flaw_kind": null,
+      "target_ram": null,
+      "net_timesave_frames": null,
+      "rta_window": [],
+      "ace_tier": "memory_corruption_primitive",
+      "cold_verified": true,
+      "cold_detail": "10/10 cold runs identical (sha256=9f0bf86e0288)",
+      "trigger_inputs": [
+        "|.......R|",
+        "|.......R|",
+        "|.......R|",
+        "|.......R|",
+        "|.......R|",
+        "|.......R|",
+        "|.......R|",
+        "|.......R|",
+        "|.......R|",
+        "|.......R|",
+        "|.......R|",
+        "|.......R|",
+        "|.......R|",
+        "|.......R|",
+        "|.......R|",
+        "|.......R|",
+        "|.......R|",
+        "|.......R|",
+        "|.......R|",
+        "|.......R|",
+        "|.......R|",
+        "|.......R|",
+        "|.......R|",
+        "|.......R|"
+      ],
+      "evidence": {
+        "progress": {
+          "triggered": true,
+          "reasons": [
+            "velocity_or_coord_jump (f15): Same-room X jumped 192->73 (delta=119 > limit=10)"
+          ],
+          "progress_addrs": [
+            "$0004",
+            "$0005",
+            "$0016",
+            "$0017",
+            "$02F2",
+            "$02F6",
+            "$0623",
+            "$0624"
+          ],
+          "likely_death_or_softlock": false
+        },
+        "ace": {
+          "ace_tier": "memory_corruption_primitive",
+          "non_rom_pcs": [],
+          "new_prg_pcs_count": 33,
+          "stack_anomalies": [],
+          "oam_diffs_count": 14,
+          "constant_ram_corruptions": [
+            "$0004:0->128",
+            "$0005:0->128",
+            "$0016:0->128",
+            "$0017:0->128",
+            "$018B:0->239",
+            "$018C:0->199",
+            "$0198:0->15",
+            "$02F2:1->65",
+            "$02F6:1->65",
+            "$0623:0->2",
+            "$0624:8->7",
+            "$0627:1->65",
+            "$0628:1->65"
+          ],
+          "matched_static_flaws": [
+            {
+              "flaw_id": "flaw_b0_83d1_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x83D1",
+              "bank": 0,
+              "target_ram": "0x0017",
+              "jmp_target": null,
+              "touched_ram": true,
+              "touched_pc": false,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_8878_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x8878",
+              "bank": 0,
+              "target_ram": "0x0100",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_887c_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x887C",
+              "bank": 0,
+              "target_ram": "0x0104",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a08_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A08",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a11_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A11",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a17_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A17",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a1d_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A1D",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a2c_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A2C",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a32_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A32",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a3b_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A3B",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a41_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A41",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a7c_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A7C",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a82_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A82",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a88_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A88",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a97_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A97",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            }
+          ],
+          "anomalies": [
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0004 written: 0 -> 128"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0005 written: 0 -> 128"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0016 written: 0 -> 128"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0017 written: 0 -> 128"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $02F2 written: 1 -> 65"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $02F6 written: 1 -> 65"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0623 written: 0 -> 2"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0624 written: 8 -> 7"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0627 written: 1 -> 65"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0628 written: 1 -> 65"
+            },
+            {
+              "kind": "new_code_coverage",
+              "severity": "info",
+              "desc": "33 new PRG PCs reached (first $8442)"
+            }
+          ],
+          "cold_verified": null,
+          "cold_detail": ""
+        },
+        "wr": null,
+        "wave": 1,
+        "macro": "R",
+        "anchor_frame": 288,
+        "clip_events": [
+          {
+            "kind": "velocity_or_coord_jump",
+            "frame": 15,
+            "desc": "Same-room X jumped 192->73 (delta=119 > limit=10)",
+            "details": {
+              "axis": "x",
+              "prev": 192,
+              "after": 73,
+              "delta": 119,
+              "limit": 10
+            }
+          }
+        ],
+        "socd_used": false
+      }
+    },
+    {
+      "tier": "TIER-2 NEW_TECH_OR_CLIP",
+      "title": "Verified Tech / Clip / Sequence Anomaly (velocity_or_coord_jump (f15): Same-room X jumped 192->73 (delta=119 > limit=10))",
+      "mechanism_explanation": "Controller sequence (24f) triggered memory_corruption_primitive with RAM changes [$0004:0->129, $0005:0->129, $0016:0->129, $0017:0->129] -> TIER-2 NEW_TECH_OR_CLIP (10/10 cold runs identical (sha256=374740142c6f)).",
+      "bank_index": null,
+      "pc": null,
+      "flaw_kind": null,
+      "target_ram": null,
+      "net_timesave_frames": null,
+      "rta_window": [],
+      "ace_tier": "memory_corruption_primitive",
+      "cold_verified": true,
+      "cold_detail": "10/10 cold runs identical (sha256=374740142c6f)",
+      "trigger_inputs": [
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|",
+        "|A......R|"
+      ],
+      "evidence": {
+        "progress": {
+          "triggered": true,
+          "reasons": [
+            "velocity_or_coord_jump (f15): Same-room X jumped 192->73 (delta=119 > limit=10)"
+          ],
+          "progress_addrs": [
+            "$0004",
+            "$0005",
+            "$0016",
+            "$0017",
+            "$02F2",
+            "$02F6",
+            "$0623",
+            "$0624"
+          ],
+          "likely_death_or_softlock": false
+        },
+        "ace": {
+          "ace_tier": "memory_corruption_primitive",
+          "non_rom_pcs": [],
+          "new_prg_pcs_count": 33,
+          "stack_anomalies": [],
+          "oam_diffs_count": 14,
+          "constant_ram_corruptions": [
+            "$0004:0->129",
+            "$0005:0->129",
+            "$0016:0->129",
+            "$0017:0->129",
+            "$018B:0->239",
+            "$018C:0->199",
+            "$0198:0->15",
+            "$02F2:1->65",
+            "$02F6:1->65",
+            "$0623:0->2",
+            "$0624:8->7",
+            "$0627:1->65",
+            "$0628:1->65"
+          ],
+          "matched_static_flaws": [
+            {
+              "flaw_id": "flaw_b0_83d1_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x83D1",
+              "bank": 0,
+              "target_ram": "0x0017",
+              "jmp_target": null,
+              "touched_ram": true,
+              "touched_pc": false,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_8878_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x8878",
+              "bank": 0,
+              "target_ram": "0x0100",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_887c_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x887C",
+              "bank": 0,
+              "target_ram": "0x0104",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a08_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A08",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a11_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A11",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a17_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A17",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a1d_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A1D",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a2c_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A2C",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a32_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A32",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a3b_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A3B",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a41_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A41",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a7c_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A7C",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a82_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A82",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a88_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A88",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a97_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A97",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            }
+          ],
+          "anomalies": [
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0004 written: 0 -> 129"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0005 written: 0 -> 129"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0016 written: 0 -> 129"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0017 written: 0 -> 129"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $02F2 written: 1 -> 65"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $02F6 written: 1 -> 65"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0623 written: 0 -> 2"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0624 written: 8 -> 7"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0627 written: 1 -> 65"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0628 written: 1 -> 65"
+            },
+            {
+              "kind": "new_code_coverage",
+              "severity": "info",
+              "desc": "33 new PRG PCs reached (first $8442)"
+            }
+          ],
+          "cold_verified": null,
+          "cold_detail": ""
+        },
+        "wr": null,
+        "wave": 1,
+        "macro": "RA",
+        "anchor_frame": 288,
+        "clip_events": [
+          {
+            "kind": "velocity_or_coord_jump",
+            "frame": 15,
+            "desc": "Same-room X jumped 192->73 (delta=119 > limit=10)",
+            "details": {
+              "axis": "x",
+              "prev": 192,
+              "after": 73,
+              "delta": 119,
+              "limit": 10
+            }
+          }
+        ],
+        "socd_used": false
+      }
+    },
+    {
+      "tier": "TIER-2 NEW_TECH_OR_CLIP",
+      "title": "Verified Tech / Clip / Sequence Anomaly (velocity_or_coord_jump (f15): Same-room X jumped 192->73 (delta=119 > limit=10))",
+      "mechanism_explanation": "Controller sequence (24f) triggered memory_corruption_primitive with RAM changes [$0004:0->130, $0005:0->130, $0016:0->130, $0017:0->130] -> TIER-2 NEW_TECH_OR_CLIP (10/10 cold runs identical (sha256=7f1b0995d434)).",
+      "bank_index": null,
+      "pc": null,
+      "flaw_kind": null,
+      "target_ram": null,
+      "net_timesave_frames": null,
+      "rta_window": [],
+      "ace_tier": "memory_corruption_primitive",
+      "cold_verified": true,
+      "cold_detail": "10/10 cold runs identical (sha256=7f1b0995d434)",
+      "trigger_inputs": [
+        "|.B.....R|",
+        "|.B.....R|",
+        "|.B.....R|",
+        "|.B.....R|",
+        "|.B.....R|",
+        "|.B.....R|",
+        "|.B.....R|",
+        "|.B.....R|",
+        "|.B.....R|",
+        "|.B.....R|",
+        "|.B.....R|",
+        "|.B.....R|",
+        "|.B.....R|",
+        "|.B.....R|",
+        "|.B.....R|",
+        "|.B.....R|",
+        "|.B.....R|",
+        "|.B.....R|",
+        "|.B.....R|",
+        "|.B.....R|",
+        "|.B.....R|",
+        "|.B.....R|",
+        "|.B.....R|",
+        "|.B.....R|"
+      ],
+      "evidence": {
+        "progress": {
+          "triggered": true,
+          "reasons": [
+            "velocity_or_coord_jump (f15): Same-room X jumped 192->73 (delta=119 > limit=10)"
+          ],
+          "progress_addrs": [
+            "$0004",
+            "$0005",
+            "$0016",
+            "$0017",
+            "$02F2",
+            "$02F6",
+            "$0623",
+            "$0624"
+          ],
+          "likely_death_or_softlock": false
+        },
+        "ace": {
+          "ace_tier": "memory_corruption_primitive",
+          "non_rom_pcs": [],
+          "new_prg_pcs_count": 33,
+          "stack_anomalies": [],
+          "oam_diffs_count": 14,
+          "constant_ram_corruptions": [
+            "$0004:0->130",
+            "$0005:0->130",
+            "$0016:0->130",
+            "$0017:0->130",
+            "$018B:0->239",
+            "$018C:0->199",
+            "$0198:0->15",
+            "$02F2:1->65",
+            "$02F6:1->65",
+            "$0623:0->2",
+            "$0624:8->7",
+            "$0627:1->65",
+            "$0628:1->65"
+          ],
+          "matched_static_flaws": [
+            {
+              "flaw_id": "flaw_b0_83d1_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x83D1",
+              "bank": 0,
+              "target_ram": "0x0017",
+              "jmp_target": null,
+              "touched_ram": true,
+              "touched_pc": false,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_8878_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x8878",
+              "bank": 0,
+              "target_ram": "0x0100",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_887c_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x887C",
+              "bank": 0,
+              "target_ram": "0x0104",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a08_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A08",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a11_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A11",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a17_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A17",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a1d_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A1D",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a2c_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A2C",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a32_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A32",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a3b_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A3B",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a41_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A41",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a7c_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A7C",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a82_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A82",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a88_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A88",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a97_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A97",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            }
+          ],
+          "anomalies": [
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0004 written: 0 -> 130"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0005 written: 0 -> 130"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0016 written: 0 -> 130"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0017 written: 0 -> 130"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $02F2 written: 1 -> 65"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $02F6 written: 1 -> 65"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0623 written: 0 -> 2"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0624 written: 8 -> 7"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0627 written: 1 -> 65"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0628 written: 1 -> 65"
+            },
+            {
+              "kind": "new_code_coverage",
+              "severity": "info",
+              "desc": "33 new PRG PCs reached (first $8442)"
+            }
+          ],
+          "cold_verified": null,
+          "cold_detail": ""
+        },
+        "wr": null,
+        "wave": 1,
+        "macro": "BR",
+        "anchor_frame": 288,
+        "clip_events": [
+          {
+            "kind": "velocity_or_coord_jump",
+            "frame": 15,
+            "desc": "Same-room X jumped 192->73 (delta=119 > limit=10)",
+            "details": {
+              "axis": "x",
+              "prev": 192,
+              "after": 73,
+              "delta": 119,
+              "limit": 10
+            }
+          }
+        ],
+        "socd_used": false
+      }
+    },
+    {
+      "tier": "TIER-2 NEW_TECH_OR_CLIP",
+      "title": "Verified Tech / Clip / Sequence Anomaly (velocity_or_coord_jump (f15): Same-room X jumped 192->73 (delta=119 > limit=10))",
+      "mechanism_explanation": "Controller sequence (24f) triggered memory_corruption_primitive with RAM changes [$0004:0->131, $0005:0->131, $0016:0->131, $0017:0->131] -> TIER-2 NEW_TECH_OR_CLIP (10/10 cold runs identical (sha256=259b77bdfb29)).",
+      "bank_index": null,
+      "pc": null,
+      "flaw_kind": null,
+      "target_ram": null,
+      "net_timesave_frames": null,
+      "rta_window": [],
+      "ace_tier": "memory_corruption_primitive",
+      "cold_verified": true,
+      "cold_detail": "10/10 cold runs identical (sha256=259b77bdfb29)",
+      "trigger_inputs": [
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|",
+        "|AB.....R|"
+      ],
+      "evidence": {
+        "progress": {
+          "triggered": true,
+          "reasons": [
+            "velocity_or_coord_jump (f15): Same-room X jumped 192->73 (delta=119 > limit=10)"
+          ],
+          "progress_addrs": [
+            "$0004",
+            "$0005",
+            "$0016",
+            "$0017",
+            "$02F2",
+            "$02F6",
+            "$0623",
+            "$0624"
+          ],
+          "likely_death_or_softlock": false
+        },
+        "ace": {
+          "ace_tier": "memory_corruption_primitive",
+          "non_rom_pcs": [],
+          "new_prg_pcs_count": 33,
+          "stack_anomalies": [],
+          "oam_diffs_count": 14,
+          "constant_ram_corruptions": [
+            "$0004:0->131",
+            "$0005:0->131",
+            "$0016:0->131",
+            "$0017:0->131",
+            "$018B:0->239",
+            "$018C:0->199",
+            "$0198:0->15",
+            "$02F2:1->65",
+            "$02F6:1->65",
+            "$0623:0->2",
+            "$0624:8->7",
+            "$0627:1->65",
+            "$0628:1->65"
+          ],
+          "matched_static_flaws": [
+            {
+              "flaw_id": "flaw_b0_83d1_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x83D1",
+              "bank": 0,
+              "target_ram": "0x0017",
+              "jmp_target": null,
+              "touched_ram": true,
+              "touched_pc": false,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_8878_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x8878",
+              "bank": 0,
+              "target_ram": "0x0100",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_887c_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x887C",
+              "bank": 0,
+              "target_ram": "0x0104",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a08_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A08",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a11_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A11",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a17_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A17",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a1d_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A1D",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a2c_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A2C",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a32_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A32",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a3b_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A3B",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a41_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A41",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a7c_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A7C",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a82_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A82",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a88_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A88",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a97_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A97",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            }
+          ],
+          "anomalies": [
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0004 written: 0 -> 131"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0005 written: 0 -> 131"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0016 written: 0 -> 131"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0017 written: 0 -> 131"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $02F2 written: 1 -> 65"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $02F6 written: 1 -> 65"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0623 written: 0 -> 2"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0624 written: 8 -> 7"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0627 written: 1 -> 65"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0628 written: 1 -> 65"
+            },
+            {
+              "kind": "new_code_coverage",
+              "severity": "info",
+              "desc": "33 new PRG PCs reached (first $8442)"
+            }
+          ],
+          "cold_verified": null,
+          "cold_detail": ""
+        },
+        "wr": null,
+        "wave": 1,
+        "macro": "BRA",
+        "anchor_frame": 288,
+        "clip_events": [
+          {
+            "kind": "velocity_or_coord_jump",
+            "frame": 15,
+            "desc": "Same-room X jumped 192->73 (delta=119 > limit=10)",
+            "details": {
+              "axis": "x",
+              "prev": 192,
+              "after": 73,
+              "delta": 119,
+              "limit": 10
+            }
+          }
+        ],
+        "socd_used": false
+      }
+    },
+    {
+      "tier": "TIER-2 NEW_TECH_OR_CLIP",
+      "title": "Verified Tech / Clip / Sequence Anomaly (velocity_or_coord_jump (f15): Same-room X jumped 192->71 (delta=121 > limit=10))",
+      "mechanism_explanation": "Controller sequence (24f) triggered memory_corruption_primitive with RAM changes [$0004:0->64, $0005:0->64, $0016:0->64, $0017:0->64] -> TIER-2 NEW_TECH_OR_CLIP (10/10 cold runs identical (sha256=77325919ad60)).",
+      "bank_index": null,
+      "pc": null,
+      "flaw_kind": null,
+      "target_ram": null,
+      "net_timesave_frames": null,
+      "rta_window": [],
+      "ace_tier": "memory_corruption_primitive",
+      "cold_verified": true,
+      "cold_detail": "10/10 cold runs identical (sha256=77325919ad60)",
+      "trigger_inputs": [
+        "|......L.|",
+        "|......L.|",
+        "|......L.|",
+        "|......L.|",
+        "|......L.|",
+        "|......L.|",
+        "|......L.|",
+        "|......L.|",
+        "|......L.|",
+        "|......L.|",
+        "|......L.|",
+        "|......L.|",
+        "|......L.|",
+        "|......L.|",
+        "|......L.|",
+        "|......L.|",
+        "|......L.|",
+        "|......L.|",
+        "|......L.|",
+        "|......L.|",
+        "|......L.|",
+        "|......L.|",
+        "|......L.|",
+        "|......L.|"
+      ],
+      "evidence": {
+        "progress": {
+          "triggered": true,
+          "reasons": [
+            "velocity_or_coord_jump (f15): Same-room X jumped 192->71 (delta=121 > limit=10)"
+          ],
+          "progress_addrs": [
+            "$0004",
+            "$0005",
+            "$0016",
+            "$0017",
+            "$0623",
+            "$0624"
+          ],
+          "likely_death_or_softlock": false
+        },
+        "ace": {
+          "ace_tier": "memory_corruption_primitive",
+          "non_rom_pcs": [],
+          "new_prg_pcs_count": 56,
+          "stack_anomalies": [],
+          "oam_diffs_count": 12,
+          "constant_ram_corruptions": [
+            "$0004:0->64",
+            "$0005:0->64",
+            "$0016:0->64",
+            "$0017:0->64",
+            "$018B:0->239",
+            "$018C:0->199",
+            "$0198:0->15",
+            "$0623:0->1",
+            "$0624:8->7"
+          ],
+          "matched_static_flaws": [
+            {
+              "flaw_id": "flaw_b0_83d1_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x83D1",
+              "bank": 0,
+              "target_ram": "0x0017",
+              "jmp_target": null,
+              "touched_ram": true,
+              "touched_pc": false,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_8878_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x8878",
+              "bank": 0,
+              "target_ram": "0x0100",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_887c_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x887C",
+              "bank": 0,
+              "target_ram": "0x0104",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a08_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A08",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a11_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A11",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a17_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A17",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a1d_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A1D",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a2c_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A2C",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a32_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A32",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a3b_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A3B",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a41_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A41",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a7c_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A7C",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a82_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A82",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a88_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A88",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a97_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A97",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            }
+          ],
+          "anomalies": [
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0004 written: 0 -> 64"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0005 written: 0 -> 64"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0016 written: 0 -> 64"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0017 written: 0 -> 64"
+            },
+            {
+              "kind": "range_outlier",
+              "severity": "warning",
+              "desc": "RAM $02F3=56 outside normal [64, 108]"
+            },
+            {
+              "kind": "range_outlier",
+              "severity": "warning",
+              "desc": "RAM $02F7=56 outside normal [64, 108]"
+            },
+            {
+              "kind": "range_outlier",
+              "severity": "warning",
+              "desc": "RAM $02FB=192 outside normal [140, 184]"
+            },
+            {
+              "kind": "range_outlier",
+              "severity": "warning",
+              "desc": "RAM $02FF=192 outside normal [140, 184]"
+            },
+            {
+              "kind": "range_outlier",
+              "severity": "warning",
+              "desc": "RAM $0619=55 outside normal [64, 104]"
+            },
+            {
+              "kind": "range_outlier",
+              "severity": "warning",
+              "desc": "RAM $061B=192 outside normal [144, 184]"
+            },
+            {
+              "kind": "range_outlier",
+              "severity": "warning",
+              "desc": "RAM $0621=63 outside normal [72, 192]"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0623 written: 0 -> 1"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0624 written: 8 -> 7"
+            },
+            {
+              "kind": "new_code_coverage",
+              "severity": "info",
+              "desc": "56 new PRG PCs reached (first $8442)"
+            }
+          ],
+          "cold_verified": null,
+          "cold_detail": ""
+        },
+        "wr": null,
+        "wave": 1,
+        "macro": "L",
+        "anchor_frame": 288,
+        "clip_events": [
+          {
+            "kind": "velocity_or_coord_jump",
+            "frame": 15,
+            "desc": "Same-room X jumped 192->71 (delta=121 > limit=10)",
+            "details": {
+              "axis": "x",
+              "prev": 192,
+              "after": 71,
+              "delta": 121,
+              "limit": 10
+            }
+          }
+        ],
+        "socd_used": false
+      }
+    },
+    {
+      "tier": "TIER-2 NEW_TECH_OR_CLIP",
+      "title": "Verified Tech / Clip / Sequence Anomaly (velocity_or_coord_jump (f15): Same-room X jumped 192->71 (delta=121 > limit=10))",
+      "mechanism_explanation": "Controller sequence (24f) triggered memory_corruption_primitive with RAM changes [$0004:0->65, $0005:0->65, $0016:0->65, $0017:0->65] -> TIER-2 NEW_TECH_OR_CLIP (10/10 cold runs identical (sha256=8f5ef91f1012)).",
+      "bank_index": null,
+      "pc": null,
+      "flaw_kind": null,
+      "target_ram": null,
+      "net_timesave_frames": null,
+      "rta_window": [],
+      "ace_tier": "memory_corruption_primitive",
+      "cold_verified": true,
+      "cold_detail": "10/10 cold runs identical (sha256=8f5ef91f1012)",
+      "trigger_inputs": [
+        "|A.....L.|",
+        "|A.....L.|",
+        "|A.....L.|",
+        "|A.....L.|",
+        "|A.....L.|",
+        "|A.....L.|",
+        "|A.....L.|",
+        "|A.....L.|",
+        "|A.....L.|",
+        "|A.....L.|",
+        "|A.....L.|",
+        "|A.....L.|",
+        "|A.....L.|",
+        "|A.....L.|",
+        "|A.....L.|",
+        "|A.....L.|",
+        "|A.....L.|",
+        "|A.....L.|",
+        "|A.....L.|",
+        "|A.....L.|",
+        "|A.....L.|",
+        "|A.....L.|",
+        "|A.....L.|",
+        "|A.....L.|"
+      ],
+      "evidence": {
+        "progress": {
+          "triggered": true,
+          "reasons": [
+            "velocity_or_coord_jump (f15): Same-room X jumped 192->71 (delta=121 > limit=10)"
+          ],
+          "progress_addrs": [
+            "$0004",
+            "$0005",
+            "$0016",
+            "$0017",
+            "$0623",
+            "$0624"
+          ],
+          "likely_death_or_softlock": false
+        },
+        "ace": {
+          "ace_tier": "memory_corruption_primitive",
+          "non_rom_pcs": [],
+          "new_prg_pcs_count": 56,
+          "stack_anomalies": [],
+          "oam_diffs_count": 12,
+          "constant_ram_corruptions": [
+            "$0004:0->65",
+            "$0005:0->65",
+            "$0016:0->65",
+            "$0017:0->65",
+            "$018B:0->239",
+            "$018C:0->199",
+            "$0198:0->15",
+            "$0623:0->1",
+            "$0624:8->7"
+          ],
+          "matched_static_flaws": [
+            {
+              "flaw_id": "flaw_b0_83d1_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x83D1",
+              "bank": 0,
+              "target_ram": "0x0017",
+              "jmp_target": null,
+              "touched_ram": true,
+              "touched_pc": false,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_8878_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x8878",
+              "bank": 0,
+              "target_ram": "0x0100",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_887c_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x887C",
+              "bank": 0,
+              "target_ram": "0x0104",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a08_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A08",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a11_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A11",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a17_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A17",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a1d_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A1D",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a2c_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A2C",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a32_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A32",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a3b_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A3B",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a41_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A41",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a7c_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A7C",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a82_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A82",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a88_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A88",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a97_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A97",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            }
+          ],
+          "anomalies": [
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0004 written: 0 -> 65"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0005 written: 0 -> 65"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0016 written: 0 -> 65"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0017 written: 0 -> 65"
+            },
+            {
+              "kind": "range_outlier",
+              "severity": "warning",
+              "desc": "RAM $02F3=56 outside normal [64, 108]"
+            },
+            {
+              "kind": "range_outlier",
+              "severity": "warning",
+              "desc": "RAM $02F7=56 outside normal [64, 108]"
+            },
+            {
+              "kind": "range_outlier",
+              "severity": "warning",
+              "desc": "RAM $02FB=192 outside normal [140, 184]"
+            },
+            {
+              "kind": "range_outlier",
+              "severity": "warning",
+              "desc": "RAM $02FF=192 outside normal [140, 184]"
+            },
+            {
+              "kind": "range_outlier",
+              "severity": "warning",
+              "desc": "RAM $0619=55 outside normal [64, 104]"
+            },
+            {
+              "kind": "range_outlier",
+              "severity": "warning",
+              "desc": "RAM $061B=192 outside normal [144, 184]"
+            },
+            {
+              "kind": "range_outlier",
+              "severity": "warning",
+              "desc": "RAM $0621=63 outside normal [72, 192]"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0623 written: 0 -> 1"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0624 written: 8 -> 7"
+            },
+            {
+              "kind": "new_code_coverage",
+              "severity": "info",
+              "desc": "56 new PRG PCs reached (first $8442)"
+            }
+          ],
+          "cold_verified": null,
+          "cold_detail": ""
+        },
+        "wr": null,
+        "wave": 1,
+        "macro": "LA",
+        "anchor_frame": 288,
+        "clip_events": [
+          {
+            "kind": "velocity_or_coord_jump",
+            "frame": 15,
+            "desc": "Same-room X jumped 192->71 (delta=121 > limit=10)",
+            "details": {
+              "axis": "x",
+              "prev": 192,
+              "after": 71,
+              "delta": 121,
+              "limit": 10
+            }
+          }
+        ],
+        "socd_used": false
+      }
+    },
+    {
+      "tier": "TIER-2 NEW_TECH_OR_CLIP",
+      "title": "Verified Tech / Clip / Sequence Anomaly (velocity_or_coord_jump (f15): Same-room X jumped 192->73 (delta=119 > limit=10))",
+      "mechanism_explanation": "Controller sequence (24f) triggered memory_corruption_primitive with RAM changes [$0004:0->160, $0005:0->160, $0016:0->160, $0017:0->160] -> TIER-2 NEW_TECH_OR_CLIP (10/10 cold runs identical (sha256=b00be1a3c544)).",
+      "bank_index": null,
+      "pc": null,
+      "flaw_kind": null,
+      "target_ram": null,
+      "net_timesave_frames": null,
+      "rta_window": [],
+      "ace_tier": "memory_corruption_primitive",
+      "cold_verified": true,
+      "cold_detail": "10/10 cold runs identical (sha256=b00be1a3c544)",
+      "trigger_inputs": [
+        "|.....D.R|",
+        "|.....D.R|",
+        "|.....D.R|",
+        "|.....D.R|",
+        "|.....D.R|",
+        "|.....D.R|",
+        "|.....D.R|",
+        "|.....D.R|",
+        "|.....D.R|",
+        "|.....D.R|",
+        "|.....D.R|",
+        "|.....D.R|",
+        "|.....D.R|",
+        "|.....D.R|",
+        "|.....D.R|",
+        "|.....D.R|",
+        "|.....D.R|",
+        "|.....D.R|",
+        "|.....D.R|",
+        "|.....D.R|",
+        "|.....D.R|",
+        "|.....D.R|",
+        "|.....D.R|",
+        "|.....D.R|"
+      ],
+      "evidence": {
+        "progress": {
+          "triggered": true,
+          "reasons": [
+            "velocity_or_coord_jump (f15): Same-room X jumped 192->73 (delta=119 > limit=10)"
+          ],
+          "progress_addrs": [
+            "$0004",
+            "$0005",
+            "$0016",
+            "$0017",
+            "$02F2",
+            "$02F6",
+            "$0623",
+            "$0624"
+          ],
+          "likely_death_or_softlock": false
+        },
+        "ace": {
+          "ace_tier": "memory_corruption_primitive",
+          "non_rom_pcs": [],
+          "new_prg_pcs_count": 33,
+          "stack_anomalies": [],
+          "oam_diffs_count": 14,
+          "constant_ram_corruptions": [
+            "$0004:0->160",
+            "$0005:0->160",
+            "$0016:0->160",
+            "$0017:0->160",
+            "$018B:0->239",
+            "$018C:0->199",
+            "$0198:0->15",
+            "$02F2:1->65",
+            "$02F6:1->65",
+            "$0623:0->2",
+            "$0624:8->7",
+            "$0627:1->65",
+            "$0628:1->65"
+          ],
+          "matched_static_flaws": [
+            {
+              "flaw_id": "flaw_b0_83d1_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x83D1",
+              "bank": 0,
+              "target_ram": "0x0017",
+              "jmp_target": null,
+              "touched_ram": true,
+              "touched_pc": false,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_8878_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x8878",
+              "bank": 0,
+              "target_ram": "0x0100",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_887c_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x887C",
+              "bank": 0,
+              "target_ram": "0x0104",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a08_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A08",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a11_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A11",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a17_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A17",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a1d_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A1D",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a2c_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A2C",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a32_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A32",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a3b_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A3B",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a41_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A41",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a7c_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A7C",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a82_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A82",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a88_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A88",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a97_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A97",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            }
+          ],
+          "anomalies": [
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0004 written: 0 -> 160"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0005 written: 0 -> 160"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0016 written: 0 -> 160"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0017 written: 0 -> 160"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $02F2 written: 1 -> 65"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $02F6 written: 1 -> 65"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0623 written: 0 -> 2"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0624 written: 8 -> 7"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0627 written: 1 -> 65"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0628 written: 1 -> 65"
+            },
+            {
+              "kind": "new_code_coverage",
+              "severity": "info",
+              "desc": "33 new PRG PCs reached (first $8442)"
+            }
+          ],
+          "cold_verified": null,
+          "cold_detail": ""
+        },
+        "wr": null,
+        "wave": 1,
+        "macro": "DR",
+        "anchor_frame": 288,
+        "clip_events": [
+          {
+            "kind": "velocity_or_coord_jump",
+            "frame": 15,
+            "desc": "Same-room X jumped 192->73 (delta=119 > limit=10)",
+            "details": {
+              "axis": "x",
+              "prev": 192,
+              "after": 73,
+              "delta": 119,
+              "limit": 10
+            }
+          }
+        ],
+        "socd_used": false
+      }
+    },
+    {
+      "tier": "TIER-2 NEW_TECH_OR_CLIP",
+      "title": "Verified Tech / Clip / Sequence Anomaly (velocity_or_coord_jump (f15): Same-room X jumped 192->73 (delta=119 > limit=10))",
+      "mechanism_explanation": "Controller sequence (24f) triggered memory_corruption_primitive with RAM changes [$0004:0->144, $0005:0->144, $0016:0->144, $0017:0->144] -> TIER-2 NEW_TECH_OR_CLIP (10/10 cold runs identical (sha256=7485912e9238)).",
+      "bank_index": null,
+      "pc": null,
+      "flaw_kind": null,
+      "target_ram": null,
+      "net_timesave_frames": null,
+      "rta_window": [],
+      "ace_tier": "memory_corruption_primitive",
+      "cold_verified": true,
+      "cold_detail": "10/10 cold runs identical (sha256=7485912e9238)",
+      "trigger_inputs": [
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|",
+        "|....U..R|"
+      ],
+      "evidence": {
+        "progress": {
+          "triggered": true,
+          "reasons": [
+            "velocity_or_coord_jump (f15): Same-room X jumped 192->73 (delta=119 > limit=10)"
+          ],
+          "progress_addrs": [
+            "$0004",
+            "$0005",
+            "$0016",
+            "$0017",
+            "$02F2",
+            "$02F6",
+            "$0623",
+            "$0624"
+          ],
+          "likely_death_or_softlock": false
+        },
+        "ace": {
+          "ace_tier": "memory_corruption_primitive",
+          "non_rom_pcs": [],
+          "new_prg_pcs_count": 33,
+          "stack_anomalies": [],
+          "oam_diffs_count": 14,
+          "constant_ram_corruptions": [
+            "$0004:0->144",
+            "$0005:0->144",
+            "$0016:0->144",
+            "$0017:0->144",
+            "$018B:0->239",
+            "$018C:0->199",
+            "$0198:0->15",
+            "$02F2:1->65",
+            "$02F6:1->65",
+            "$0623:0->2",
+            "$0624:8->7",
+            "$0627:1->65",
+            "$0628:1->65"
+          ],
+          "matched_static_flaws": [
+            {
+              "flaw_id": "flaw_b0_83d1_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x83D1",
+              "bank": 0,
+              "target_ram": "0x0017",
+              "jmp_target": null,
+              "touched_ram": true,
+              "touched_pc": false,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_8878_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x8878",
+              "bank": 0,
+              "target_ram": "0x0100",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_887c_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x887C",
+              "bank": 0,
+              "target_ram": "0x0104",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a08_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A08",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a11_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A11",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a17_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A17",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a1d_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A1D",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a2c_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A2C",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a32_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A32",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a3b_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A3B",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a41_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A41",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a7c_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A7C",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a82_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A82",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a88_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A88",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            },
+            {
+              "flaw_id": "flaw_b0_9a97_idxwr",
+              "kind": "unbounded_indexed_write",
+              "pc": "0x9A97",
+              "bank": 0,
+              "target_ram": "0x0020",
+              "jmp_target": null,
+              "touched_ram": false,
+              "touched_pc": true,
+              "hijack_verified": false
+            }
+          ],
+          "anomalies": [
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0004 written: 0 -> 144"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0005 written: 0 -> 144"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0016 written: 0 -> 144"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0017 written: 0 -> 144"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $02F2 written: 1 -> 65"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $02F6 written: 1 -> 65"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0623 written: 0 -> 2"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0624 written: 8 -> 7"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0627 written: 1 -> 65"
+            },
+            {
+              "kind": "unexpected_ram_write",
+              "severity": "warning",
+              "desc": "untouched RAM $0628 written: 1 -> 65"
+            },
+            {
+              "kind": "new_code_coverage",
+              "severity": "info",
+              "desc": "33 new PRG PCs reached (first $8442)"
+            }
+          ],
+          "cold_verified": null,
+          "cold_detail": ""
+        },
+        "wr": null,
+        "wave": 1,
+        "macro": "UR",
+        "anchor_frame": 288,
+        "clip_events": [
+          {
+            "kind": "velocity_or_coord_jump",
+            "frame": 15,
+            "desc": "Same-room X jumped 192->73 (delta=119 > limit=10)",
+            "details": {
+              "axis": "x",
+              "prev": 192,
+              "after": 73,
+              "delta": 119,
+              "limit": 10
+            }
+          }
+        ],
+        "socd_used": false
+      }
+    }
+  ]
+}

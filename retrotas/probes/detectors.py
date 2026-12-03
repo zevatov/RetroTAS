@@ -182,8 +182,12 @@ class DetectorSuite:
                     )
 
         # Check object-table stride corruption: trailing table members suddenly touched.
+        # Ignore tables confined strictly to NES stack ($0100-$01FF), OAM ($0200-$02FF),
+        # or C/BSS object/audio pools ($0300-$07FF) unless overflowing across region boundaries.
         for stride, base, members in ram_profile.object_table_strides:
             tail = base + members * stride
+            if 0x0100 <= base <= 0x07FF and 0x0100 <= tail <= 0x07FF:
+                continue
             if tail < len(candidate_ram) and tail < len(baseline_ram):
                 if candidate_ram[tail] != baseline_ram[tail]:
                     events.append(
@@ -390,6 +394,7 @@ def detect_nes_physics_clip_or_skip(
     passable_tiles: set[int] | None = None,
     solid_tiles: set[int] | None = None,
     wall_barriers: tuple[WallBarrier, ...] = (),
+    baseline_timeline: list[dict[str, int]] | None = None,
 ) -> list[ClipOrZipEvent]:
     """Detect real speedrunner anomalies (non-respawn 1f zips, wall bypasses, solid-tile clips, or mid-screen warps)."""
     if not cand_timeline:
@@ -457,7 +462,18 @@ def detect_nes_physics_clip_or_skip(
 
         not_hidden = (px is None or py is None) or not ((px == 0 and py == 0) or (ppx == 0 and ppy == 0))
         respawn_freeze = _is_respawn_freeze(cand_timeline, pos, x_key, y_key) if not_hidden else True
-        if same_room and not_hidden and not respawn_freeze:
+        edge_x = False
+        if px is not None and ppx is not None:
+            if x_hi_key is None:
+                edge_x = ppx <= 16 or ppx >= 240 or px <= 16 or px >= 240
+            else:
+                prev_hi = prev.get(x_hi_key, 0)
+                cur_hi = row.get(x_hi_key, 0)
+                edge_x = (prev_hi == 0 and ppx <= 16) or (cur_hi == 0 and px <= 16)
+        edge_y = py is not None and ppy is not None and (ppy <= 16 or ppy >= 224 or py <= 16 or py >= 224)
+        at_screen_edge = edge_x or edge_y
+
+        if same_room and not_hidden and not respawn_freeze and not at_screen_edge:
             if wx is not None and pwx is not None and px is not None and ppx is not None:
                 raw_dx = abs(wx - pwx)
                 dx = raw_dx if x_hi_key is not None else min(raw_dx, 256 - raw_dx)
@@ -543,4 +559,43 @@ def detect_nes_physics_clip_or_skip(
                     details={"tile": t0, "span_px": span, "samples": solid_enter_frames[:6]},
                 )
             )
+
+    if baseline_timeline and events:
+        base_events = detect_nes_physics_clip_or_skip(
+            baseline_timeline,
+            x_key=x_key,
+            y_key=y_key,
+            x_hi_key=x_hi_key,
+            room_keys=room_keys,
+            normal_max_dx=normal_max_dx,
+            normal_max_dy=normal_max_dy,
+            baseline_rooms=baseline_rooms,
+            earlier_rooms=earlier_rooms,
+            forward_later_rooms=forward_later_rooms,
+            ciram_bytes=ciram_bytes,
+            passable_tiles=passable_tiles,
+            solid_tiles=solid_tiles,
+            wall_barriers=wall_barriers,
+            baseline_timeline=None,
+        )
+        if base_events:
+            def _matches_baseline(ev: ClipOrZipEvent) -> bool:
+                for bev in base_events:
+                    if ev.kind in ("velocity_or_coord_jump", "coord_wrap_or_teleport") and bev.kind in (
+                        "velocity_or_coord_jump",
+                        "coord_wrap_or_teleport",
+                    ):
+                        if ev.details.get("axis") == bev.details.get("axis"):
+                            e_after = int(ev.details.get("after", -999))
+                            b_after = int(bev.details.get("after", -1999))
+                            if abs(e_after - b_after) <= 8 or abs(ev.frame - bev.frame) <= 4:
+                                return True
+                    elif ev.kind == "sequence_break_room" and bev.kind == "sequence_break_room":
+                        if ev.details.get("room") == bev.details.get("room"):
+                            return True
+                    elif ev.kind == bev.kind:
+                        return True
+                return False
+
+            events = [ev for ev in events if not _matches_baseline(ev)]
     return events

@@ -1,0 +1,184 @@
+[
+  {
+    "title": "B\u00f6bl 1.1",
+    "key": "bobl",
+    "genre": "Action-Platformer (Metroidvania)",
+    "mapper": 2,
+    "prg_kb": 64,
+    "chr_kb": 0,
+    "status": "completed",
+    "elapsed_sec": 44.685,
+    "intro_frames_skipped": 144,
+    "waves_completed": 3,
+    "controller_hex": "0x000C",
+    "player_oam_slot": 60,
+    "player_x_hex": "0x0007",
+    "player_y_hex": "0x0008",
+    "room_addrs_hex": [
+      "0x0003",
+      "0x0004",
+      "0x0002"
+    ],
+    "discoveries_count": 0,
+    "discovery_tiers": {}
+  },
+  {
+    "title": "Nova the Squirrel v1.0.6a",
+    "key": "nova",
+    "genre": "Platformer (Overworld + Levels)",
+    "mapper": 1,
+    "prg_kb": 256,
+    "chr_kb": 0,
+    "status": "crashed",
+    "error_tail": "IndexError: index out of range"
+  },
+  {
+    "title": "Super Bat Puncher Demo",
+    "key": "sbp",
+    "genre": "Action-Platformer",
+    "mapper": 1,
+    "prg_kb": 128,
+    "chr_kb": 0,
+    "status": "completed",
+    "elapsed_sec": 54.142,
+    "intro_frames_skipped": 40,
+    "waves_completed": 3,
+    "controller_hex": null,
+    "player_oam_slot": null,
+    "player_x_hex": null,
+    "player_y_hex": null,
+    "room_addrs_hex": [
+      "0x00C3",
+      "0x00A6"
+    ],
+    "discoveries_count": 0,
+    "discovery_tiers": {}
+  },
+  {
+    "title": "GunTneR v1.3",
+    "key": "guntner",
+    "genre": "Vertical Shoot 'Em Up (Shmup)",
+    "mapper": 0,
+    "prg_kb": 16,
+    "chr_kb": 8,
+    "status": "completed",
+    "elapsed_sec": 146.846,
+    "intro_frames_skipped": 168,
+    "waves_completed": 3,
+    "controller_hex": "0x001C",
+    "player_oam_slot": 1,
+    "player_x_hex": "0x0017",
+    "player_y_hex": "0x0018",
+    "room_addrs_hex": [
+      "0x0046",
+      "0x0004",
+      "0x0033"
+    ],
+    "discoveries_count": 5,
+    "discovery_tiers": {
+      "TIER-3 CONTROLLED_ACE": 5
+    }
+  },
+  {
+    "title": "Alter Ego",
+    "key": "Alter_Ego",
+    "genre": "Puzzle-Platformer",
+    "mapper": 0,
+    "prg_kb": 32,
+    "chr_kb": 8,
+    "status": "completed",
+    "elapsed_sec": 201.707,
+    "intro_frames_skipped": 264,
+    "waves_completed": 3,
+    "controller_hex": "0x0004",
+    "player_oam_slot": 60,
+    "player_x_hex": "0x0621",
+    "player_y_hex": "0x0022",
+    "room_addrs_hex": [],
+    "discoveries_count": 9,
+    "discovery_tiers": {
+      "TIER-2 NEW_TECH_OR_CLIP": 9
+    }
+  },
+  {
+    "title": "The Legends of Owlia",
+    "key": "owlia",
+    "genre": "Top-Down Action-Adventure (Zelda-like)",
+    "mapper": 2,
+    "prg_kb": 512,
+    "chr_kb": 0,
+    "status": "crashed",
+    "error_tail": "IndexError: index out of range"
+  },
+  {
+    "title": "Miedow",
+    "key": "miedow",
+    "genre": "Top-Down Action-Adventure",
+    "mapper": 3,
+    "prg_kb": 32,
+    "chr_kb": 32,
+    "status": "completed",
+    "elapsed_sec": 117.948,
+    "intro_frames_skipped": 144,
+    "waves_completed": 3,
+    "controller_hex": "0x000F",
+    "player_oam_slot": 9,
+    "player_x_hex": "0x0022",
+    "player_y_hex": "0x0074",
+    "room_addrs_hex": [
+      "0x0035",
+      "0x00B5"
+    ],
+    "discoveries_count": 0,
+    "discovery_tiers": {}
+  },
+  {
+    "title": "Indivisible NES",
+    "key": "indivisible",
+    "genre": "Action-RPG Platformer",
+    "mapper": 4,
+    "prg_kb": 128,
+    "chr_kb": 128,
+    "status": "completed",
+    "elapsed_sec": 122.285,
+    "intro_frames_skipped": 40,
+    "waves_completed": 3,
+    "controller_hex": "0x00B0",
+    "player_oam_slot": null,
+    "player_x_hex": null,
+    "player_y_hex": null,
+    "room_addrs_hex": [
+      "0x00D4"
+    ],
+    "discoveries_count": 2,
+    "discovery_tiers": {
+      "TIER-3 CONTROLLED_ACE": 1,
+      "TIER-2 NEW_TECH_OR_CLIP": 1
+    }
+  },
+  {
+    "title": "Sgt. Helmet - Training Day",
+    "key": "sgthelmet",
+    "genre": "Top-Down Shooter",
+    "mapper": 0,
+    "prg_kb": 32,
+    "chr_kb": 8,
+    "status": "completed",
+    "elapsed_sec": 158.381,
+    "intro_frames_skipped": 192,
+    "waves_completed": 3,
+    "controller_hex": null,
+    "player_oam_slot": 32,
+    "player_x_hex": "0x0091",
+    "player_y_hex": "0x0092",
+    "room_addrs_hex": [
+      "0x0033",
+      "0x0003",
+      "0x0029"
+    ],
+    "discoveries_count": 3,
+    "discovery_tiers": {
+      "TIER-2 NEW_TECH_OR_CLIP": 3
+    }
+  }
+]

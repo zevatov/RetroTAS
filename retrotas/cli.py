@@ -9,6 +9,7 @@ from typing import Any
 
 from retrotas.adapters.ccleste_adapter import CelesteAdapter
 from retrotas.adapters.chimera_client import ChimeraAdapter
+from retrotas.adapters.fm2 import load_nes_movie_lines
 from retrotas.analysis.coverage import CoverageTracker
 from retrotas.analysis.disasm6502 import disassemble_all_banks, disassemble_prg
 from retrotas.analysis.ram_tracker import profile_ram_timeline
@@ -60,7 +61,7 @@ def _parse_int(value: str) -> int:
 def _load_movie_lines(movie_path: Path | None) -> list[str]:
     if movie_path is None:
         return ["|........|"] * 5
-    return movie_path.read_text(encoding="utf-8").splitlines()
+    return load_nes_movie_lines(movie_path, allow_socd=False)
 
 
 def _write_json_or_print(payload: dict[str, Any], out: Path | None) -> None:
@@ -427,6 +428,10 @@ def _cmd_hunt(args: argparse.Namespace) -> None:
                 ram_x_addr=_parse_int(args.ram_x) if args.ram_x else None,
                 ram_y_addr=_parse_int(args.ram_y) if args.ram_y else None,
                 room_addrs=room_addrs,
+                autoresearch=args.autoresearch,
+                min_timesave=args.min_timesave,
+                min_rta_width=args.min_rta_width,
+                export_fm2_path=args.export_fm2,
             ),
         )
         _write_json_or_print(res, args.out)
@@ -573,6 +578,10 @@ def main() -> None:
     hnt.add_argument("--autonomous", action="store_true", help="Movie-free zero-prior exploration & wall-clip/glitch hunting from frame 0")
     hnt.add_argument("--waves", type=int, default=6, help="Frontier waves for --autonomous mode")
     hnt.add_argument("--playthrough", action="store_true", help="Hunt routes, CIRAM clips, and flaws across all rooms of --movie")
+    hnt.add_argument("--autoresearch", action="store_true", help="Run segmented keep/discard WR-skip search with .fm2 export")
+    hnt.add_argument("--min-timesave", type=int, default=1)
+    hnt.add_argument("--min-rta-width", type=int, default=3)
+    hnt.add_argument("--export-fm2", type=Path, default=None)
     hnt.add_argument("--max-segments", type=int, default=12)
     hnt.add_argument("--allow-socd", action="store_true", help="Permit hardware-illegal simultaneous L+R / U+D inputs")
     hnt.add_argument("--trials", type=int, default=40)

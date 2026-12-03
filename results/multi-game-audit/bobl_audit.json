@@ -18,7 +18,7 @@
       "scene": "room1_waterfall",
       "checkpoint_frame": 385,
       "horizon": 55,
-      "screenshot_png": "/Users/stanislav/\u041f\u0440\u043e\u0435\u043a\u0442\u044b/zevan/.build/mcp-shots/bobl_room1_waterfall.png",
+      "screenshot_png": ".build/mcp-shots/bobl_room1_waterfall.png",
       "ram_profile": {
         "size": 2048,
         "frames_sampled": 55,
@@ -719,7 +719,7 @@
       "scene": "dive_ball_cavern",
       "checkpoint_frame": 850,
       "horizon": 50,
-      "screenshot_png": "/Users/stanislav/\u041f\u0440\u043e\u0435\u043a\u0442\u044b/zevan/.build/mcp-shots/bobl_dive_ball_cavern.png",
+      "screenshot_png": ".build/mcp-shots/bobl_dive_ball_cavern.png",
       "ram_profile": {
         "size": 2048,
         "frames_sampled": 50,
@@ -1303,7 +1303,7 @@
       "scene": "transparent_pipe",
       "checkpoint_frame": 1880,
       "horizon": 55,
-      "screenshot_png": "/Users/stanislav/\u041f\u0440\u043e\u0435\u043a\u0442\u044b/zevan/.build/mcp-shots/bobl_transparent_pipe.png",
+      "screenshot_png": ".build/mcp-shots/bobl_transparent_pipe.png",
       "ram_profile": {
         "size": 2048,
         "frames_sampled": 55,

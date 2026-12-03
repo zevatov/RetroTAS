@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from retrotas.adapters.ccleste_adapter import CelesteAdapter
+from retrotas.adapters.base import CpuStep
 from retrotas.adapters.chimera_client import Checkpoint, ChimeraAdapter, decode_oam
 from retrotas.analysis.coverage import CoverageReport, CoverageTracker
 from retrotas.analysis.disasm6502 import AllBankDisassembly
@@ -212,7 +213,7 @@ def evaluate_wr_nes(
             shifted = candidate_entries[:pivot] + [fill] * delta + candidate_entries[pivot:]
         variants.append((delta, shifted))
 
-    with adapter.spawn_pool(checkpoint, workers=4) as pool:
+    with adapter.spawn_pool(checkpoint, workers=4, expected_trials=len(variants)) as pool:
         outcomes = pool.run_batch(variants, watch, each_frame=True)
     for out in outcomes:
         hit = any(r.get("goal") == goal_ram_value for r in out.watches_per_frame)
@@ -301,7 +302,7 @@ def evaluate_wr_nes_room(
         variants.append((delta, shifted))
 
     passing: list[int] = []
-    with adapter.spawn_pool(checkpoint, workers=4) as pool:
+    with adapter.spawn_pool(checkpoint, workers=4, expected_trials=len(variants)) as pool:
         outcomes = pool.run_batch(variants, watches, each_frame=True)
     for out in outcomes:
         if _hit_frame(out.watches_per_frame) is not None:
@@ -342,9 +343,14 @@ def evaluate_ace_nes(
     all_banks: AllBankDisassembly,
     candidate_entries: list[str],
     verify_runs: int = 0,
+    precomputed: tuple[bytes, list[CpuStep], dict[str, int]] | None = None,
+    precomputed_oam: tuple[bytes, bytes] | None = None,
 ) -> AceOracleReport:
     """Evaluate NES candidate against ACE predicates: PC<0x8000, pointer tamper, stack hijack, OAM corruption."""
-    cand_ram, trace, regs = adapter.inspect_sequence(checkpoint, candidate_entries, trace_frames=len(candidate_entries))
+    if precomputed is not None:
+        cand_ram, trace, regs = precomputed
+    else:
+        cand_ram, trace, regs = adapter.inspect_sequence(checkpoint, candidate_entries, trace_frames=len(candidate_entries))
     cov = coverage.evaluate_candidate(trace)
     suite = DetectorSuite(config=DetectorConfig())
     events = suite.evaluate_full_candidate(
@@ -357,27 +363,50 @@ def evaluate_ace_nes(
     )
 
     # Check OAM domain diffs as well
-    dom_base, _, _ = adapter.read_domains_at(checkpoint, None, domains=("OAM",))
-    dom_cand, _, _ = adapter.read_domains_at(checkpoint, candidate_entries, domains=("OAM",))
-    oam_diffs = diff_bytes(dom_base.get("OAM", b""), dom_cand.get("OAM", b"")) if ("OAM" in dom_base and "OAM" in dom_cand) else []
+    if precomputed_oam is not None:
+        base_oam, cand_oam = precomputed_oam
+        oam_diffs = diff_bytes(base_oam, cand_oam) if (base_oam and cand_oam) else []
+    else:
+        dom_base, _, _ = adapter.read_domains_at(checkpoint, None, domains=("OAM",))
+        dom_cand, _, _ = adapter.read_domains_at(checkpoint, candidate_entries, domains=("OAM",))
+        oam_diffs = diff_bytes(dom_base.get("OAM", b""), dom_cand.get("OAM", b"")) if ("OAM" in dom_base and "OAM" in dom_cand) else []
 
     diffs = diff_bytes(baseline_final_ram, cand_ram)
     diff_addrs = {d.address for d in diffs}
     const_set = set(ram_profile.constant_addresses)
     const_corrupt = [f"${d.address:04X}:{d.before}->{d.after}" for d in diffs if d.address in const_set][:24]
 
-    # Cross-link against static ACE flaws (require actual PC execution or constant >= $0010 jump-pointer tamper;
-    # ignore ZP scratch $0000-$000F diffs from unrelated unexecuted banks).
+    # Cross-link against static ACE flaws. Require either:
+    # - 16-bit indirect jump target pointing into writable RAM/WRAM (< $8000), OR
+    # - both bytes of pointer >= $0010 (outside $0100-$02FF) in confirmed `const_set` and altered vs baseline;
+    # so normal dynamic ROM table dispatchers (e.g. JMP ($0086) -> $Cxxx) never trigger false TIER-3.
     static_flaws: list[StaticFlaw] = scan_static_flaws(all_banks, oracle_filter="ACE", max_findings=120)
     exec_pcs = {s.pc for s in trace}
     matched_flaws: list[dict[str, Any]] = []
     ptr_tamper = False
     for f in static_flaws:
-        touched_ram = f.target_ram is not None and f.target_ram in diff_addrs
+        raw_ptr = f.target_ram
+        ptr = (raw_ptr & 0x07FF) if (raw_ptr is not None and raw_ptr < 0x2000) else raw_ptr
+        touched_ram = ptr is not None and (ptr in diff_addrs or raw_ptr in diff_addrs)
         touched_pc = f.pc in exec_pcs
-        real_ptr_addr = f.target_ram is not None and f.target_ram >= 0x0010
+        real_ptr_addr = ptr is not None and ptr >= 0x0010 and not (0x0100 <= ptr <= 0x02FF)
         if touched_ram or touched_pc:
-            if f.kind in ("unbounded_indirect_jmp", "ram_exec_target") and touched_ram and (touched_pc or (real_ptr_addr and f.target_ram in const_set)):
+            is_hijack = False
+            cand_target: int | None = None
+            if f.kind == "unbounded_indirect_jmp" and ptr is not None and ptr + 1 < len(cand_ram) and ptr + 1 < len(baseline_final_ram):
+                cand_target = cand_ram[ptr] | (cand_ram[ptr + 1] << 8)
+                base_target = baseline_final_ram[ptr] | (baseline_final_ram[ptr + 1] << 8)
+                both_const = (ptr in const_set) and ((ptr + 1) in const_set)
+                target_in_ram = cand_target < 0x8000 and (cand_target < 0x2000 or 0x6000 <= cand_target < 0x8000)
+                valid_runtime_target = target_in_ram and (not touched_pc or cand_target in cov.non_rom_pcs)
+                if touched_ram and real_ptr_addr and cand_target != base_target and (valid_runtime_target or both_const):
+                    is_hijack = True
+            elif f.kind == "ram_exec_target" and raw_ptr is not None:
+                cand_target = raw_ptr
+                executed_ram_target = raw_ptr in cov.non_rom_pcs or regs.get("PC", 0x8000) == raw_ptr
+                if executed_ram_target:
+                    is_hijack = True
+            if is_hijack:
                 ptr_tamper = True
             matched_flaws.append(
                 {
@@ -386,8 +415,10 @@ def evaluate_ace_nes(
                     "pc": f"0x{f.pc:04X}",
                     "bank": f.bank_index,
                     "target_ram": f"0x{f.target_ram:04X}" if f.target_ram is not None else None,
+                    "jmp_target": f"0x{cand_target:04X}" if cand_target is not None else None,
                     "touched_ram": touched_ram,
                     "touched_pc": touched_pc,
+                    "hijack_verified": is_hijack,
                 }
             )
 
@@ -453,6 +484,10 @@ def unexpected_progress_probe(
     oam_diffs_count: int = 0,
     death_addrs: tuple[int, ...] = (),
     progress_addrs: tuple[int, ...] = (),
+    x_addr: int | None = None,
+    x_hi_addr: int | None = None,
+    y_addr: int | None = None,
+    room_addrs: tuple[int, ...] = (),
 ) -> UnexpectedProgressResult:
     """Detect real speedrun progress, physics clips, zips, or slot/ACE anomalies without walking false positives."""
     diffs = diff_bytes(baseline_ram, candidate_ram)
@@ -472,6 +507,37 @@ def unexpected_progress_probe(
     )
     likely_bad = death_hit or softlock_hit
 
+    # Distinguish legitimate screen-edge transitions & room changes from mid-screen physics/slot anomalies.
+    stats_by_addr = {s.address: s for s in ram_profile.stats}
+    room_changed = bool(
+        room_addrs
+        and any(
+            (a < len(baseline_ram) and a < len(candidate_ram) and baseline_ram[a] != candidate_ram[a])
+            or (a in stats_by_addr and stats_by_addr[a].changes > 0)
+            for a in room_addrs
+        )
+    )
+    edge_transition = False
+    if x_addr is not None and x_addr < len(baseline_ram) and x_addr < len(candidate_ram):
+        bx, cx = baseline_ram[x_addr], candidate_ram[x_addr]
+        xst = stats_by_addr.get(x_addr)
+        if x_hi_addr is not None and x_hi_addr < len(baseline_ram) and x_hi_addr < len(candidate_ram):
+            bhi, chi = baseline_ram[x_hi_addr], candidate_ram[x_hi_addr]
+            if bhi != chi or (bhi == 0 and bx <= 16) or (chi == 0 and cx <= 16):
+                edge_transition = True
+        else:
+            if bx <= 16 or bx >= 240 or cx <= 16 or cx >= 240:
+                edge_transition = True
+            elif xst is not None and (xst.min_val <= 16 or xst.max_val >= 240):
+                edge_transition = True
+    if y_addr is not None and y_addr < len(baseline_ram) and y_addr < len(candidate_ram):
+        by, cy = baseline_ram[y_addr], candidate_ram[y_addr]
+        yst = stats_by_addr.get(y_addr)
+        if by <= 16 or by >= 224 or cy <= 16 or cy >= 224:
+            edge_transition = True
+        elif yst is not None and (yst.min_val <= 16 or yst.max_val >= 224):
+            edge_transition = True
+
     reasons: list[str] = []
     prog_hits: list[str] = []
     for d in diffs:
@@ -482,7 +548,11 @@ def unexpected_progress_probe(
     for ce in clip_events or ():
         if not likely_bad:
             reasons.append(f"{ce.kind} (f{ce.frame}): {ce.description}")
-    if any(e.kind in ("coord_wrap_or_teleport", "velocity_or_coord_jump", "object_slot_overflow", "velocity_or_coord_outlier") for e in events) and not likely_bad:
+    has_invariant_jump = any(
+        e.kind in ("coord_wrap_or_teleport", "velocity_or_coord_jump", "object_slot_overflow", "velocity_or_coord_outlier")
+        for e in events
+    )
+    if has_invariant_jump and not likely_bad and not (edge_transition or room_changed):
         reasons.append("physics/slot invariant jump survived without death/softlock")
     if coverage.stack_pointer_anomalies and not likely_bad:
         reasons.append(f"non-PPU stack anomaly SP=${coverage.stack_pointer_anomalies[0][1]:02X} on f{coverage.stack_pointer_anomalies[0][0]}")
@@ -538,11 +608,16 @@ def build_discovery_report(
     has_pointer_hijack = bool(
         ace_report is not None
         and any(
-            m.get("touched_ram")
-            and m.get("kind") in ("unbounded_indirect_jmp", "ram_exec_target")
+            m.get("kind") in ("unbounded_indirect_jmp", "ram_exec_target")
             and (
-                bool(m.get("touched_pc"))
-                or (isinstance(m.get("target_ram"), str) and int(str(m["target_ram"]), 16) >= 0x0010)
+                bool(m["hijack_verified"])
+                if "hijack_verified" in m
+                else (
+                    bool(m.get("touched_ram"))
+                    and isinstance(m.get("target_ram"), str)
+                    and int(str(m["target_ram"]), 16) >= 0x0010
+                    and not (0x0100 <= int(str(m["target_ram"]), 16) <= 0x02FF)
+                )
             )
             for m in ace_report.matched_static_flaws
         )

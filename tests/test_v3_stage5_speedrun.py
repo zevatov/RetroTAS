@@ -8,7 +8,7 @@ import unittest
 
 from benchmarks.nes_glitch_roms import build_wrong_warp_rom, wrong_warp_normal_movie
 from retrotas.adapters.base import CpuStep
-from retrotas.adapters.chimera_client import ChimeraAdapter
+from retrotas.adapters.chimera_client import ChimeraAdapter, chimera_available
 from retrotas.analysis.coverage import CoverageReport, CoverageTracker
 from retrotas.analysis.ram_tracker import auto_discover_nes_ram, profile_ram_timeline, segment_nes_movie_rooms
 from retrotas.fuzz.mutators import has_socd_conflict, sanitize_socd_bits, targeted_hunt_mutations
@@ -168,6 +168,7 @@ class RetroTasSpeedrunPolishTests(unittest.TestCase):
         self.assertEqual(segs[1].room_tuple, (2,))
         self.assertEqual(segs[2].room_tuple, (3,))
 
+    @unittest.skipUnless(chimera_available(), "Chimera runner/core missing in .build/local/")
     def test_auto_discover_nes_ram_on_synthetic_rom(self) -> None:
         with TemporaryDirectory(prefix="retrotas-autorm-") as tmp:
             rom = Path(tmp) / "ww.nes"

@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import sha256
 import json
 import os
@@ -19,6 +20,8 @@ import threading
 import time
 from typing import Any
 import uuid
+import weakref
+import zipfile
 
 from .base import CpuStep, MemoryDomain, ProbeWatch, ReplayVerification, TrialOutcome
 
@@ -26,6 +29,17 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_RUNNER = ROOT / ".build/local/chimera-run"
 DEFAULT_CORE = ROOT / ".build/local/quickernes-aarch64.chimeraCore"
 DEFAULT_CLOCK_START = "946684800"
+_SMALL_BATCH_WORKER_THRESHOLD = 48
+_MAX_WARM_POOLS = 4
+_ANCHOR_REPLAY_BUDGET_FRAMES = 3072
+
+
+def chimera_available(
+    runner: Path | None = None,
+    core: Path | None = None,
+) -> bool:
+    """Return True when the local Chimera headless runner and core exist."""
+    return (runner or DEFAULT_RUNNER).exists() and (core or DEFAULT_CORE).exists()
 
 _TRACE_LINE_RE = re.compile(
     r"PC:([0-9A-Fa-f]+)\s+OP:([0-9A-Fa-f]+)\s+A:([0-9A-Fa-f]+)\s+X:([0-9A-Fa-f]+)\s+Y:([0-9A-Fa-f]+)\s+SP:([0-9A-Fa-f]+)\s+P:([0-9A-Fa-f]+)"
@@ -120,7 +134,7 @@ class ChimeraPipeClient:
                 raise ChimeraError(f"chimera-run exited early ({self._proc.returncode}): {stderr.strip()}")
             if from_fifo.exists() and to_fifo.exists():
                 break
-            time.sleep(0.02)
+            time.sleep(0.004)
         else:
             self.close()
             raise ChimeraError(f"timed out waiting for Chimera FIFO at {pipe_dir}")
@@ -134,7 +148,7 @@ class ChimeraPipeClient:
                     self._fd_w = os.open(to_fifo, os.O_WRONLY | os.O_NONBLOCK)
                 break
             except OSError:
-                time.sleep(0.02)
+                time.sleep(0.004)
         if self._fd_w < 0:
             self.close()
             raise ChimeraError(f"failed to open Chimera FIFO pair in {pipe_dir}")
@@ -316,27 +330,67 @@ class ChimeraWorkerPool:
         state_file: Path | None = None,
         frames: int = 0,
         workers: int = 4,
+        expected_trials: int | None = None,
         timeout: float = 20.0,
     ) -> None:
-        self.workers_count = max(1, workers)
+        eff_workers = 1 if (expected_trials is not None and 1 <= expected_trials <= _SMALL_BATCH_WORKER_THRESHOLD) else max(1, workers)
+        self._runner = runner
+        self._core = core
+        self._project = project
+        self._files_dir = files_dir
+        self._state_file = state_file
+        self._frames = frames
+        self._timeout = timeout
+        self.workers_count = eff_workers
         self._clients: list[ChimeraPipeClient] = []
         self._queue: queue.Queue[ChimeraPipeClient] = queue.Queue()
-        self._executor = ThreadPoolExecutor(max_workers=self.workers_count)
-        for i in range(self.workers_count):
-            client = ChimeraPipeClient(
-                runner,
-                core,
-                project,
-                files_dir,
-                frames=frames,
-                state_file=state_file,
-                allow_changes=True,
-                mcp_name=f"pool_{os.getpid()}_{i}_{uuid.uuid4().hex[:6]}",
-                timeout=timeout,
-            )
-            client.start()
-            self._clients.append(client)
-            self._queue.put(client)
+        self._executor = ThreadPoolExecutor(max_workers=max(8, eff_workers))
+        self._closed = False
+        self._scale_lock = threading.Lock()
+        try:
+            self._spawn_workers(eff_workers)
+        except Exception:
+            self.close()
+            raise
+
+    def _spawn_one_worker(self, idx: int) -> ChimeraPipeClient:
+        client = ChimeraPipeClient(
+            self._runner,
+            self._core,
+            self._project,
+            self._files_dir,
+            frames=self._frames,
+            state_file=self._state_file,
+            allow_changes=True,
+            mcp_name=f"pool_{os.getpid()}_{idx}_{uuid.uuid4().hex[:6]}",
+            timeout=self._timeout,
+        )
+        client.start()
+        return client
+
+    def _spawn_workers(self, count: int) -> None:
+        if count <= 0:
+            return
+        start_idx = len(self._clients)
+        if count == 1:
+            cli = self._spawn_one_worker(start_idx)
+            self._clients.append(cli)
+            self._queue.put(cli)
+            return
+        futures = [self._executor.submit(self._spawn_one_worker, start_idx + i) for i in range(count)]
+        for fut in futures:
+            cli = fut.result()
+            self._clients.append(cli)
+            self._queue.put(cli)
+
+    def scale_to(self, target_workers: int) -> None:
+        """Grow worker pool concurrently without restarting already-warm workers."""
+        with self._scale_lock:
+            if self._closed or target_workers <= self.workers_count:
+                return
+            delta = target_workers - self.workers_count
+            self._spawn_workers(delta)
+            self.workers_count = len(self._clients)
 
     def __enter__(self) -> ChimeraWorkerPool:
         return self
@@ -345,6 +399,9 @@ class ChimeraWorkerPool:
         self.close()
 
     def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
         self._executor.shutdown(wait=True)
         for client in self._clients:
             client.close()
@@ -393,6 +450,30 @@ class ChimeraWorkerPool:
         finally:
             self._queue.put(client)
 
+    def run_trial_prefixed(
+        self,
+        trial_id: int,
+        prefix: list[str],
+        entries: list[str],
+        watches: list[ProbeWatch],
+        *,
+        frames: int | None = None,
+        each_frame: bool = False,
+    ) -> TrialOutcome:
+        full_entries = prefix + entries
+        p_len = len(prefix)
+        target_frames = (p_len + frames) if frames is not None else len(full_entries)
+        out = self.run_trial(trial_id, full_entries, watches, frames=target_frames, each_frame=each_frame)
+        return TrialOutcome(
+            trial_id=out.trial_id,
+            inputs=list(entries),
+            frames_played=max(0, out.frames_played - p_len),
+            watches_final=out.watches_final,
+            watches_per_frame=out.watches_per_frame[p_len:] if each_frame else [],
+            core_stopped=out.core_stopped,
+            metadata=out.metadata,
+        )
+
     def run_batch(
         self,
         trials: list[tuple[int, list[str]]],
@@ -400,11 +481,180 @@ class ChimeraWorkerPool:
         *,
         each_frame: bool = False,
     ) -> list[TrialOutcome]:
+        if self.workers_count <= 1 or len(trials) <= 1:
+            return [self.run_trial(tid, entries, watches, each_frame=each_frame) for tid, entries in trials]
         futures = [
             self._executor.submit(self.run_trial, tid, entries, watches, each_frame=each_frame)
             for tid, entries in trials
         ]
         return [f.result() for f in futures]
+
+    def run_batch_prefixed(
+        self,
+        prefix: list[str],
+        trials: list[tuple[int, list[str]]],
+        watches: list[ProbeWatch],
+        *,
+        each_frame: bool = False,
+    ) -> list[TrialOutcome]:
+        if not prefix:
+            return self.run_batch(trials, watches, each_frame=each_frame)
+        if self.workers_count <= 1 or len(trials) <= 1:
+            return [
+                self.run_trial_prefixed(tid, prefix, entries, watches, each_frame=each_frame)
+                for tid, entries in trials
+            ]
+        futures = [
+            self._executor.submit(self.run_trial_prefixed, tid, prefix, entries, watches, each_frame=each_frame)
+            for tid, entries in trials
+        ]
+        return [f.result() for f in futures]
+
+    def run_watch_slices(
+        self,
+        entries: list[str],
+        watch_slices: list[list[ProbeWatch]],
+        *,
+        prefix: list[str] | None = None,
+        each_frame: bool = False,
+    ) -> list[TrialOutcome]:
+        """Run identical `entries` with disjoint `<=32` watch slices in parallel across pool workers."""
+        pfx = prefix or []
+
+        def _exec(idx: int, wslice: list[ProbeWatch]) -> TrialOutcome:
+            if pfx:
+                return self.run_trial_prefixed(idx, pfx, entries, wslice, each_frame=each_frame)
+            return self.run_trial(idx, entries, wslice, each_frame=each_frame)
+
+        if self.workers_count <= 1 or len(watch_slices) <= 1:
+            return [_exec(idx, ws) for idx, ws in enumerate(watch_slices)]
+        futures = [self._executor.submit(_exec, idx, ws) for idx, ws in enumerate(watch_slices)]
+        return [f.result() for f in futures]
+
+    def borrow_client(self) -> ChimeraPipeClient | None:
+        """Non-blocking borrow of an idle worker client for read-only domain inspection."""
+        try:
+            return self._queue.get_nowait()
+        except queue.Empty:
+            return None
+
+    def release_client(self, client: ChimeraPipeClient) -> None:
+        self._queue.put(client)
+
+
+class _PooledWorkerLease(ChimeraWorkerPool):
+    """Lightweight non-closing lease view onto a persistent ChimeraWorkerPool."""
+
+    def __init__(self, base: ChimeraWorkerPool, *, prefix: list[str] | None = None) -> None:
+        self._base = base
+        self._prefix = list(prefix) if prefix else []
+        self.workers_count = base.workers_count
+
+    def __enter__(self) -> _PooledWorkerLease:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+
+    def run_trial(
+        self,
+        trial_id: int,
+        entries: list[str],
+        watches: list[ProbeWatch],
+        *,
+        frames: int | None = None,
+        each_frame: bool = False,
+    ) -> TrialOutcome:
+        if not self._prefix:
+            return self._base.run_trial(trial_id, entries, watches, frames=frames, each_frame=each_frame)
+        return self._base.run_trial_prefixed(trial_id, self._prefix, entries, watches, frames=frames, each_frame=each_frame)
+
+    def run_batch(
+        self,
+        trials: list[tuple[int, list[str]]],
+        watches: list[ProbeWatch],
+        *,
+        each_frame: bool = False,
+    ) -> list[TrialOutcome]:
+        if not self._prefix:
+            return self._base.run_batch(trials, watches, each_frame=each_frame)
+        return self._base.run_batch_prefixed(self._prefix, trials, watches, each_frame=each_frame)
+
+    def run_watch_slices(
+        self,
+        entries: list[str],
+        watch_slices: list[list[ProbeWatch]],
+        *,
+        prefix: list[str] | None = None,
+        each_frame: bool = False,
+    ) -> list[TrialOutcome]:
+        combined = (self._prefix + list(prefix)) if prefix else self._prefix
+        return self._base.run_watch_slices(entries, watch_slices, prefix=combined, each_frame=each_frame)
+
+
+def _close_pools_finalizer(pools: dict[tuple[str, str], ChimeraWorkerPool]) -> None:
+    for pool in list(pools.values()):
+        try:
+            pool.close()
+        except Exception:
+            pass
+    pools.clear()
+
+
+def normalize_nes_watch(
+    watch_or_addr: ProbeWatch | int,
+    *,
+    name: str | None = None,
+    wram_size: int = 8192,
+) -> ProbeWatch | None:
+    """Map NES CPU RAM mirrors ($0800-$1FFF) and WRAM ($6000-$7FFF) to valid Chimera domain watches."""
+    if isinstance(watch_or_addr, int):
+        addr = watch_or_addr
+        domain = "RAM"
+        width = 1
+        signed = False
+        big_endian = False
+        wname = name or f"ram_{addr:04x}"
+    else:
+        addr = watch_or_addr.address
+        domain = watch_or_addr.domain
+        width = watch_or_addr.width
+        signed = watch_or_addr.signed
+        big_endian = watch_or_addr.big_endian
+        wname = name or watch_or_addr.name
+
+    if domain == "RAM":
+        if 0 <= addr < 0x2000:
+            phys = addr & 0x07FF
+            if phys + width <= 0x0800:
+                return ProbeWatch(name=wname, domain="RAM", address=phys, width=width, signed=signed, big_endian=big_endian)
+            return None
+        if 0x6000 <= addr < 0x8000:
+            off = addr - 0x6000
+            if wram_size > 0 and off + width <= wram_size:
+                return ProbeWatch(name=wname, domain="WRAM", address=off, width=width, signed=signed, big_endian=big_endian)
+            return None
+        return None
+    if domain == "WRAM":
+        off = addr - 0x6000 if addr >= 0x6000 else addr
+        if wram_size > 0 and 0 <= off and off + width <= wram_size:
+            return ProbeWatch(name=wname, domain="WRAM", address=off, width=width, signed=signed, big_endian=big_endian)
+        return None
+    return ProbeWatch(name=wname, domain=domain, address=addr, width=width, signed=signed, big_endian=big_endian)
+
+
+def read_nes_address_safe(ram: bytes, address: int, *, wram: bytes = b"") -> int | None:
+    """Safely read an NES CPU address ($0000-$1FFF mirrors or $6000-$7FFF WRAM) without IndexError."""
+    if 0 <= address < 0x2000:
+        phys = address & 0x07FF
+        return ram[phys] if phys < len(ram) else None
+    if 0x6000 <= address < 0x8000:
+        off = address - 0x6000
+        return wram[off] if 0 <= off < len(wram) else None
+    return None
 
 
 def decode_oam(oam_bytes: bytes, *, only_visible: bool = True) -> list[dict[str, Any]]:
@@ -451,9 +701,46 @@ class Checkpoint:
     work_dir: TemporaryDirectory[str]
     ines_header: bytes = b""
     mapper_id: int = 0
+    anchor_project: Path | None = None
+    anchor_state_file: Path | None = None
+    anchor_prefix: tuple[str, ...] = ()
+    _close_callbacks: list[Callable[[], None]] = field(default_factory=list, repr=False, compare=False)
 
     def close(self) -> None:
+        callbacks = list(self._close_callbacks)
+        self._close_callbacks.clear()
+        for cb in callbacks:
+            try:
+                cb()
+            except Exception:
+                pass
         self.work_dir.cleanup()
+
+
+class _ManagedPoolLease(_PooledWorkerLease):
+    """Lease onto a cached ChimeraWorkerPool that tracks active leases and retires cleanly if evicted."""
+
+    def __init__(
+        self,
+        adapter: ChimeraAdapter,
+        pool: ChimeraWorkerPool,
+        *,
+        prefix: list[str] | None = None,
+    ) -> None:
+        super().__init__(pool, prefix=prefix)
+        self._adapter = adapter
+        self._released = False
+
+    def __enter__(self) -> _ManagedPoolLease:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        if not self._released:
+            self._released = True
+            self._adapter._release_pool_lease(self._base)
 
 
 class ChimeraAdapter:
@@ -471,6 +758,80 @@ class ChimeraAdapter:
         self.core = core.resolve()
         self.game = game.resolve()
         self.timeout = timeout
+        self._pools: dict[tuple[str, str], ChimeraWorkerPool] = {}
+        self._pool_order: list[tuple[str, str]] = []
+        self._pool_leases: dict[int, int] = {}
+        self._retired_pools: dict[int, ChimeraWorkerPool] = {}
+        self._pool_lock = threading.Lock()
+        self._finalizer = weakref.finalize(self, _close_pools_finalizer, self._pools)
+
+    def close(self) -> None:
+        """Close all cached worker pools owned by this adapter."""
+        with self._pool_lock:
+            to_close = list(self._pools.values())
+            self._pools.clear()
+            self._pool_order.clear()
+            for pid, p in list(self._retired_pools.items()):
+                if self._pool_leases.get(pid, 0) <= 0:
+                    to_close.append(p)
+                    self._retired_pools.pop(pid, None)
+        for p in to_close:
+            p.close()
+
+    def _ckpt_key(self, project: Path, state_file: Path | None) -> tuple[str, str]:
+        return (str(project.resolve()), str(state_file.resolve()) if state_file is not None else "")
+
+    def _evict_pool_key(self, key: tuple[str, str]) -> None:
+        to_close: ChimeraWorkerPool | None = None
+        with self._pool_lock:
+            pool = self._pools.pop(key, None)
+            if key in self._pool_order:
+                self._pool_order.remove(key)
+            if pool is not None:
+                pid = id(pool)
+                if self._pool_leases.get(pid, 0) > 0:
+                    self._retired_pools[pid] = pool
+                else:
+                    to_close = pool
+        if to_close is not None:
+            to_close.close()
+
+    def _release_pool_lease(self, pool: ChimeraWorkerPool) -> None:
+        to_close: ChimeraWorkerPool | None = None
+        pid = id(pool)
+        with self._pool_lock:
+            rem = max(0, self._pool_leases.get(pid, 1) - 1)
+            if rem == 0:
+                self._pool_leases.pop(pid, None)
+                to_close = self._retired_pools.pop(pid, None)
+            else:
+                self._pool_leases[pid] = rem
+        if to_close is not None:
+            to_close.close()
+
+    def _clone_project_with_entries(
+        self,
+        src_project: Path,
+        out_dir: Path,
+        entries: list[str],
+        stem: str = "run",
+    ) -> Path:
+        """Clone an existing .chimeraProject zip while swapping only input.input (~0.2ms vs ~120ms CLI)."""
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out_proj = out_dir / f"{stem}.chimeraProject"
+        rows = [e if e.startswith("|") else "|........|" for e in entries]
+        if not rows:
+            rows = ["|........|"]
+        input_payload = ("\n".join(rows) + "\n").encode("utf-8")
+        with zipfile.ZipFile(src_project, "r") as zin, zipfile.ZipFile(
+            out_proj, "w", compression=zipfile.ZIP_STORED
+        ) as zout:
+            for item in zin.infolist():
+                if item.filename == "input.input":
+                    continue
+                zout.writestr(item.filename, zin.read(item.filename))
+            zout.writestr("input.input", input_payload)
+        return out_proj
 
     def run_cli(self, args: list[str | Path], cwd: Path) -> subprocess.CompletedProcess[str]:
         res = subprocess.run(
@@ -558,7 +919,7 @@ class ChimeraAdapter:
         raw_hdr = self.game.read_bytes()[:16] if self.game.exists() else b""
         ines_hdr = raw_hdr if raw_hdr[:4] == b"NES\x1a" else b""
         mapper_id = ((ines_hdr[6] >> 4) | (ines_hdr[7] & 0xF0)) if len(ines_hdr) == 16 else 0
-        return Checkpoint(
+        ckpt = Checkpoint(
             frame=frame,
             project=proj,
             state_file=state_file,
@@ -571,6 +932,13 @@ class ChimeraAdapter:
             ines_header=ines_hdr,
             mapper_id=mapper_id,
         )
+        key = self._ckpt_key(proj, state_file)
+
+        def _cleanup_ckpt() -> None:
+            self._evict_pool_key(key)
+
+        ckpt._close_callbacks.append(_cleanup_ckpt)
+        return ckpt
 
     def advance_checkpoint(self, checkpoint: Checkpoint, entries: list[str]) -> Checkpoint:
         """Incrementally advance a savestate checkpoint by `entries` using `--state-file` + `--save-state-file`."""
@@ -579,12 +947,9 @@ class ChimeraAdapter:
             return self.create_checkpoint(checkpoint.movie_prefix, checkpoint.frame)
         workdir = TemporaryDirectory(prefix="retrotas-adv-")
         wpath = Path(workdir.name)
-        header = [l for l in checkpoint.movie_prefix if not l.startswith("|")]
-        if not header:
-            header = [f"LogKey:{checkpoint.input_key}"]
         width = len(entries[0]) if entries else 10
         pad = ["|" + "." * (width - 2) + "|"] * 5
-        _, proj = self.create_project(header + list(entries) + pad, wpath, "advance")
+        proj = self._clone_project_with_entries(checkpoint.project, wpath, list(entries) + pad, "advance")
         next_frame = checkpoint.frame + n
         next_state = wpath / f"f{next_frame}.state"
         cli_args: list[str | Path] = [
@@ -616,7 +981,10 @@ class ChimeraAdapter:
         ) as client:
             ram = client.read_ram(2048)
             regs = client.registers()
-        return Checkpoint(
+        anchor_proj = checkpoint.anchor_project if checkpoint.anchor_project is not None else checkpoint.project
+        anchor_state = checkpoint.anchor_state_file if checkpoint.anchor_project is not None else checkpoint.state_file
+        anchor_prefix = checkpoint.anchor_prefix + tuple(entries)
+        ckpt = Checkpoint(
             frame=next_frame,
             project=proj,
             state_file=next_state,
@@ -628,7 +996,17 @@ class ChimeraAdapter:
             work_dir=workdir,
             ines_header=checkpoint.ines_header,
             mapper_id=checkpoint.mapper_id,
+            anchor_project=anchor_proj,
+            anchor_state_file=anchor_state,
+            anchor_prefix=anchor_prefix,
         )
+        key = self._ckpt_key(proj, next_state)
+
+        def _cleanup_adv() -> None:
+            self._evict_pool_key(key)
+
+        ckpt._close_callbacks.append(_cleanup_adv)
+        return ckpt
 
     def capture_full_ram_timeline(
         self,
@@ -637,33 +1015,27 @@ class ChimeraAdapter:
         *,
         ram_size: int = 2048,
     ) -> list[bytes]:
-        """Capture every byte of NES RAM across every frame in `entries` using 32x u32 try_input slices."""
+        """Capture every byte of NES RAM across every frame in `entries` using parallel 32x u32 watch slices."""
         n_frames = len(entries)
         if n_frames == 0:
             return []
+        watch_slices = [
+            [
+                ProbeWatch(name=f"w{addr}", domain="RAM", address=addr, width=4, signed=False)
+                for addr in range(base, min(ram_size, base + 128), 4)
+            ]
+            for base in range(0, ram_size, 128)
+        ]
         frame_bufs = [bytearray(ram_size) for _ in range(n_frames)]
-        with ChimeraPipeClient(
-            self.runner,
-            self.core,
-            checkpoint.project,
-            self.game.parent,
-            frames=0,
-            state_file=checkpoint.state_file,
-            allow_changes=True,
-        ) as client:
-            # 32 watches * 4 bytes (u32) = 128 bytes per call -> 16 calls cover 2048 bytes.
-            for base in range(0, ram_size, 128):
-                watches = [
-                    ProbeWatch(name=f"w{addr}", domain="RAM", address=addr, width=4, signed=False)
-                    for addr in range(base, min(ram_size, base + 128), 4)
-                ]
-                res = client.try_input(entries, watches, frames=n_frames, each_frame=True)
-                each = res.get("each_frame", [])
-                for f_idx, row in enumerate(each):
-                    for item in row["values"]:
-                        addr = int(item["name"][1:])
-                        val = int(item["value"]) & 0xFFFFFFFF
-                        frame_bufs[f_idx][addr : addr + 4] = struct.pack("<I", val)
+        with self.spawn_pool(checkpoint, workers=4) as pool:
+            outcomes = pool.run_watch_slices(entries, watch_slices, each_frame=True)
+        for out in outcomes:
+            for f_idx, row in enumerate(out.watches_per_frame[:n_frames]):
+                for name, val in row.items():
+                    addr = int(name[1:])
+                    packed = struct.pack("<I", val & 0xFFFFFFFF)
+                    end = min(ram_size, addr + 4)
+                    frame_bufs[f_idx][addr:end] = packed[: end - addr]
         return [bytes(b) for b in frame_bufs]
 
     def inspect_sequence(
@@ -673,33 +1045,54 @@ class ChimeraAdapter:
         *,
         trace_frames: int = 0,
     ) -> tuple[bytes, list[CpuStep], dict[str, int]]:
-        """Run a candidate suffix from checkpoint in a dedicated movie to extract full RAM, registers, and CPU trace."""
+        """Run a candidate suffix from checkpoint to extract full RAM, registers, and CPU trace via pooled/parallel pipes."""
+        if not entries:
+            return checkpoint.ram, [], dict(checkpoint.registers)
+
+        if trace_frames < 0:
+            watch_slices = [
+                [
+                    ProbeWatch(name=f"w{addr}", domain="RAM", address=addr, width=4, signed=False)
+                    for addr in range(base, min(2048, base + 128), 4)
+                ]
+                for base in range(0, 2048, 128)
+            ]
+            buf = bytearray(2048)
+            est_slices = 64 if len(entries) > 64 else len(watch_slices)
+            with self.spawn_pool(checkpoint, workers=4, expected_trials=est_slices) as pool:
+                outcomes = pool.run_watch_slices(entries, watch_slices, each_frame=False)
+            for out in outcomes:
+                for name, val in out.watches_final.items():
+                    addr = int(name[1:])
+                    buf[addr : addr + 4] = struct.pack("<I", val & 0xFFFFFFFF)
+            return bytes(buf), [], {}
+
         with TemporaryDirectory(prefix="retrotas-inspect-") as work:
             wpath = Path(work)
-            header = [l for l in checkpoint.movie_prefix if not l.startswith("|")]
-            if not header:
-                header = [f"LogKey:{checkpoint.input_key}"]
-            movie_lines = header + entries
-            _, proj = self.create_project(movie_lines, wpath, "inspect")
-            ram_dump = wpath / "final_ram.bin"
-            cli_args: list[str | Path] = [
-                "--project",
-                proj,
-                self.core,
-                "--files",
-                self.game.parent,
-            ]
-            if checkpoint.state_file is not None:
-                cli_args.extend(["--state-file", checkpoint.state_file])
-            cli_args.extend(["--frames", str(len(entries)), "--dump", f"RAM={ram_dump}"])
-            self.run_cli(cli_args, cwd=wpath)
-            final_ram = ram_dump.read_bytes()
-            if trace_frames < 0:
-                return final_ram, [], {}
-            trace_steps: list[CpuStep] = []
-            regs: dict[str, int] = {}
+            proj = self._clone_project_with_entries(
+                checkpoint.project,
+                wpath,
+                list(entries) + ["|........|"],
+                "inspect",
+            )
             n_trace = trace_frames if trace_frames > 0 else len(entries)
-            if n_trace > 0:
+
+            def _run_end() -> tuple[bytes, dict[str, int]]:
+                with ChimeraPipeClient(
+                    self.runner,
+                    self.core,
+                    proj,
+                    self.game.parent,
+                    frames=len(entries),
+                    state_file=checkpoint.state_file,
+                    allow_changes=False,
+                ) as cli:
+                    return cli.read_ram(2048), cli.registers()
+
+            def _run_head_trace() -> list[CpuStep]:
+                if n_trace <= 0:
+                    return []
+                steps: list[CpuStep] = []
                 with ChimeraPipeClient(
                     self.runner,
                     self.core,
@@ -708,33 +1101,40 @@ class ChimeraAdapter:
                     frames=0,
                     state_file=checkpoint.state_file,
                     allow_changes=True,
-                ) as client:
-                    # Scan entire suffix for any RAM/ZP/Stack (<$1000) execution without ROM idle noise.
-                    ram_exec = client.trace_cpu(frames=min(n_trace, 600), max_lines=5000, pc_filter="PC:0")
-                    trace_steps.extend(ram_exec)
-                    # Capture 1st frame unfiltered for general PRG coverage.
-                    trace_steps.extend(client.trace_cpu(frames=1, max_lines=5000))
-                if n_trace > 1:
-                    with ChimeraPipeClient(
-                        self.runner,
-                        self.core,
-                        proj,
-                        self.game.parent,
-                        frames=max(0, n_trace - 2),
-                        state_file=checkpoint.state_file,
-                        allow_changes=True,
-                    ) as client_tail:
-                        trace_steps.extend(client_tail.trace_cpu(frames=min(2, n_trace), max_lines=5000))
-            with ChimeraPipeClient(
-                self.runner,
-                self.core,
-                proj,
-                self.game.parent,
-                frames=len(entries),
-                state_file=checkpoint.state_file,
-                allow_changes=False,
-            ) as client_end:
-                regs = client_end.registers()
+                ) as cli:
+                    # Scan suffix for non-ROM (<$1000) execution and capture frame 1 for PRG coverage.
+                    steps.extend(cli.trace_cpu(frames=min(n_trace, 600), max_lines=5000, pc_filter="PC:0"))
+                    steps.extend(cli.trace_cpu(frames=1, max_lines=5000))
+                return steps
+
+            def _run_tail_trace() -> list[CpuStep]:
+                if n_trace <= 1:
+                    return []
+                tail_start = 1 if n_trace == 2 else max(0, n_trace - 2)
+                tail_count = 1 if n_trace == 2 else min(2, n_trace)
+                with ChimeraPipeClient(
+                    self.runner,
+                    self.core,
+                    proj,
+                    self.game.parent,
+                    frames=tail_start,
+                    state_file=checkpoint.state_file,
+                    allow_changes=True,
+                ) as cli:
+                    return cli.trace_cpu(frames=tail_count, max_lines=5000)
+
+            if n_trace <= 0:
+                final_ram, regs = _run_end()
+                return final_ram, [], regs
+
+            with ThreadPoolExecutor(max_workers=3) as ex:
+                fut_end = ex.submit(_run_end)
+                fut_head = ex.submit(_run_head_trace)
+                fut_tail = ex.submit(_run_tail_trace) if n_trace >= 2 else None
+                final_ram, regs = fut_end.result()
+                trace_steps = fut_head.result()
+                if fut_tail is not None:
+                    trace_steps.extend(fut_tail.result())
             return final_ram, trace_steps, regs
 
     def cold_replay_verify(
@@ -833,6 +1233,25 @@ class ChimeraAdapter:
         """Read arbitrary memory domains (RAM, OAM, WRAM, CIRAM, PALRAM) at checkpoint or after `entries`."""
         seq = list(entries or [])
         if not seq:
+            key = self._ckpt_key(checkpoint.project, checkpoint.state_file)
+            borrowed: ChimeraPipeClient | None = None
+            warm_pool: ChimeraWorkerPool | None = None
+            with self._pool_lock:
+                warm_pool = self._pools.get(key)
+            if warm_pool is not None:
+                borrowed = warm_pool.borrow_client()
+            if borrowed is not None and warm_pool is not None:
+                try:
+                    dom_list = borrowed.list_memory()
+                    by_name = {d.name: d for d in dom_list}
+                    out: dict[str, bytes] = {}
+                    for dname in domains:
+                        if dname in by_name and by_name[dname].size > 0:
+                            out[dname] = borrowed.read_memory(dname, 0, by_name[dname].size)
+                    return out, borrowed.registers(), dom_list
+                finally:
+                    warm_pool.release_client(borrowed)
+
             with ChimeraPipeClient(
                 self.runner,
                 self.core,
@@ -844,7 +1263,7 @@ class ChimeraAdapter:
             ) as client:
                 dom_list = client.list_memory()
                 by_name = {d.name: d for d in dom_list}
-                out: dict[str, bytes] = {}
+                out = {}
                 for dname in domains:
                     if dname in by_name and by_name[dname].size > 0:
                         out[dname] = client.read_memory(dname, 0, by_name[dname].size)
@@ -852,10 +1271,7 @@ class ChimeraAdapter:
 
         with TemporaryDirectory(prefix="retrotas-dom-") as work:
             wpath = Path(work)
-            header = [l for l in checkpoint.movie_prefix if not l.startswith("|")]
-            if not header:
-                header = [f"LogKey:{checkpoint.input_key}"]
-            _, proj = self.create_project(header + seq, wpath, "dom")
+            proj = self._clone_project_with_entries(checkpoint.project, wpath, seq, "dom")
             with ChimeraPipeClient(
                 self.runner,
                 self.core,
@@ -873,13 +1289,106 @@ class ChimeraAdapter:
                         out[dname] = client.read_memory(dname, 0, by_name[dname].size)
                 return out, client.registers(), dom_list
 
-    def spawn_pool(self, checkpoint: Checkpoint, workers: int = 4) -> ChimeraWorkerPool:
-        return ChimeraWorkerPool(
+    def spawn_pool(
+        self,
+        checkpoint: Checkpoint,
+        workers: int = 4,
+        *,
+        expected_trials: int | None = None,
+        persistent: bool = True,
+    ) -> ChimeraWorkerPool:
+        """Obtain a warm worker pool for `checkpoint`, reusing cached/parent workers and auto-selecting 1-pipe on small batches."""
+        eff_workers = (
+            1
+            if (expected_trials is not None and 1 <= expected_trials <= _SMALL_BATCH_WORKER_THRESHOLD)
+            else max(1, workers)
+        )
+        if not persistent:
+            return ChimeraWorkerPool(
+                self.runner,
+                self.core,
+                checkpoint.project,
+                self.game.parent,
+                state_file=checkpoint.state_file,
+                frames=0,
+                workers=eff_workers,
+                expected_trials=expected_trials,
+            )
+
+        key = self._ckpt_key(checkpoint.project, checkpoint.state_file)
+        pool_to_use: ChimeraWorkerPool | None = None
+        prefix_to_use: list[str] = []
+        evicted: list[ChimeraWorkerPool] = []
+
+        with self._pool_lock:
+            existing = self._pools.get(key)
+            if existing is not None:
+                if key in self._pool_order:
+                    self._pool_order.remove(key)
+                self._pool_order.append(key)
+                pool_to_use = existing
+            elif checkpoint.anchor_project is not None and checkpoint.anchor_prefix:
+                anchor_key = self._ckpt_key(checkpoint.anchor_project, checkpoint.anchor_state_file)
+                anchor_pool = self._pools.get(anchor_key)
+                pfx_len = len(checkpoint.anchor_prefix)
+                est_trials = expected_trials if expected_trials is not None else 24
+                scale_budget = max(1, (anchor_pool.workers_count if anchor_pool is not None else 1) // 2)
+                if (
+                    anchor_pool is not None
+                    and pfx_len <= 96
+                    and est_trials * pfx_len <= _ANCHOR_REPLAY_BUDGET_FRAMES * scale_budget
+                ):
+                    if anchor_key in self._pool_order:
+                        self._pool_order.remove(anchor_key)
+                    self._pool_order.append(anchor_key)
+                    pool_to_use = anchor_pool
+                    prefix_to_use = list(checkpoint.anchor_prefix)
+
+        if pool_to_use is not None:
+            if (
+                not prefix_to_use
+                and eff_workers > pool_to_use.workers_count
+                and (expected_trials is None or expected_trials > _SMALL_BATCH_WORKER_THRESHOLD)
+            ):
+                pool_to_use.scale_to(eff_workers)
+            with self._pool_lock:
+                pid = id(pool_to_use)
+                self._pool_leases[pid] = self._pool_leases.get(pid, 0) + 1
+            return _ManagedPoolLease(self, pool_to_use, prefix=prefix_to_use or None)
+
+        new_pool = ChimeraWorkerPool(
             self.runner,
             self.core,
             checkpoint.project,
             self.game.parent,
             state_file=checkpoint.state_file,
             frames=0,
-            workers=workers,
+            workers=eff_workers,
+            expected_trials=expected_trials,
         )
+        with self._pool_lock:
+            raced = self._pools.get(key)
+            if raced is not None:
+                evicted.append(new_pool)
+                chosen = raced
+            else:
+                self._pools[key] = new_pool
+                self._pool_order.append(key)
+                while len(self._pool_order) > _MAX_WARM_POOLS:
+                    old_key = self._pool_order.pop(0)
+                    if old_key == key:
+                        self._pool_order.append(old_key)
+                        break
+                    old_pool = self._pools.pop(old_key, None)
+                    if old_pool is not None:
+                        opid = id(old_pool)
+                        if self._pool_leases.get(opid, 0) > 0:
+                            self._retired_pools[opid] = old_pool
+                        else:
+                            evicted.append(old_pool)
+                chosen = new_pool
+            pid = id(chosen)
+            self._pool_leases[pid] = self._pool_leases.get(pid, 0) + 1
+        for p in evicted:
+            p.close()
+        return _ManagedPoolLease(self, chosen)

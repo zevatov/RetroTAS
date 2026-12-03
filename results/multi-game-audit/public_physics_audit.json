@@ -44,7 +44,7 @@
       "new_prg_pcs": 228,
       "ram_diffs_count": 183
     },
-    "screenshot_png": "/Users/stanislav/\u041f\u0440\u043e\u0435\u043a\u0442\u044b/zevan/.build/mcp-shots/nova_abudlr_hit.png",
+    "screenshot_png": ".build/mcp-shots/nova_abudlr_hit.png",
     "hits": [
       {
         "trial_id": 111,
@@ -179,7 +179,7 @@
     ]
   },
   "sbp_abudlr": {
-    "hall_screenshot": "/Users/stanislav/\u041f\u0440\u043e\u0435\u043a\u0442\u044b/zevan/.build/mcp-shots/sbp_hall_active.png",
+    "hall_screenshot": ".build/mcp-shots/sbp_hall_active.png",
     "ram_lr": [
       {
         "addr": "0x00E8",
@@ -326,7 +326,7 @@
       "new_prg_pcs": 440,
       "ram_diffs_count": 418
     },
-    "screenshot_png": "/Users/stanislav/\u041f\u0440\u043e\u0435\u043a\u0442\u044b/zevan/.build/mcp-shots/sbp_abudlr_hit.png",
+    "screenshot_png": ".build/mcp-shots/sbp_abudlr_hit.png",
     "hits": [
       {
         "trial_id": 15,

@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 import random
 import re
 import time
 from typing import Any, Callable
 
 from retrotas.adapters.base import ProbeWatch
-from retrotas.adapters.chimera_client import Checkpoint, ChimeraAdapter, ChimeraPipeClient
+from retrotas.adapters.chimera_client import Checkpoint, ChimeraAdapter, ChimeraPipeClient, normalize_nes_watch
 from retrotas.analysis.coverage import CoverageTracker
 from retrotas.analysis.disasm6502 import AllBankDisassembly, disassemble_all_banks
 from retrotas.analysis.ram_tracker import (
@@ -18,6 +19,7 @@ from retrotas.analysis.ram_tracker import (
     RoomSegment,
     auto_discover_nes_ram,
     auto_reach_gameplay,
+    auto_reach_gameplay_with_status,
     diff_bytes,
     pack_u32_watches,
     profile_ram_timeline,
@@ -188,8 +190,8 @@ def hunt_nes_flaws(
     selected_flaws = _pick_flaws(all_banks, hcfg)
     taint_flows = analyze_taint_flows(all_banks, max_flows=40)
     doms, _, _ = adapter.read_domains_at(checkpoint, None, domains=("OAM", "CIRAM (nametables)"))
-    px = checkpoint.ram[effective_x] if effective_x is not None else None
-    py = checkpoint.ram[effective_y] if effective_y is not None else None
+    px = checkpoint.ram[effective_x] if (effective_x is not None and effective_x < len(checkpoint.ram)) else None
+    py = checkpoint.ram[effective_y] if (effective_y is not None and effective_y < len(checkpoint.ram)) else None
     seam_targets = find_nes_seam_targets(
         doms.get("CIRAM (nametables)", b""),
         doms.get("OAM", b""),
@@ -298,7 +300,24 @@ def hunt_nes_flaws(
             ]
             # Deduplicate preserving priority order
             taint_addrs = list(dict.fromkeys(taint_addrs))
-            ipc_watches, decode_plan = pack_u32_watches(local_prof, extra_addresses=taint_addrs, max_words=32)
+            wram_size = 0
+            if any(0x6000 <= a < 0x8000 for a in taint_addrs):
+                _, _, dom_meta_w = adapter.read_domains_at(work_ckpt, None, domains=())
+                wram_size = next((d.size for d in dom_meta_w if d.name == "WRAM"), 0)
+            wram_watches: list[ProbeWatch] = []
+            if wram_size > 0:
+                for a in taint_addrs:
+                    if 0x6000 <= a < 0x8000 and len(wram_watches) < 4:
+                        nw = normalize_nes_watch(a, name=f"wram_{a:04x}", wram_size=wram_size)
+                        if nw is not None:
+                            wram_watches.append(nw)
+            ram_extra = [a & 0x07FF for a in taint_addrs if 0 <= a < 0x2000]
+            ipc_watches, decode_plan = pack_u32_watches(
+                local_prof,
+                extra_addresses=ram_extra,
+                max_words=max(1, 32 - len(wram_watches)),
+            )
+            batch_watches = [*ipc_watches, *wram_watches][:32]
 
             trials: list[tuple[int, str, list[str]]] = [(0, "baseline", list(seed_local_seq))]
             for tid in range(1, hcfg.fuzz_trials + 1):
@@ -310,33 +329,45 @@ def hunt_nes_flaws(
                 )
                 trials.append((tid, strat, seq))
 
-            with adapter.spawn_pool(work_ckpt, workers=hcfg.workers) as pool:
-                outcomes = pool.run_batch([(tid, seq) for tid, _, seq in trials], ipc_watches, each_frame=False)
+            with adapter.spawn_pool(work_ckpt, workers=hcfg.workers, expected_trials=len(trials)) as pool:
+                outcomes = pool.run_batch([(tid, seq) for tid, _, seq in trials], batch_watches, each_frame=False)
 
-            base_vals = unpack_u32_watches(outcomes[0].watches_final, decode_plan)
+            def _decode_vals(raw_w: dict[str, int]) -> dict[str, int]:
+                dec = unpack_u32_watches(raw_w, decode_plan)
+                for k, v in raw_w.items():
+                    if k.startswith("wram_"):
+                        dec[k] = v
+                return dec
+
+            def _taint_key(a: int) -> str:
+                if 0 <= a < 0x2000:
+                    return f"ram_{a & 0x07FF:04x}"
+                return f"wram_{a:04x}"
+
+            base_vals = _decode_vals(outcomes[0].watches_final)
             seen_sigs: set[tuple[int, ...]] = set()
             ranked_cands: list[tuple[int, list[str], str]] = []
             # Include trial 0 (nav_res seed) if it already satisfies goal_ram_addr!
             seed_goal_hit = (
                 hcfg.goal_ram_addr is not None
-                and base_vals.get(f"ram_{hcfg.goal_ram_addr:04x}") == hcfg.goal_ram_val
+                and base_vals.get(_taint_key(hcfg.goal_ram_addr)) == hcfg.goal_ram_val
             )
             if seed_goal_hit:
                 ranked_cands.append((1000, list(seed_local_seq), "navigator_seed"))
             for out, (_, strat, seq) in zip(outcomes[1:], trials[1:], strict=True):
-                vals = unpack_u32_watches(out.watches_final, decode_plan)
+                vals = _decode_vals(out.watches_final)
                 sig = tuple(vals.values())
                 if sig in seen_sigs:
                     continue
                 seen_sigs.add(sig)
                 goal_hit = (
                     hcfg.goal_ram_addr is not None
-                    and vals.get(f"ram_{hcfg.goal_ram_addr:04x}") == hcfg.goal_ram_val
+                    and vals.get(_taint_key(hcfg.goal_ram_addr)) == hcfg.goal_ram_val
                 )
-                taint_delta = sum(1 for a in taint_addrs if vals.get(f"ram_{a:04x}", 0) != base_vals.get(f"ram_{a:04x}", 0))
+                taint_delta = sum(1 for a in taint_addrs if vals.get(_taint_key(a), 0) != base_vals.get(_taint_key(a), 0))
                 z3_bonus = 0
                 for za, zv in z3_goals.items():
-                    key = f"ram_{za:04x}"
+                    key = _taint_key(za)
                     if key in vals:
                         cur_v = vals[key]
                         if cur_v == zv:
@@ -354,7 +385,7 @@ def hunt_nes_flaws(
 
             # 3. Taint-directed amplification on best candidate (skip overwriting already-solved WR goal)
             graph = FindingGraph()
-            target_watch = ProbeWatch("taint_target", "RAM", taint_addrs[0], 1) if taint_addrs else None
+            target_watch = normalize_nes_watch(taint_addrs[0], name="taint_target", wram_size=wram_size) if taint_addrs else None
             forbid_map = {a: int(local_base_ram[a]) for a in hcfg.death_addrs if a < len(local_base_ram)}
             best_already_goal = bool(ranked_cands and ranked_cands[0][0] >= 1000)
             if ranked_cands and hcfg.amplify_gens > 0 and not best_already_goal:
@@ -404,10 +435,12 @@ def hunt_nes_flaws(
             rkeys = tuple(f"clip_r_{ra:04x}" for ra in effective_rooms)
             for rk, ra in zip(rkeys, effective_rooms, strict=True):
                 clip_watches.append(ProbeWatch(rk, "RAM", ra, 1))
-            with adapter.spawn_pool(checkpoint, workers=1) as pool:
-                cout = pool.run_trial(0, full_cand_seq, clip_watches, each_frame=True)
+            horizon_n = len(full_cand_seq)
+            aligned_base_seq = base_seq[:horizon_n] if len(base_seq) >= horizon_n else (base_seq + ["|........|"] * (horizon_n - len(base_seq)))
+            with adapter.spawn_pool(checkpoint, workers=2, expected_trials=2) as pool:
+                clip_outs = pool.run_batch([(0, aligned_base_seq), (1, full_cand_seq)], clip_watches, each_frame=True)
             clip_events = detect_nes_physics_clip_or_skip(
-                cout.watches_per_frame,
+                clip_outs[1].watches_per_frame,
                 x_key=xk,
                 x_hi_key=x_hi_k,
                 y_key=yk,
@@ -416,6 +449,7 @@ def hunt_nes_flaws(
                 normal_max_dy=max_dy,
                 baseline_rooms=eval_rooms or None,
                 ciram_bytes=doms.get("CIRAM (nametables)", b""),
+                baseline_timeline=clip_outs[0].watches_per_frame,
             )
 
         cand_events = suite.evaluate_full_candidate(
@@ -435,6 +469,10 @@ def hunt_nes_flaws(
             clip_events=clip_events,
             death_addrs=hcfg.death_addrs,
             progress_addrs=effective_prog,
+            x_addr=effective_x,
+            x_hi_addr=effective_x_hi,
+            y_addr=effective_y,
+            room_addrs=hcfg.room_addrs or (ram_map.room_addrs if ram_map else ()),
         )
         ace_rep = evaluate_ace_nes(
             adapter,
@@ -445,6 +483,7 @@ def hunt_nes_flaws(
             all_banks=all_banks,
             candidate_entries=full_cand_seq,
             verify_runs=0,
+            precomputed=(cand_ram, cand_trace, cand_regs),
         )
         wr_rep: WrOracleReport | None = None
         if hcfg.goal_ram_addr is not None and hcfg.baseline_finish_frame is not None:
@@ -535,6 +574,11 @@ class PlaythroughHuntConfig:
     ram_x_addr: int | None = None
     ram_y_addr: int | None = None
     room_addrs: tuple[int, ...] = ()
+    autoresearch: bool = False
+    min_timesave: int = 1
+    min_rta_width: int = 3
+    controller_code: str | None = None
+    export_fm2_path: Path | None = None
 
 
 def _probe_solid_and_passable_tiles(
@@ -576,7 +620,7 @@ def _probe_solid_and_passable_tiles(
     ]
     watches = [ProbeWatch("px", "RAM", x_addr, 1), ProbeWatch("py", "RAM", y_addr, 1)]
     batch = [(tid, [line] * 24) for tid, line, _, _ in probes]
-    with adapter.spawn_pool(ckpt, workers=2) as pool:
+    with adapter.spawn_pool(ckpt, workers=2, expected_trials=len(batch)) as pool:
         outcomes = pool.run_batch(batch, watches, each_frame=True)
 
     probe_map = {tid: (dx_s, dy_s) for tid, _, dx_s, dy_s in probes}
@@ -621,6 +665,7 @@ def _generate_route_opt_variants(
     allowed_buttons: int,
     rng: random.Random,
     max_variants: int,
+    skip_tags: set[str] | None = None,
 ) -> list[tuple[str, list[str]]]:
     """Build speedrun-specific timing trims, idle deletions, hold shifts, and aggressive forward probes."""
     if not seg_movie:
@@ -630,7 +675,7 @@ def _generate_route_opt_variants(
     seen: set[tuple[str, ...]] = {tuple(seg_movie)}
 
     def add(tag: str, seq: list[str]) -> None:
-        if len(variants) >= max_variants:
+        if len(variants) >= max_variants or (skip_tags is not None and tag in skip_tags):
             return
         padded = seq[:n] if len(seq) >= n else (seq + [seq[-1] if seq else "|........|"] * (n - len(seq)))
         clean = _clean_socd_seq(padded, allow_socd)
@@ -692,6 +737,7 @@ def _optimize_room_route(
     earlier_rooms: set[tuple[int, ...]],
     cfg: PlaythroughHuntConfig,
     rng: random.Random,
+    skip_tags: set[str] | None = None,
 ) -> tuple[DiscoveryReport | None, dict[str, Any]]:
     """Vector A: hunt for faster room exits or multi-room skips with RTA window + 10/10 cold check."""
     if not ram_map.room_addrs or seg.next_room_tuple is None:
@@ -727,9 +773,10 @@ def _optimize_room_route(
         allowed_buttons=cfg.allowed_buttons & 0xF3,
         rng=rng,
         max_variants=cfg.route_variants,
+        skip_tags=skip_tags,
     )
     all_batch = [(0, seg_movie)] + [(tid + 1, seq) for tid, (_, seq) in enumerate(variants)]
-    with adapter.spawn_pool(seg_ckpt, workers=cfg.workers) as pool:
+    with adapter.spawn_pool(seg_ckpt, workers=cfg.workers, expected_trials=len(all_batch)) as pool:
         outcomes = pool.run_batch(all_batch, watches, each_frame=True)
 
     base_out = outcomes[0]
@@ -836,7 +883,9 @@ def _optimize_room_route(
         "strategy": best_tag,
         "rta_tier": wr.rta_tier,
         "rta_window": wr.rta_window,
+        "rta_width": wr.rta_window_width,
         "cold_verified": cold_ok,
+        "candidate_entries": best_seq[:best_f],
     }
 
 
@@ -952,7 +1001,7 @@ def _hunt_room_seams_and_clips(
                 )
                 # Append 6 trailing neutral frames so post-jump respawn/freeze detectors can see animation locks.
                 trials.append((tid + 1, strat, seq + ["|........|"] * 6))
-            with adapter.spawn_pool(work_ckpt, workers=cfg.workers) as pool:
+            with adapter.spawn_pool(work_ckpt, workers=cfg.workers, expected_trials=len(trials)) as pool:
                 outcomes = pool.run_batch([(t, s) for t, _, s in trials], watches, each_frame=True)
             for out, (_, strat, seq) in zip(outcomes, trials, strict=True):
                 cevs = detect_nes_physics_clip_or_skip(
@@ -1011,6 +1060,10 @@ def _hunt_room_seams_and_clips(
                     events=c_events,
                     clip_events=cevs,
                     progress_addrs=(),
+                    x_addr=ram_map.player_x_addr,
+                    x_hi_addr=ram_map.player_x_hi_addr,
+                    y_addr=ram_map.player_y_addr,
+                    room_addrs=ram_map.room_addrs,
                 )
                 ace_rep = evaluate_ace_nes(
                     adapter,
@@ -1021,6 +1074,7 @@ def _hunt_room_seams_and_clips(
                     all_banks=all_banks,
                     candidate_entries=full_seq,
                     verify_runs=0,
+                    precomputed=(cand_ram, cand_tr, cand_regs),
                 )
                 ram_diffs_txt = [f"${d.address:04X}:{d.before}->{d.after}" for d in diff_bytes(b_ram_h, cand_ram)[:8]]
                 pre_disc = build_discovery_report(
@@ -1147,6 +1201,31 @@ def hunt_playthrough_nes(
     """Full-game NES speedrunner hunter: Auto-RAM -> Segment Rooms -> Route/WR Skips + CIRAM Clips + Reachable ACE."""
     t0 = time.perf_counter()
     hcfg = cfg or PlaythroughHuntConfig()
+    if hcfg.autoresearch:
+        from retrotas.fuzz.autopilot import AutoresearchConfig, run_autoresearch_segments
+
+        return run_autoresearch_segments(
+            adapter,
+            movie_lines,
+            cfg=AutoresearchConfig(
+                start_frame=hcfg.start_frame,
+                max_segments=hcfg.max_segments,
+                min_timesave=hcfg.min_timesave,
+                min_rta_width=hcfg.min_rta_width,
+                allow_socd=hcfg.allow_socd,
+                route_variants=hcfg.route_variants,
+                flaw_trials=hcfg.flaw_trials,
+                workers=hcfg.workers,
+                seed=hcfg.seed,
+                allowed_buttons=hcfg.allowed_buttons,
+                verify_runs=hcfg.verify_runs,
+                ram_x_addr=hcfg.ram_x_addr,
+                ram_y_addr=hcfg.ram_y_addr,
+                room_addrs=hcfg.room_addrs,
+                controller_code=hcfg.controller_code,
+                export_fm2_path=hcfg.export_fm2_path,
+            ),
+        )
     rows = [l for l in movie_lines if l.startswith("|")]
     if len(rows) < 24:
         raise ValueError("playthrough movie must have at least 24 input frames")
@@ -1353,13 +1432,14 @@ def hunt_playthrough_nes(
         }
     finally:
         ckpt0.close()
+        adapter.close()
 
 
 @dataclass
 class AutonomousHuntConfig:
     """Configuration for movie-free zero-prior NES exploration & glitch hunting."""
 
-    max_intro_frames: int = 240
+    max_intro_frames: int = 1500
     frontier_waves: int = 6
     wave_frames: int = 24
     frontier_beam_width: int = 3
@@ -1406,7 +1486,7 @@ def probe_wall_barriers(
         (8, "L", "|AB....L.|" if (allowed_buttons & 0x03) == 0x03 else "|......L.|", True),
     ]
     batch = [(tid, [line] * horizon) for tid, _d, line, _j in probes]
-    with adapter.spawn_pool(ckpt, workers=2) as pool:
+    with adapter.spawn_pool(ckpt, workers=2, expected_trials=len(batch)) as pool:
         outcomes = pool.run_batch(batch, watches, each_frame=True)
 
     barriers: list[tuple[WallBarrier, list[str]]] = []
@@ -1518,6 +1598,10 @@ def _evaluate_clip_discovery(
         events=c_events,
         clip_events=cevs,
         progress_addrs=(),
+        x_addr=ram_map.player_x_addr,
+        x_hi_addr=ram_map.player_x_hi_addr,
+        y_addr=ram_map.player_y_addr,
+        room_addrs=ram_map.room_addrs,
     )
     ace_rep = evaluate_ace_nes(
         adapter,
@@ -1528,6 +1612,7 @@ def _evaluate_clip_discovery(
         all_banks=all_banks,
         candidate_entries=full_seq,
         verify_runs=0,
+        precomputed=(cand_ram, cand_tr, cand_regs),
     )
     ram_diffs_txt = [f"${d.address:04X}:{d.before}->{d.after}" for d in diff_bytes(b_ram, cand_ram)[:8]]
     pre = build_discovery_report(
@@ -1617,9 +1702,12 @@ def _assault_wall_barriers(
                     allow_socd=cfg.allow_socd,
                 )
                 trials.append((tid + 1, strat, seq + [hold_dir] * 8))
-            with adapter.spawn_pool(wckpt, workers=cfg.workers) as pool:
-                outcomes = pool.run_batch([(t, s) for t, _, s in trials], watches, each_frame=True)
-            for out, (_, strat, seq) in zip(outcomes, trials, strict=True):
+            base_len = len(trials[0][2]) if trials else 30
+            batch_wall = [(0, [hold_dir] * base_len)] + [(t, s) for t, _, s in trials]
+            with adapter.spawn_pool(wckpt, workers=cfg.workers, expected_trials=len(batch_wall)) as pool:
+                outcomes = pool.run_batch(batch_wall, watches, each_frame=True)
+            base_wall_pf = outcomes[0].watches_per_frame
+            for out, (_, strat, seq) in zip(outcomes[1:], trials, strict=True):
                 cevs = detect_nes_physics_clip_or_skip(
                     out.watches_per_frame,
                     x_key="cx",
@@ -1632,6 +1720,7 @@ def _assault_wall_barriers(
                     earlier_rooms=earlier_rooms,
                     ciram_bytes=ciram_bytes,
                     wall_barriers=(wb,),
+                    baseline_timeline=base_wall_pf,
                 )
                 if not cevs:
                     continue
@@ -1674,13 +1763,30 @@ def hunt_autonomous_nes(
     rng = random.Random(acfg.seed)
 
     # 1. Skip title screen / intro without any user movie
-    intro_frame, intro_lines = auto_reach_gameplay(adapter, max_intro_frames=acfg.max_intro_frames)
+    intro_res = auto_reach_gameplay_with_status(adapter, max_intro_frames=acfg.max_intro_frames)
+    intro_frame, intro_lines = intro_res.frame, intro_res.movie_lines
     ckpt0 = adapter.create_checkpoint(intro_lines, intro_frame)
     try:
         # 2. Short autonomous rollout to calibrate 16-bit scroll X, Y, room IDs, speed limits, and PPU stack PCs
         rollout = (["|.......R|"] * 24) + (["|A......R|"] * 8) + (["|.B.....R|"] * 24) + (["|A......R|"] * 8)
         roll_tl = adapter.capture_full_ram_timeline(ckpt0, rollout)
         ram_map = auto_discover_nes_ram(adapter, ckpt0, movie_entries=rollout, ram_timeline=roll_tl)
+        if intro_res.used_fallback or (
+            intro_res.tier <= 1 and ram_map.player_x_addr is None and ram_map.player_oam_slot is None
+        ):
+            return {
+                "elapsed_sec": round(time.perf_counter() - t0, 3),
+                "intro_frames_skipped": intro_frame,
+                "intro_fallback": True,
+                "intro_pattern": intro_res.pattern_name,
+                "scene_transitions": list(intro_res.scene_transitions),
+                "gameplay_reached": False,
+                "ram_map": ram_map.to_dict(),
+                "waves_completed": 0,
+                "wave_summaries": [],
+                "confirmed_discoveries_count": 0,
+                "discoveries": [],
+            }
         _, tr0, _ = adapter.inspect_sequence(ckpt0, rollout[:40], trace_frames=40)
         all_banks = disassemble_all_banks(
             ckpt0.prg_rom,
@@ -1778,10 +1884,13 @@ def hunt_autonomous_nes(
                             next_candidates.append((350.0 + float(after_x), anc_ckpt, clip_tail, anc_room, after_x))
 
                     # B) Expand frontier macros across open ground + detect unexpected room warps / physics skips
-                    batch = [(i + 1, seq) for i, (_m, seq) in enumerate(macro_seqs)]
-                    with adapter.spawn_pool(anc_ckpt, workers=acfg.workers) as pool:
+                    batch = [(0, ["|........|"] * acfg.wave_frames)] + [
+                        (i + 1, seq) for i, (_m, seq) in enumerate(macro_seqs)
+                    ]
+                    with adapter.spawn_pool(anc_ckpt, workers=acfg.workers, expected_trials=len(batch)) as pool:
                         outs = pool.run_batch(batch, watches, each_frame=True)
-                    for out, (mtag, seq) in zip(outs, macro_seqs, strict=True):
+                    base_pf = outs[0].watches_per_frame
+                    for out, (mtag, seq) in zip(outs[1:], macro_seqs, strict=True):
                         pf = out.watches_per_frame
                         if not pf:
                             continue
@@ -1803,6 +1912,7 @@ def hunt_autonomous_nes(
                                 baseline_rooms=None,
                                 earlier_rooms=seen_rooms,
                                 ciram_bytes=ciram,
+                                baseline_timeline=base_pf,
                             )
                         )
                         if cevs:
@@ -1852,7 +1962,7 @@ def hunt_autonomous_nes(
                                 ram_x_addr=ram_map.player_x_addr,
                                 ram_x_hi_addr=ram_map.player_x_hi_addr,
                                 ram_y_addr=ram_map.player_y_addr,
-                                room_addrs=(),
+                                room_addrs=ram_map.room_addrs,
                                 allow_socd=acfg.allow_socd,
                                 nav_max_stages=1,
                                 nav_stage_frames=18,
@@ -1930,6 +2040,10 @@ def hunt_autonomous_nes(
         return {
             "elapsed_sec": round(time.perf_counter() - t0, 3),
             "intro_frames_skipped": intro_frame,
+            "intro_fallback": False,
+            "intro_pattern": intro_res.pattern_name,
+            "scene_transitions": list(intro_res.scene_transitions),
+            "gameplay_reached": True,
             "ram_map": ram_map.to_dict(),
             "waves_completed": len(wave_summaries),
             "wave_summaries": wave_summaries,
@@ -1938,3 +2052,4 @@ def hunt_autonomous_nes(
         }
     finally:
         ckpt0.close()
+        adapter.close()

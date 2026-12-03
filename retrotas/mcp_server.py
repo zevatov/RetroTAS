@@ -14,6 +14,7 @@ from mcp.server.fastmcp import FastMCP
 from retrotas.adapters.base import CpuStep, ProbeWatch
 from retrotas.adapters.ccleste_adapter import CelesteAdapter
 from retrotas.adapters.chimera_client import Checkpoint, ChimeraAdapter, decode_oam
+from retrotas.adapters.fm2 import load_nes_movie_lines
 from retrotas.analysis.coverage import CoverageTracker
 from retrotas.analysis.disasm6502 import (
     AllBankDisassembly,
@@ -40,6 +41,10 @@ from retrotas.analysis.static_flaws import (
     scan_static_flaws as _scan_static_flaws,
 )
 from retrotas.fuzz.amplifier import amplify_nes_finding
+from retrotas.fuzz.autopilot import (
+    ControllerConfig,
+    run_nes_controller as _run_nes_controller_impl,
+)
 from retrotas.fuzz.findings import FindingGraph
 from retrotas.fuzz.fuzzer import CelesteFuzzer, ChimeraFuzzConfig, ChimeraFuzzer
 from retrotas.fuzz.hunter import (
@@ -167,7 +172,7 @@ def open_nes_session(
     adapter = ChimeraAdapter(game)
     if movie_path is not None:
         movie = _resolve_workspace_or_allowed(movie_path)
-        lines = movie.read_text(encoding="utf-8").splitlines()
+        lines = load_nes_movie_lines(movie, allow_socd=False)
     else:
         checkpoint_frame, lines = _auto_reach_gameplay(adapter)
     input_rows = [l for l in lines if l.startswith("|")]
@@ -701,6 +706,34 @@ def scan_celeste_levels(
     }
 
 
+def _branch_nes_session(sess: _NesSession, entries: list[str], *, new_horizon: int = 40) -> str:
+    ckpt2 = (
+        sess.adapter.advance_checkpoint(sess.checkpoint, entries)
+        if entries
+        else sess.adapter.create_checkpoint(sess.checkpoint.movie_prefix, sess.checkpoint.frame)
+    )
+    suffix = ["|........|"] * max(8, new_horizon)
+    ram_tl2 = sess.adapter.capture_full_ram_timeline(ckpt2, suffix)
+    prof2 = profile_ram_timeline(ram_tl2)
+    base_ram2, base_trace2, _ = sess.adapter.inspect_sequence(ckpt2, suffix, trace_frames=min(len(suffix), 60))
+    cov2 = CoverageTracker()
+    cov2.ingest_baseline(base_trace2)
+    disasm2 = disassemble_prg(ckpt2.prg_rom, visited_steps=base_trace2)
+    new_sid = f"nes_{uuid.uuid4().hex[:8]}"
+    _NES_SESSIONS[new_sid] = _NesSession(
+        session_id=new_sid,
+        adapter=sess.adapter,
+        checkpoint=ckpt2,
+        baseline_entries=suffix,
+        ram_profile=prof2,
+        baseline_final_ram=base_ram2,
+        coverage=cov2,
+        disasm=disasm2,
+        baseline_trace=base_trace2,
+    )
+    return new_sid
+
+
 @mcp.tool()
 def step_nes_inputs(
     session_id: str,
@@ -751,30 +784,7 @@ def step_nes_inputs(
 
     new_sid: str | None = None
     if advance_checkpoint:
-        header = [l for l in sess.checkpoint.movie_prefix if not l.startswith("|")]
-        prev_rows = [l for l in sess.checkpoint.movie_prefix if l.startswith("|")]
-        combined_rows = prev_rows + entries
-        new_ckpt_frame = len(combined_rows)
-        suffix = ["|........|"] * new_horizon
-        ckpt2 = sess.adapter.create_checkpoint(header + combined_rows + suffix, new_ckpt_frame)
-        ram_tl2 = sess.adapter.capture_full_ram_timeline(ckpt2, suffix)
-        prof2 = profile_ram_timeline(ram_tl2)
-        base_ram2, base_trace2, _ = sess.adapter.inspect_sequence(ckpt2, suffix, trace_frames=min(len(suffix), 60))
-        cov2 = CoverageTracker()
-        cov2.ingest_baseline(base_trace2)
-        disasm2 = disassemble_prg(ckpt2.prg_rom, visited_steps=base_trace2)
-        new_sid = f"nes_{uuid.uuid4().hex[:8]}"
-        _NES_SESSIONS[new_sid] = _NesSession(
-            session_id=new_sid,
-            adapter=sess.adapter,
-            checkpoint=ckpt2,
-            baseline_entries=suffix,
-            ram_profile=prof2,
-            baseline_final_ram=base_ram2,
-            coverage=cov2,
-            disasm=disasm2,
-            baseline_trace=base_trace2,
-        )
+        new_sid = _branch_nes_session(sess, entries, new_horizon=new_horizon)
 
     return {
         "frames_stepped": len(entries),
@@ -832,6 +842,8 @@ def close_nes_session(session_id: str) -> dict[str, Any]:
     sess = _NES_SESSIONS.pop(session_id, None)
     if sess is None:
         return {"closed": False, "detail": f"unknown session {session_id}"}
+    if not any(other.adapter is sess.adapter for other in _NES_SESSIONS.values()):
+        sess.adapter.close()
     sess.checkpoint.close()
     return {"closed": True, "session_id": session_id}
 
@@ -1213,6 +1225,60 @@ def find_seam_targets(
 
 
 @mcp.tool()
+def run_nes_controller(
+    session_id: str,
+    code: str,
+    max_frames: int = 1200,
+    stagnation_frames: int = 60,
+    reanchor_every: int = 96,
+    allow_socd: bool = False,
+    allowed_buttons: str = "ABsSUDLR",
+    goal_ram_addr: int | None = None,
+    goal_ram_val: int = 1,
+    goal_rooms: list[list[int]] | None = None,
+    room_addrs: list[int] | None = None,
+    progress_addrs: list[int] | None = None,
+    reset_ram_addrs: list[int] | None = None,
+    watch_addrs: list[int] | None = None,
+    detect_scene_change: bool = True,
+    scene_ciram_threshold: int = 5,
+    scene_palram_threshold: int = 2,
+    scene_stabilize_frames: int = 1,
+    export_fm2_path: str | None = None,
+    advance_checkpoint: bool = False,
+    new_horizon: int = 40,
+) -> dict[str, Any]:
+    """Run a sandboxed closed-loop Python controller (`run(api)` or `policy(obs)`) over RAM/OAM/CIRAM with wake events & .fm2 export."""
+    sess = _NES_SESSIONS[session_id]
+    fm2_out = _resolve_workspace_or_allowed(export_fm2_path) if export_fm2_path else None
+    g_rooms = tuple(tuple(int(v) for v in r) for r in (goal_rooms or ()))
+    cfg = ControllerConfig(
+        max_frames=max(1, max_frames),
+        reanchor_every=max(8, reanchor_every),
+        stagnation_frames=max(2, stagnation_frames),
+        allow_socd=allow_socd,
+        allowed_buttons=_button_mask_from_chars(allowed_buttons),
+        goal_ram_addr=goal_ram_addr,
+        goal_ram_val=goal_ram_val,
+        goal_rooms=g_rooms,
+        room_addrs=tuple(room_addrs or ()),
+        progress_addrs=tuple(progress_addrs or ()),
+        reset_ram_addrs=tuple(reset_ram_addrs or ()),
+        watch_addrs=tuple(watch_addrs or ()),
+        detect_scene_change=detect_scene_change,
+        scene_ciram_threshold=scene_ciram_threshold,
+        scene_palram_threshold=scene_palram_threshold,
+        scene_stabilize_frames=max(0, scene_stabilize_frames),
+        export_fm2_path=fm2_out,
+    )
+    res = _run_nes_controller_impl(sess.adapter, sess.checkpoint, code, cfg=cfg)
+    payload = res.to_dict()
+    if advance_checkpoint:
+        payload["new_session_id"] = _branch_nes_session(sess, res.chimera_entries, new_horizon=new_horizon)
+    return payload
+
+
+@mcp.tool()
 def hunt_flaw(
     session_id: str,
     flaw_id: str | None = None,
@@ -1239,9 +1305,15 @@ def hunt_flaw(
     verify_runs: int = 10,
     autonomous: bool = False,
     frontier_waves: int = 6,
+    autoresearch: bool = False,
+    min_timesave: int = 1,
+    min_rta_width: int = 3,
+    controller_code: str | None = None,
+    export_fm2_path: str | None = None,
 ) -> dict[str, Any]:
-    """Closed-loop v3 hunter: autonomous movie-free exploration, full playthrough across rooms, or single checkpoint with 10/10 verification."""
+    """Closed-loop v3/v4 hunter: autonomous exploration, AutoResearch keep/discard WR-skip search, or single checkpoint with 10/10 verification."""
     sess = _NES_SESSIONS[session_id]
+    fm2_out = _resolve_workspace_or_allowed(export_fm2_path) if export_fm2_path else None
     if autonomous:
         return _hunt_autonomous_nes(
             sess.adapter,
@@ -1257,9 +1329,36 @@ def hunt_flaw(
                 verify_runs=verify_runs,
             ),
         )
+    if autoresearch and playthrough_movie_path is None:
+        from retrotas.fuzz.autopilot import AutoresearchConfig, run_autoresearch_segments
+
+        mlines_auto = list(sess.checkpoint.movie_prefix) if sess.checkpoint.movie_prefix else None
+        if mlines_auto is not None and sess.baseline_entries and controller_code is None:
+            mlines_auto = mlines_auto + list(sess.baseline_entries)
+        return run_autoresearch_segments(
+            sess.adapter,
+            mlines_auto,
+            cfg=AutoresearchConfig(
+                start_frame=sess.checkpoint.frame,
+                max_segments=max_segments,
+                min_timesave=min_timesave,
+                min_rta_width=min_rta_width,
+                allow_socd=allow_socd,
+                route_variants=max(24, fuzz_trials),
+                flaw_trials=max(16, amplify_trials),
+                workers=workers,
+                allowed_buttons=_button_mask_from_chars(allowed_buttons),
+                verify_runs=verify_runs,
+                ram_x_addr=ram_x_addr,
+                ram_y_addr=ram_y_addr,
+                room_addrs=tuple(room_addrs or ()),
+                controller_code=controller_code,
+                export_fm2_path=fm2_out,
+            ),
+        )
     if playthrough_movie_path is not None:
         mpath = _resolve_workspace_or_allowed(playthrough_movie_path)
-        mlines = mpath.read_text(encoding="utf-8").splitlines()
+        mlines = load_nes_movie_lines(mpath, allow_socd=allow_socd)
         return _hunt_playthrough_nes(
             sess.adapter,
             mlines,
@@ -1277,6 +1376,11 @@ def hunt_flaw(
                 ram_x_addr=ram_x_addr,
                 ram_y_addr=ram_y_addr,
                 room_addrs=tuple(room_addrs or ()),
+                autoresearch=autoresearch,
+                min_timesave=min_timesave,
+                min_rta_width=min_rta_width,
+                controller_code=controller_code,
+                export_fm2_path=fm2_out,
             ),
         )
     return _hunt_nes_flaws(

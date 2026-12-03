@@ -1,12 +1,12 @@
 {
   "celeste": {
     "source_flaws": {
-      "source": "/Users/stanislav/\u041f\u0440\u043e\u0435\u043a\u0442\u044b/zevan/.build/ccleste-src/celeste.c",
+      "source": ".build/ccleste-src/celeste.c",
       "found": 4,
       "flaws": [
         {
           "kind": "float_truncation_cast",
-          "file": "/Users/stanislav/\u041f\u0440\u043e\u0435\u043a\u0442\u044b/zevan/.build/ccleste-src/celeste.c",
+          "file": ".build/ccleste-src/celeste.c",
           "line": 274,
           "title": "solid_at(float) truncates toward zero instead of floor()",
           "rationale": "Negative coordinates between (-1, 0) truncate to 0 in C float->int cast, subtly shifting edge solidity.",
@@ -19,7 +19,7 @@
         },
         {
           "kind": "wrap_delta_teleport",
-          "file": "/Users/stanislav/\u041f\u0440\u043e\u0435\u043a\u0442\u044b/zevan/.build/ccleste-src/celeste.c",
+          "file": ".build/ccleste-src/celeste.c",
           "line": 1333,
           "title": "Platform wraparound transfers ~144px delta via OBJ_move_x",
           "rationale": "Wrapping `this->x` between -16 and 128 leaves `this->last` unwrapped, injecting `this->x - this->last` into carried player.",
@@ -40,7 +40,7 @@
         },
         {
           "kind": "wrap_delta_teleport",
-          "file": "/Users/stanislav/\u041f\u0440\u043e\u0435\u043a\u0442\u044b/zevan/.build/ccleste-src/celeste.c",
+          "file": ".build/ccleste-src/celeste.c",
           "line": 1334,
           "title": "Platform wraparound transfers ~144px delta via OBJ_move_x",
           "rationale": "Wrapping `this->x` between -16 and 128 leaves `this->last` unwrapped, injecting `this->x - this->last` into carried player.",
@@ -61,7 +61,7 @@
         },
         {
           "kind": "directional_hazard_gate",
-          "file": "/Users/stanislav/\u041f\u0440\u043e\u0435\u043a\u0442\u044b/zevan/.build/ccleste-src/celeste.c",
+          "file": ".build/ccleste-src/celeste.c",
           "line": 1975,
           "title": "Directional spike hitbox ignores opposing/zero-crossing velocity",
           "rationale": "Spikes only kill when velocity sign and modulo edge condition both match, permitting spike clips/jumps.",
