@@ -16,6 +16,7 @@ from benchmarks.nes_glitch_roms import (
     wrong_warp_normal_movie,
 )
 from retrotas import mcp_server
+from retrotas.adapters.chimera_client import chimera_available
 
 ROOT = Path(__file__).resolve().parents[1]
 CELESTE_SRC = ROOT / ".build/ccleste-src"
@@ -61,6 +62,7 @@ class RetroTasV2Tests(unittest.TestCase):
         self.assertGreaterEqual(wr["rta_window_width"], 1)
         self.assertTrue(wr["cold_verified"])
 
+    @unittest.skipUnless(chimera_available(), "Chimera runner/core missing in .build/local/")
     def test_nes_v2_static_to_navigator_to_wr_and_ace_oracles(self) -> None:
         stage = ROOT / ".build/bench-roms"
         stage.mkdir(parents=True, exist_ok=True)
@@ -137,6 +139,7 @@ class RetroTasV2Tests(unittest.TestCase):
             slot_rom.unlink(missing_ok=True)
             slot_mov.unlink(missing_ok=True)
 
+    @unittest.skipUnless(chimera_available(), "Chimera runner/core missing in .build/local/")
     def test_wrong_warp_signed_confusion_z3_navigator_and_wr_oracle(self) -> None:
         stage = ROOT / ".build/bench-roms"
         stage.mkdir(parents=True, exist_ok=True)

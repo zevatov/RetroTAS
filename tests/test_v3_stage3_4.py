@@ -14,6 +14,7 @@ from benchmarks.nes_glitch_roms import (
 )
 from retrotas import mcp_server
 from retrotas.adapters.ccleste_adapter import CelesteAdapter
+from retrotas.adapters.chimera_client import chimera_available
 from retrotas.analysis.coverage import CoverageReport
 from retrotas.analysis.ram_tracker import profile_ram_timeline
 from retrotas.analysis.seam_frontier import find_celeste_seam_targets, find_nes_seam_targets
@@ -152,6 +153,7 @@ class RetroTasV3Stage34Tests(unittest.TestCase):
         )
         self.assertEqual(d_noise.tier, "FILTERED_NOISE")
 
+    @unittest.skipUnless(chimera_available(), "Chimera runner/core missing in .build/local/")
     def test_mcp_hunt_flaw_end_to_end_wrong_warp_and_slot_ace(self) -> None:
         with TemporaryDirectory(prefix="retrotas-v3-hunt-") as tmp:
             tpath = Path(tmp)
