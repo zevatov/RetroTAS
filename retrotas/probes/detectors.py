@@ -370,13 +370,20 @@ def _is_respawn_freeze(
         return True
     post_win = cand_timeline[jump_pos : jump_pos + 12]
     post = [(r.get(x_key, 0) if x_key else None, r.get(y_key, 0) if y_key else None) for r in post_win]
-    # Detect >=4 consecutive identical stationary coordinates after the jump (respawn lock / pop flash).
-    # Note: we intentionally inspect only post-jump frames so pre-clip wall pushing doesn't look like a freeze.
+    pre_win = cand_timeline[max(0, jump_pos - 6) : jump_pos]
+    pre = [(r.get(x_key, 0) if x_key else None, r.get(y_key, 0) if y_key else None) for r in pre_win]
+    pre_streak = 1
+    for i in range(len(pre) - 2, -1, -1):
+        if pre[i] == pre[-1]:
+            pre_streak += 1
+        else:
+            break
+    # Detect >=4 consecutive identical stationary coordinates after the jump (or >=3 after >=2 pre-jump frozen frames).
     streak = 1
     for i in range(1, len(post)):
         if post[i] == post[i - 1]:
             streak += 1
-            if streak >= 4:
+            if streak >= 4 or (pre_streak >= 2 and streak >= 3):
                 return True
         else:
             streak = 1
@@ -698,8 +705,14 @@ def detect_nes_physics_clip_or_skip(
             if py is not None and ppy is not None:
                 raw_dy = abs(py - ppy)
                 dy = min(raw_dy, 256 - raw_dy)
+                is_y_seam_wrap = (
+                    raw_dy >= 128
+                    and dy <= max(dy_limit + 6, 20)
+                    and (ppy <= 8 or py <= 8 or ppy >= 232 or py >= 232)
+                )
                 if (
                     dy > dy_limit
+                    and not is_y_seam_wrap
                     and not _is_transient_zero_glitch(pos, y_key, dy_limit)
                     and not _is_transient_revert_glitch(pos, y_key, dy_limit, use_world_x=False)
                 ):

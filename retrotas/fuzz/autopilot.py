@@ -1692,7 +1692,9 @@ def run_full_level_autopilot(
 
             if ctrl.wake_reason == "scene_change":
                 scene_changes += 1
-                scene_frames.append(len(collected))
+                tf_rel = int(ctrl.wake_details.get("transition_frame", len(seg_entries)))
+                tf_abs = max(0, (len(collected) - len(seg_entries)) + tf_rel)
+                scene_frames.append(tf_abs)
                 consecutive_unbridged = 0
                 c_diffs = int(ctrl.wake_details.get("ciram_diffs", 0))
                 if len(seg_entries) <= 12 and c_diffs < 4:
@@ -1901,7 +1903,11 @@ def run_phase4e_campaign(
 
     from retrotas.analysis.concolic_z3 import solve_concolic_branch_flip
     from retrotas.analysis.disasm6502 import disassemble_all_banks
-    from retrotas.analysis.ram_tracker import auto_reach_gameplay_with_status, refine_ram_map_from_timeline
+    from retrotas.analysis.ram_tracker import (
+        auto_reach_gameplay_with_status,
+        capture_timeline_and_ciram_transitions,
+        refine_ram_map_from_timeline,
+    )
     from retrotas.analysis.static_flaws import scan_static_flaws
     from retrotas.fuzz.go_explore import (
         GoExploreConfig,
@@ -1941,12 +1947,25 @@ def run_phase4e_campaign(
             seed=ccfg.seed,
         )
 
-        long_seq = ap_res.chimera_entries[:600] if ap_res.chimera_entries else rollout
-        tl_long = adapter.capture_full_ram_timeline(ckpt0, long_seq)
+        long_limit = min(
+            len(ap_res.chimera_entries),
+            max(600, min(1500, max(ap_res.scene_transitions, default=0) + 64)),
+        )
+        long_seq = ap_res.chimera_entries[: max(long_limit, min(len(ap_res.chimera_entries), 1500))] if ap_res.chimera_entries else rollout
+        tl_long, wram_long, ciram_windows = capture_timeline_and_ciram_transitions(adapter, ckpt0, long_seq)
+        # Trust native HUD-masked CIRAM/PALRAM screen-load clusters directly when available;
+        # pass empty set() when ciram_windows is empty so coordinator doesn't hallucinate room IDs on pure scrolling stages.
+        eff_scene_pts: set[int] = (
+            {(lo + hi) // 2 for lo, hi in ciram_windows}
+            if ciram_windows
+            else set()
+        )
         ram_map = refine_ram_map_from_timeline(
             ram_map_init,
             tl_long,
-            scene_transitions=set(ap_res.scene_transitions) if ap_res.scene_transitions else None,
+            scene_transitions=eff_scene_pts,
+            transition_windows=ciram_windows or None,
+            frames_wram=wram_long or None,
         )
 
         all_banks = disassemble_all_banks(

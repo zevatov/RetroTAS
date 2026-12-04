@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 import struct
 from typing import TYPE_CHECKING, Any
@@ -1193,12 +1194,96 @@ def auto_reach_gameplay(
 
 
 def _is_oam_shadow_page(frames_ram: list[bytes], page_base: int) -> bool:
-    """Detect whether `$0300-$0700` page acts as a 64-sprite OAM shadow buffer (`>= 16` hidden Y bytes `$EF..$FF`)."""
+    """Detect whether `$0300-$0700` page acts as a live 64-sprite OAM shadow buffer."""
     if not frames_ram or page_base + 256 > len(frames_ram[0]):
         return False
     sample = frames_ram[len(frames_ram) // 2]
     hidden = sum(1 for s in range(64) if sample[page_base + s * 4] >= 0xEF)
-    return hidden >= 16
+    if hidden < 16:
+        return False
+    # Guard against uninitialized quickerNES power-on 0xFF pages masquerading as hidden OAM sprites.
+    active_slots = sum(1 for s in range(64) if 0x08 <= sample[page_base + s * 4] < 0xEF)
+    all_ff_slots = sum(
+        1
+        for s in range(64)
+        if sample[page_base + s * 4 : page_base + s * 4 + 4] == b"\xff\xff\xff\xff"
+    )
+    return active_slots >= 2 and all_ff_slots < 56
+
+
+def capture_timeline_and_ciram_transitions(
+    adapter: ChimeraAdapter,
+    checkpoint: Checkpoint,
+    movie_entries: Sequence[str],
+) -> tuple[list[bytes], list[bytes], list[tuple[int, int]]]:
+    """Capture per-frame RAM, WRAM, and HUD-masked CIRAM/PALRAM room transition windows."""
+    from retrotas.adapters.quickernes_native import QuickerNesHandle, entries_to_pad_bytes, quickernes_native_available
+    from retrotas.probes.detectors import hud_masked_ciram_diff
+
+    seq = [line for line in movie_entries if line.startswith("|")]
+    if not seq or not quickernes_native_available():
+        rams_fb = adapter.capture_full_ram_timeline(checkpoint, list(movie_entries))
+        return rams_fb, [], []
+
+    rom_bytes = adapter.game.read_bytes()
+    base_prefix = [line for line in checkpoint.movie_prefix if line.startswith("|")]
+    rams: list[bytes] = []
+    wrams: list[bytes] = []
+    peaks: list[int] = []
+    c_diffs: list[int] = []
+    p_diffs: list[int] = []
+    cirams: list[bytes] = []
+
+    with QuickerNesHandle(rom_bytes) as h:
+        if checkpoint.native_state is not None:
+            h.load_state(checkpoint.native_state)
+        else:
+            h.step_many(base_prefix, render=False)
+        rams.append(h.ram_bytes())
+        wr0 = h.read_domain("WRAM")
+        has_wram = len(wr0) > 0
+        if has_wram:
+            wrams.append(wr0)
+        prev_c = h.read_domain("CIRAM (nametables)")
+        cirams.append(prev_c)
+        prev_p = h.read_domain("PALRAM")
+        for idx, pb in enumerate(entries_to_pad_bytes(seq), start=1):
+            h.step(pb, render=False)
+            rams.append(h.ram_bytes())
+            if has_wram:
+                wrams.append(h.read_domain("WRAM"))
+            cur_c = h.read_domain("CIRAM (nametables)")
+            cur_p = h.read_domain("PALRAM")
+            cd = hud_masked_ciram_diff(prev_c, cur_c)
+            pd = sum(1 for a, b in zip(prev_p, cur_p) if a != b) if len(cur_p) == len(prev_p) else 0
+            c_diffs.append(cd)
+            p_diffs.append(pd)
+            cirams.append(cur_c)
+            if cd >= 24 or pd >= 6:
+                peaks.append(idx)
+            prev_c = cur_c
+            prev_p = cur_p
+
+    clusters: list[list[int]] = []
+    for f in peaks:
+        if not clusters or f - clusters[-1][-1] > 14:
+            clusters.append([f])
+        else:
+            clusters[-1].append(f)
+
+    windows: list[tuple[int, int]] = []
+    for cl in clusters:
+        lo = max(0, cl[0] - 2)
+        hi = min(len(cirams) - 1, cl[-1] + 2)
+        cum_cd = hud_masked_ciram_diff(cirams[lo], cirams[hi])
+        max_cd = max((c_diffs[k - 1] for k in cl), default=0)
+        max_pd = max((p_diffs[k - 1] for k in cl), default=0)
+        span = cl[-1] - cl[0]
+        # Accept discrete screen loads (peak >= 40 or palram fade >= 8 or >= 110 cumulative tile swaps with 28+/f)
+        # while ignoring continuous 1-column horizontal scrolling (24..26 tiles/f, 0 palram).
+        if max_cd >= 40 or max_pd >= 8 or (span <= 40 and max_cd >= 28 and cum_cd >= 110):
+            windows.append((lo, hi))
+    return rams, wrams, windows
 
 
 def _infer_room_addrs(
@@ -1207,126 +1292,198 @@ def _infer_room_addrs(
     exclude: set[int],
     x_addr: int | None,
     y_addr: int | None,
+    x_hi_addr: int | None = None,
     scene_transitions: set[int] | None = None,
+    transition_windows: list[tuple[int, int]] | None = None,
+    frames_wram: list[bytes] | None = None,
 ) -> tuple[int, ...]:
-    """Identify plateau variables (room/screen/level IDs) cross-validated against CIRAM/PALRAM/96px transitions."""
+    """Identify plateau variables (room/screen/level IDs) across ZP, non-OAM RAM ($0300-$07FF), and WRAM ($6000-$7FFF)."""
     n = len(frames_ram)
     if n < 30:
         return ()
 
-    # 1. Collect true screen/room transition frames:
-    #    - Explicit CIRAM/PALRAM scene bursts when measured from emulator;
-    #    - Large coordinate wraps/teleports (>= 80px in 1 frame, e.g. 248->8 screen wrap or 97->10 room warp);
-    #    - Offline fallback: non-OAM RAM room-load bursts (>= 48 bytes above 90th percentile).
+    # 1. Collect true screen/room transition windows:
     coord_wrap_frames: set[int] = set()
     for i in range(1, n):
         if x_addr is not None and x_addr < len(frames_ram[i]):
-            dx_raw = abs(frames_ram[i][x_addr] - frames_ram[i - 1][x_addr])
-            if min(dx_raw, 256 - dx_raw) >= 72:
-                coord_wrap_frames.add(i)
+            if x_hi_addr is not None and x_hi_addr < len(frames_ram[i]):
+                x_prev = (frames_ram[i - 1][x_hi_addr] << 8) | frames_ram[i - 1][x_addr]
+                x_cur = (frames_ram[i][x_hi_addr] << 8) | frames_ram[i][x_addr]
+                if abs(x_cur - x_prev) >= 72:
+                    coord_wrap_frames.add(i)
+            else:
+                dx_raw = abs(frames_ram[i][x_addr] - frames_ram[i - 1][x_addr])
+                if min(dx_raw, 256 - dx_raw) >= 72:
+                    coord_wrap_frames.add(i)
         if y_addr is not None and y_addr < len(frames_ram[i]):
             dy_raw = abs(frames_ram[i][y_addr] - frames_ram[i - 1][y_addr])
             if min(dy_raw, 256 - dy_raw) >= 96:
                 coord_wrap_frames.add(i)
 
-    transition_frames: set[int] = set(coord_wrap_frames)
+    tr_windows: list[tuple[int, int]] = []
+    if transition_windows:
+        tr_windows.extend(transition_windows)
+    raw_points: set[int] = set()
     if scene_transitions is not None:
-        transition_frames |= {f for f in scene_transitions if 1 <= f < n}
+        raw_points |= {f for f in scene_transitions if 1 <= f < n}
+        # Only consult raw coord wraps when explicit CIRAM/scene transitions were actually seen,
+        # or when native CIRAM transition checking wasn't provided (`transition_windows is None and scene_transitions is None`).
+        if transition_windows is None and raw_points:
+            raw_points |= coord_wrap_frames
     else:
-        has_full_ram = len(frames_ram[0]) >= 0x800
-        if has_full_ram:
-            non_oam_pages = [
-                p for p in range(0x300, 0x800, 0x100) if not _is_oam_shadow_page(frames_ram, p)
-            ]
-            if non_oam_pages:
-                wram_bursts: list[int] = []
-                for i in range(1, n):
-                    cnt = sum(
-                        1
-                        for p in non_oam_pages
-                        for a in range(p, p + 0x100)
-                        if frames_ram[i][a] != frames_ram[i - 1][a]
-                    )
-                    wram_bursts.append(cnt)
-                sorted_b = sorted(wram_bursts)
-                p90_wram = sorted_b[min(len(sorted_b) - 1, int(len(sorted_b) * 0.90))]
-                burst_thresh = max(48, int(p90_wram * 2.5) + 32)
-                for idx, cnt in enumerate(wram_bursts, start=1):
-                    if cnt >= burst_thresh:
-                        transition_frames.add(idx)
+        raw_points |= coord_wrap_frames
+        if not tr_windows:
+            has_full_ram = len(frames_ram[0]) >= 0x800
+            if has_full_ram:
+                non_oam_pages = [
+                    p for p in range(0x300, 0x800, 0x100) if not _is_oam_shadow_page(frames_ram, p)
+                ]
+                if non_oam_pages:
+                    wram_bursts: list[int] = []
+                    for i in range(1, n):
+                        cnt = sum(
+                            1
+                            for p in non_oam_pages
+                            for a in range(p, p + 0x100)
+                            if frames_ram[i][a] != frames_ram[i - 1][a]
+                        )
+                        wram_bursts.append(cnt)
+                    sorted_b = sorted(wram_bursts)
+                    p90_wram = sorted_b[min(len(sorted_b) - 1, int(len(sorted_b) * 0.90))]
+                    burst_thresh = max(48, int(p90_wram * 2.5) + 32)
+                    for idx, cnt in enumerate(wram_bursts, start=1):
+                        if cnt >= burst_thresh:
+                            raw_points.add(idx)
+
+    for pf in sorted(raw_points):
+        if not any(lo - 4 <= pf <= hi + 4 for lo, hi in tr_windows):
+            tr_windows.append((pf, pf))
 
     # Hard Gate: if NO screen/room transition occurred across `frames_ram`, never invent room IDs from timers!
-    if not transition_frames:
+    if not tr_windows:
         return ()
 
-    max_changes = max(6, min(n // 35, len(transition_frames) * 3 + 2))
-    min_plateau_req = min(60, max(12, n // 15))
-    scored: list[tuple[float, int]] = []
-    for addr in range(0x100):
-        if addr in exclude or 0x0100 <= addr <= 0x01FF:
-            continue
-        vals = [buf[addr] for buf in frames_ram]
-        changes = [i for i in range(1, n) if vals[i] != vals[i - 1]]
-        if not (1 <= len(changes) <= max_changes):
-            continue
-        deltas = [vals[i] - vals[i - 1] for i in changes]
-        plateau_lengths = [changes[0]] + [changes[k] - changes[k - 1] for k in range(1, len(changes))] + [n - 1 - changes[-1]]
-        median_plateau = sorted(plateau_lengths)[len(plateau_lengths) // 2]
-        if median_plateau < min_plateau_req:
-            continue
-        uniq_vals = len(set(vals))
-        if uniq_vals < 2:
-            continue
+    sync_pad = 3 if transition_windows else 6
+    min_plat_req = min(60, max(12, n // 20))
+    max_changes = max(6, min(n // 20, len(tr_windows) * 3 + 3))
 
-        sync_hits = sum(1 for c in changes if any(abs(c - sf) <= 6 for sf in transition_frames))
-        sync_ratio = sync_hits / max(1, len(changes))
-        # Require at least 1 transition sync hit AND >=50% of all changes synced to real transitions
-        if sync_hits == 0 or sync_ratio < 0.50:
-            continue
+    # Detect frames where bulk BSS/RAM arrays (>= 6 adjacent bytes) are zeroed simultaneously (HUD/screen clears).
+    zero_wipe_addrs: set[int] = set()
+    if len(frames_ram[0]) >= 0x800:
+        for i in range(1, n):
+            zeros_here = [
+                a
+                for a in range(0x300, 0x800)
+                if frames_ram[i][a] == 0 and frames_ram[i - 1][a] != 0
+            ]
+            if len(zeros_here) >= 6:
+                zero_wipe_addrs.update(zeros_here)
 
-        seen_runs: set[int] = {vals[0]}
-        revisit_runs = 0
-        unsynced_revisits = 0
-        for c in changes:
-            v = vals[c]
-            if v in seen_runs:
-                revisit_runs += 1
-                if not any(abs(c - sf) <= 6 for sf in transition_frames):
-                    unsynced_revisits += 1
-            seen_runs.add(v)
-        if unsynced_revisits > 0 or (n <= 180 and revisit_runs > 0 and len(transition_frames) <= 1):
-            continue
+    candidate_sources: list[tuple[int, list[bytes], int]] = []
+    candidate_sources.append((0, frames_ram, 0x100))
+    if len(frames_ram[0]) >= 0x800:
+        for page_base in range(0x300, 0x800, 0x100):
+            if not _is_oam_shadow_page(frames_ram, page_base):
+                candidate_sources.append((page_base, frames_ram, page_base + 0x100))
+    has_wram = bool(frames_wram and len(frames_wram) == n and len(frames_wram[0]) > 0)
+    if has_wram and frames_wram is not None:
+        wram_end = min(len(frames_wram[0]), 0x2000)
+        candidate_sources.append((0x6000, frames_wram, 0x6000 + wram_end))
 
-        state_variety_ratio = (uniq_vals - 1) / max(1, len(changes))
-        unit_step_ratio = sum(1 for d in deltas if 1 <= abs(d) <= 6) / max(1, len(deltas))
-        small_step_ratio = sum(1 for d in deltas if 1 <= abs(d) <= 16) / max(1, len(deltas))
-        unsynced = len(changes) - sync_hits
+    scored: list[tuple[float, int, int]] = []
+    for base_addr, bufs, end_addr in candidate_sources:
+        off_shift = 0 if base_addr < 0x6000 else 0x6000
+        for gaddr in range(base_addr, end_addr):
+            if gaddr in exclude or 0x0100 <= gaddr <= 0x02FF or gaddr in zero_wipe_addrs:
+                continue
+            buf_idx = gaddr - off_shift
+            vals = [b[buf_idx] for b in bufs]
+            changes = [i for i in range(1, n) if vals[i] != vals[i - 1]]
+            if not (1 <= len(changes) <= max_changes):
+                continue
+            deltas = [vals[i] - vals[i - 1] for i in changes]
+            plateau_lengths = [changes[0]] + [changes[k] - changes[k - 1] for k in range(1, len(changes))] + [n - 1 - changes[-1]]
+            median_plateau = sorted(plateau_lengths)[len(plateau_lengths) // 2]
+            if median_plateau < min_plat_req:
+                continue
+            uniq_vals = len(set(vals))
+            if uniq_vals < 2:
+                continue
 
-        two_val_penalty = -35.0 if uniq_vals <= 2 and len(changes) >= 4 else 0.0
-        early_settle_penalty = -45.0 if (n >= 40 and len(changes) == 1 and changes[0] <= 15 and sync_hits == 0) else 0.0
-        revisit_penalty = -30.0 * revisit_runs - 12.0 * unsynced
-        pixel_grid_penalty = -30.0 if (uniq_vals >= 2 and all((v & 0x07) == 0 for v in vals)) else 0.0
-        score = (
-            sync_ratio * 35.0
-            + sync_hits * 22.0
-            + unit_step_ratio * 22.0
-            + small_step_ratio * 10.0
-            + state_variety_ratio * 22.0
-            + min(uniq_vals, 12) * 3.0
-            + min(median_plateau, 300) * 0.05
-            + two_val_penalty
-            + early_settle_penalty
-            + revisit_penalty
-            + pixel_grid_penalty
-        )
-        if score >= 35.0:
-            scored.append((score, addr))
+            sync_hits = sum(1 for c in changes if any(lo - sync_pad <= c <= hi + sync_pad for lo, hi in tr_windows))
+            sync_ratio = sync_hits / max(1, len(changes))
+            if sync_hits == 0 or sync_ratio < 0.50:
+                continue
 
-    scored.sort(key=lambda item: (-item[0], item[1]))
+            # Persistent shift across cluster boundaries: rejects fade-out A -> 0 -> A and velocity 0 -> 250 -> 0!
+            cluster_shifts = sum(
+                1
+                for lo, hi in tr_windows
+                if vals[max(0, lo - sync_pad)] != vals[min(n - 1, hi + sync_pad)]
+            )
+            if cluster_shifts == 0:
+                continue
+            # Reject continuous multi-step scroll fades/timers (>=3 steps per shifted room transition).
+            if len(changes) > max(2, cluster_shifts * 2 + 2) and (len(changes) / cluster_shifts) > 3.0:
+                continue
+
+            seen_runs: set[int] = {vals[0]}
+            revisit_runs = 0
+            unsynced_revisits = 0
+            for c in changes:
+                v = vals[c]
+                if v in seen_runs:
+                    revisit_runs += 1
+                    if not any(lo - sync_pad <= c <= hi + sync_pad for lo, hi in tr_windows):
+                        unsynced_revisits += 1
+                seen_runs.add(v)
+            if unsynced_revisits > 0 or (n <= 180 and revisit_runs > 0 and len(tr_windows) <= 1):
+                continue
+
+            state_variety_ratio = (uniq_vals - 1) / max(1, len(changes))
+            unit_step_ratio = sum(1 for d in deltas if 1 <= abs(d) <= 6) / max(1, len(deltas))
+            small_step_ratio = sum(1 for d in deltas if 1 <= abs(d) <= 16) / max(1, len(deltas))
+            unsynced = len(changes) - sync_hits
+
+            two_val_penalty = -35.0 if uniq_vals <= 2 and len(changes) >= 4 else 0.0
+            early_settle_penalty = -45.0 if (n >= 40 and len(changes) == 1 and changes[0] <= 15 and sync_hits == 0) else 0.0
+            revisit_penalty = -32.0 * revisit_runs - 12.0 * unsynced
+            pixel_grid_penalty = -30.0 if (uniq_vals >= 2 and all((v & 0x07) == 0 for v in vals)) else 0.0
+            no_flicker_bonus = 18.0 if len(changes) == cluster_shifts else 0.0
+            multi_room_bonus = 16.0 if (uniq_vals >= 3 and revisit_runs == 0) else 0.0
+            zp_bonus = 8.0 if gaddr < 0x100 else (0.0 if gaddr < 0x800 else -6.0)
+            score = (
+                cluster_shifts * 28.0
+                + sync_ratio * 32.0
+                + sync_hits * 16.0
+                + unit_step_ratio * 20.0
+                + small_step_ratio * 8.0
+                + state_variety_ratio * 20.0
+                + min(uniq_vals, 12) * 3.0
+                + min(median_plateau, 300) * 0.05
+                + no_flicker_bonus
+                + multi_room_bonus
+                + zp_bonus
+                + two_val_penalty
+                + early_settle_penalty
+                + revisit_penalty
+                + pixel_grid_penalty
+            )
+            if score >= 35.0:
+                scored.append((score, cluster_shifts, gaddr))
+
+    scored.sort(key=lambda item: (-item[0], -item[1], item[2]))
     if not scored:
         return ()
+    # If there are >= 2 real room transitions and at least one address tracks >= 2 transitions cleanly,
+    # exclude 1-shot area/tutorial flags (cluster_shifts == 1) so init wipes don't ride alongside room IDs.
+    max_shifts = max(cs for _, cs, _ in scored)
+    if len(tr_windows) >= 2 and max_shifts >= 2:
+        filtered = [(sc, cs, a) for sc, cs, a in scored if cs >= 2]
+        if filtered:
+            scored = filtered
     top_score = scored[0][0]
-    kept = [addr for sc, addr in scored[:3] if sc >= top_score * 0.65]
+    kept = [addr for sc, _, addr in scored[:3] if sc >= top_score * 0.65]
     return tuple(kept)
 
 
@@ -1355,6 +1512,8 @@ def refine_ram_map_from_timeline(
     frames_ram: list[bytes],
     *,
     scene_transitions: set[int] | None = None,
+    transition_windows: list[tuple[int, int]] | None = None,
+    frames_wram: list[bytes] | None = None,
 ) -> NesRamMap:
     """Refine `player_x/y` against scratch spikes, plus `x_hi`, `y_hi`, subpixels, and `room_addrs`."""
     if len(frames_ram) < 16:
@@ -1424,16 +1583,45 @@ def refine_ram_map_from_timeline(
     if y_sub is not None:
         excl_base.add(y_sub)
 
-    cleaned_rooms = tuple(r for r in ram_map.room_addrs if r not in {player_x, player_y, x_hi, y_hi, x_sub, y_sub})
-    if not cleaned_rooms and len(frames_ram) >= 30:
+    cleaned_list: list[int] = [
+        r for r in ram_map.room_addrs if r not in {player_x, player_y, x_hi, y_hi, x_sub, y_sub}
+    ]
+    if cleaned_list and len(frames_ram) >= 60:
+        max_r_chg = max(6, len(frames_ram) // 30, (len(transition_windows or ()) * 3 + 3))
+        pruned_rooms: list[int] = []
+        for ra in cleaned_list:
+            if ra >= 0x6000 and frames_wram and len(frames_wram) == len(frames_ram) and (ra - 0x6000) < len(frames_wram[0]):
+                r_vals = [f[ra - 0x6000] for f in frames_wram]
+            elif ra < len(frames_ram[0]):
+                r_vals = [f[ra] for f in frames_ram]
+            else:
+                continue
+            r_chg = sum(1 for i in range(1, len(r_vals)) if r_vals[i] != r_vals[i - 1])
+            if r_chg <= max_r_chg:
+                pruned_rooms.append(ra)
+        cleaned_list = pruned_rooms
+
+    if len(frames_ram) >= 30 and (not cleaned_list or transition_windows):
         r_excl = set(excl_base) | set(ram_map.x_candidates[:3]) | set(ram_map.y_candidates[:3])
-        cleaned_rooms = _infer_room_addrs(
+        inferred_rooms = _infer_room_addrs(
             frames_ram,
             exclude=r_excl,
             x_addr=player_x,
             y_addr=player_y,
+            x_hi_addr=x_hi,
             scene_transitions=scene_transitions,
+            transition_windows=transition_windows,
+            frames_wram=frames_wram,
         )
+        if not cleaned_list:
+            cleaned_list = list(inferred_rooms)
+        elif inferred_rooms:
+            merged = list(cleaned_list)
+            for ir in inferred_rooms:
+                if ir not in merged:
+                    merged.append(ir)
+            cleaned_list = merged[:3]
+    cleaned_rooms = tuple(cleaned_list)
 
     if (
         player_x == ram_map.player_x_addr
@@ -1846,6 +2034,7 @@ def auto_discover_nes_ram(
             exclude=excl,
             x_addr=player_x_addr,
             y_addr=player_y_addr,
+            x_hi_addr=x_hi_addr,
             scene_transitions=measured_scene_transitions,
         )
 
