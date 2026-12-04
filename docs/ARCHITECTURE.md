@@ -1,6 +1,6 @@
-# RetroTAS Architecture (`v0.8.0`)
+# RetroTAS Architecture (`v0.9.0`)
 
-RetroTAS separates **deterministic headless verification, static disassembly, memory telemetry, and input search** (Python + in-process C ABI / Chimera host engines) from **high-level reasoning and closed-loop scripting** (any LLM connected via stdio **MCP**, or standalone CLI / Python API).
+RetroTAS separates **deterministic headless verification, static disassembly, memory telemetry, and input search** (Python + in-process C ABI / Chimera host engines + optional headless `Mesen 2.1.1`) from **high-level reasoning and closed-loop scripting** (any LLM connected via stdio **MCP**, or standalone CLI / Python API).
 
 ```mermaid
 flowchart LR
@@ -8,27 +8,27 @@ flowchart LR
     LLM["Inspects 6502 taint flows, Seam Frontier & GameMemory\nWrites closed-loop AutoPILOT scripts"]
   end
 
-  subgraph Bridge["retrotas-mcp (32 Stdio MCP Tools) & CLI"]
+  subgraph Bridge["retrotas-mcp (34 Stdio MCP Tools) & CLI"]
     MCP["FastMCP Server + Sandbox (_resolve_workspace_or_allowed)\nretrotas {mcp,disasm,scan,reach,fuzz,scenario,audit,hunt}"]
   end
 
   subgraph Engine["Deterministic Discovery & Optimization Engine"]
-    Static["All-Bank 6502 Disasm ($4010-$4013, Errata) + Taint + Concolic Z3 v2"]
-    Seam["Seam Frontier & RAM Discovery: CIRAM/OAM, Fade/Dwell Bypass, .retrotas/memory/"]
+    Static["All-Bank 6502 Disasm ($4010-$4013, Errata) + Taint + Concolic Z3 v2.5 (K=4..12)"]
+    Seam["Seam Frontier & 2-Phase RAM/Room Discovery: HUD-Masked CIRAM, .retrotas/memory/"]
     Nav["Warm Go-Explore Archive (WRAM+OAM MetroHash) + AutoPILOT 2400f AST Sandbox"]
     Pool["Persistent RtQuickerNesPool (std::condition_variable) + ChimeraWorkerPool"]
-    Oracle["Oracles & AutoResearch: WR Window, Strict ACE, Subpixel/Lag/Seam, Keep/Discard .fm2"]
+    Oracle["LevelClear & WR/ACE Oracles + AutoResearch Keep/Discard + Speedrunner PNG Reports"]
   end
 
   subgraph Emus["Headless Emulation Backends"]
-    Chimera["NES: libquickerNES.dylib (in-process C ABI) + chimera-run (10/10 cold oracle)"]
+    Chimera["NES: libquickerNES.dylib (in-process C ABI) + chimera-run (10/10) + Mesen 2.1.1"]
     Celeste["Celeste Classic: ctypes shared lib (demo/celeste_host.c, 182k+ fps)"]
   end
 
   Brain <-->|"MCP JSON-RPC stdio"| Bridge
   Bridge --> Engine
   Engine --> Emus
-  Emus -->|"10/10 cold runs from frame 0"| Proof["Verified .fm2 / .txt / .chimeraProject / JSON"]
+  Emus -->|"10/10 cold runs from frame 0"| Proof["Verified .fm2 / .txt / Markdown + PNG Report / JSON"]
 ```
 
 ---
@@ -43,21 +43,21 @@ flowchart LR
 | [`retrotas/adapters/ccleste_adapter.py`](../retrotas/adapters/ccleste_adapter.py) | In-process `ctypes` adapter for `ccleste` compiled via [`demo/celeste_host.c`](../demo/celeste_host.c) | `CelesteAdapter`, `CelesteState` |
 | [`retrotas/analysis/disasm6502.py`](../retrotas/analysis/disasm6502.py) | All-bank 6502 recursive-descent disassembler, OAM/DMC separation, cross-bank RMW filtering | `disassemble_all_banks`, `find_ram_xrefs`, `extract_rts_pointer_tables` |
 | [`retrotas/analysis/static_flaws.py`](../retrotas/analysis/static_flaws.py) | `$4016` input taint, errata/DPCM/subpixel/lag-pause scanners (`WR+ACE` dedup), `$0300-$07FF` UAF | `scan_nes_static_flaws`, `scan_celeste_source_flaws` |
-| [`retrotas/analysis/concolic_z3.py`](../retrotas/analysis/concolic_z3.py) | Concolic Z3 v2: trace slicing (`JSR`/`RTS`, `PHA`/`PLA`, LUT, `V`), `target_pcs` filtering (`max_insns=160`), `solve_concolic_branch_flip` -> `10/10` | `solve_concolic_inputs`, `solve_concolic_branch_flip`, `ConcolicSolveResult` |
+| [`retrotas/analysis/concolic_z3.py`](../retrotas/analysis/concolic_z3.py) | `Concolic Z3 v2.5`: `K=4..12` main-loop unrolling, reconvergence relaxation, pause-free `solver.push()`, `target_pcs` filtering (`max_insns=160`) -> `10/10` | `solve_concolic_inputs`, `solve_concolic_branch_flip`, `ConcolicSolveResult` |
 | [`retrotas/analysis/game_memory.py`](../retrotas/analysis/game_memory.py) | Persistent `.retrotas/memory/<sha16>/` notes, skills, muted sigs & `.fm2` regressions | `GameMemory` |
-| [`retrotas/analysis/ram_tracker.py`](../retrotas/analysis/ram_tracker.py) | Cached intro bypass (`1500f`), modular room/waypoint (`WaypointSegment`) & hi-byte/subpixel discovery | `auto_reach_gameplay_with_status`, `auto_discover_nes_ram`, `segment_nes_movie_waypoints` |
+| [`retrotas/analysis/ram_tracker.py`](../retrotas/analysis/ram_tracker.py) | Cached intro bypass (`1500f`), `_is_oam_shadow_page`, two-phase `CIRAM`-synced `room_addrs` (`refine_ram_map_from_timeline`), & `WaypointSegment` | `auto_reach_gameplay_with_status`, `auto_discover_nes_ram`, `capture_timeline_and_ciram_transitions`, `segment_nes_movie_waypoints` |
 | [`retrotas/analysis/seam_frontier.py`](../retrotas/analysis/seam_frontier.py) | Generic physical anomaly surface finder from NES `CIRAM`/OAM & Celeste tilemaps | `find_nes_seam_targets`, `find_celeste_seam_targets` |
 | [`retrotas/analysis/coverage.py`](../retrotas/analysis/coverage.py) | Executed PC set, NMI/PPU stack handler suppression (`known_ppu_stack_pcs`), fast stack-floor guard | `CoverageTracker`, `CoverageReport` |
-| [`retrotas/fuzz/go_explore.py`](../retrotas/fuzz/go_explore.py) | Warm-start `Go-Explore` archive (PC novelty, honest shortcut vs anomaly classification) + `run_explore_fast` | `GoExploreArchive`, `CellRecord`, `run_go_explore_nes` |
+| [`retrotas/fuzz/go_explore.py`](../retrotas/fuzz/go_explore.py) | Warm-start `Go-Explore` archive (per-cell `ciram_bytes`, `Concolic` injection, `frontier_room_transition` separation) + `run_explore_fast` | `GoExploreArchive`, `CellRecord`, `run_go_explore_nes` |
 | [`retrotas/fuzz/navigator.py`](../retrotas/fuzz/navigator.py) | Multi-stage beam search toward RAM/OAM/`oam_tile`/16-bit/lossless PC goals | `reach_nes_target`, `reach_celeste_target` |
-| [`retrotas/fuzz/autopilot.py`](../retrotas/fuzz/autopilot.py) | `O(1)` incremental `ControllerApi`, anti-oscillation explorer (`rel_x`), segmented `AutoResearch`, & closed-loop `run_phase4e_campaign` | `run_nes_controller`, `run_full_level_autopilot`, `run_autoresearch_segments`, `run_phase4e_campaign` |
+| [`retrotas/fuzz/autopilot.py`](../retrotas/fuzz/autopilot.py) | `O(1)` `ControllerApi`, anti-oscillation explorer, segmented `AutoResearch`, & `run_phase4e_campaign` (`--baseline-fm2`, `loop_trim` vs `route_timesave`) | `run_nes_controller`, `run_full_level_autopilot`, `run_autoresearch_segments`, `run_phase4e_campaign` |
 | [`retrotas/fuzz/mutators.py`](../retrotas/fuzz/mutators.py) | Controller mutators + Phase 4C DPCM parity, subpixel zip & lag-pause buffer operators | `mutate_nes_entries`, `mutate_dpcm_parity_alignment`, `mutate_subpixel_zip_osc`, `mutate_lag_pause_buffer` |
-| [`retrotas/fuzz/hunter.py`](../retrotas/fuzz/hunter.py) | Closed-loop `--autonomous`, `--playthrough`, `--phase4e` macro/waypoint optimizer (`_optimize_waypoint_route`), & `hunt_nes_flaws` | `hunt_autonomous_nes`, `hunt_playthrough_nes`, `hunt_nes_flaws`, `probe_wall_barriers` |
+| [`retrotas/fuzz/hunter.py`](../retrotas/fuzz/hunter.py) | Closed-loop `--autonomous`, `--playthrough`, `--phase4e` optimizer (`_optimize_waypoint_route`), & `hunt_nes_flaws` | `hunt_autonomous_nes`, `hunt_playthrough_nes`, `hunt_nes_flaws`, `probe_wall_barriers` |
 | [`retrotas/fuzz/fuzzer.py`](../retrotas/fuzz/fuzzer.py) & [`amplifier.py`](../retrotas/fuzz/amplifier.py) | Parallel savestate fuzzing + generational mutation amplifier | `ChimeraFuzzer`, `CelesteFuzzer`, `amplify_nes_finding` |
-| [`retrotas/probes/detectors.py`](../retrotas/probes/detectors.py) & [`oracles.py`](../retrotas/probes/oracles.py) | Seam-clip preservation, `_sweep_rta_window_nes` WR/Room/Waypoint oracles, `subpixel_zip_anomaly`, strict `< $8000` ACE | `DetectorSuite`, `evaluate_wr_nes`, `evaluate_wr_nes_room`, `evaluate_wr_nes_waypoint`, `evaluate_ace_nes` |
-| [`retrotas/verify/verifier.py`](../retrotas/verify/verifier.py) & [`mesen_cross_check.py`](../retrotas/verify/mesen_cross_check.py) | Zero-savestate `10/10` cold replay proof + optional headless `Mesen2` cycle-accurate cross-check | `verify_chimera_cold`, `verify_celeste_cold`, `verify_nes_with_mesen2` |
+| [`retrotas/probes/detectors.py`](../retrotas/probes/detectors.py) & [`oracles.py`](../retrotas/probes/oracles.py) | HUD-masked `CIRAM` & `noisy_base_axes` guards, `detect_level_clear`, `_sweep_rta_window_nes`, `subpixel_zip_anomaly`, strict `< $8000` ACE | `DetectorSuite`, `hud_masked_ciram_diff`, `detect_level_clear`, `evaluate_wr_nes_waypoint`, `evaluate_ace_nes` |
+| [`retrotas/verify/verifier.py`](../retrotas/verify/verifier.py), [`mesen_cross_check.py`](../retrotas/verify/mesen_cross_check.py) & [`report.py`](../retrotas/verify/report.py) | `10/10` cold proof, real headless `Mesen 2.1.1` (`--testRunner`) 3-way parity & DPCM `$4016` check, stdlib `tga_to_png` + Markdown reports | `verify_chimera_cold`, `verify_nes_with_mesen2`, `verify_dpcm_hazard_with_mesen2`, `write_speedrunner_report` |
 | [`retrotas/timing/scenario.py`](../retrotas/timing/scenario.py) & [`timing_sweep.py`](../timing_sweep.py) | Track B declarative timing sweep (`RAM` byte or cropped `TGA` SHA-256 finish) | `run_scenario`, `sweep` |
-| [`retrotas/mcp_server.py`](../retrotas/mcp_server.py) | `32` stdio MCP tools with path sandbox | `mcp`, `_resolve_workspace_or_allowed` |
+| [`retrotas/mcp_server.py`](../retrotas/mcp_server.py) | `34` stdio MCP tools with path sandbox | `mcp`, `_resolve_workspace_or_allowed` |
 
 ---
 
@@ -110,7 +110,7 @@ Modelled after Andrej Karpathy's agentic *AutoPILOT / AutoResearch* workflow:
 
 ---
 
-## 5. Complete `retrotas-mcp` Tool Catalog (`32` Tools)
+## 5. Complete `retrotas-mcp` Tool Catalog (`34` Tools)
 
 | Domain | Tool Name | Purpose |
 |---|---|---|
@@ -119,7 +119,7 @@ Modelled after Andrej Karpathy's agentic *AutoPILOT / AutoResearch* workflow:
 | | `find_hazards_and_xrefs` | List flagged indirect jumps, indexed stores, stack ops & xrefs |
 | | `find_code_for_ram` | Find all PRG instructions reading/writing/RMW-modifying an address |
 | | `scan_static_flaws` | Multi-bank WR/ACE scan + RTS tables + `$4016` taint graph + Z3 |
-| | `solve_concolic_nes` | Trace-guided Z3 RAM-goal & branch-flip input synthesis + live verification |
+| | `solve_concolic_nes` | Trace-guided `Concolic Z3 v2.5` multi-frame RAM-goal & branch-flip synthesis |
 | | `scan_celeste_source_flaws` | Scan `ccleste` C source for speedrun physics & collision bugs |
 | | `close_nes_session` | Release temporary checkpoint files |
 | **Inspection & Stepping** | `step_nes_inputs` | Step inputs from NES checkpoint, diff RAM, capture PNG, optionally branch |
@@ -130,9 +130,10 @@ Modelled after Andrej Karpathy's agentic *AutoPILOT / AutoResearch* workflow:
 | **Navigation & Seams** | `reach_nes_target` | Incremental beam-search toward RAM/OAM/`oam_tile`/16-bit/lossless PC targets |
 | | `reach_celeste_target` | 16x16 room beam search (`key`, `chest`, `next_room`, `platform_wrap`) |
 | | `find_seam_targets` | Auto-discover wall corners, screen seams & object overlaps |
-| **AutoPILOT & Explore (`v4`)** | `run_nes_controller` | Execute `O(1)` AST-sandboxed Python controller (`run(api)`/`policy(obs)`) & `.fm2` export |
+| **AutoPILOT, Explore & Campaign** | `run_nes_controller` | Execute `O(1)` AST-sandboxed Python controller (`run(api)`/`policy(obs)`) & `.fm2` export |
 | | `run_go_explore` | Native multi-threaded `Go-Explore` cell archive search with MetroHash128 dedup |
-| **Fuzzing & Oracles** | `register_and_calibrate_probe` | Calibrate negative/positive RAM watch probe against sequences |
+| | `run_campaign_nes` | Full closed-loop `AutoPILOT -> 2-phase room_addrs -> Concolic Z3 v2.5 -> Go-Explore -> AutoResearch -> .fm2` campaign |
+| **Fuzzing, Oracles & Proof** | `register_and_calibrate_probe` | Calibrate negative/positive RAM watch probe against sequences |
 | | `fuzz_from_checkpoint` | Parallel savestate fuzzing with Layer 1 detectors + `FindingGraph` |
 | | `inspect_hit` | Full RAM diff, register dump, coverage & lossless CPU trace of one candidate |
 | | `amplify_finding` | Multi-generation taint/input mutation escalating anomaly -> ACE/clip |
@@ -140,6 +141,7 @@ Modelled after Andrej Karpathy's agentic *AutoPILOT / AutoResearch* workflow:
 | | `evaluate_ace_candidate` | Strict ACE classification (`PC < $8000` / pointer hijack) & flaw linking |
 | | `get_finding_graph` | Return deduplicated finding tree and escalation chains |
 | | `verify_cold_replay` | `10/10` independent frame-0 cold process verification |
+| | `verify_with_mesen2` | Headless cycle-accurate `Mesen 2.1.1` `--testRunner` cross-check against `quickerNES` |
 | | `hunt_flaw` | Closed-loop autonomous / playthrough / autoresearch / flaw hunter |
 | **Celeste Lab** | `open_celeste_session` | Open in-memory `ccleste` checkpoint from TAS or room index |
 | | `fuzz_celeste` | 182k+ fps in-memory fuzzing with Celeste glitch detectors |
@@ -149,9 +151,9 @@ Modelled after Andrej Karpathy's agentic *AutoPILOT / AutoResearch* workflow:
 
 ---
 
-## 6. Phase 4D–4E Native, Closed-Loop & Honest Parity Boundaries (`v0.7.0–v0.8.0`)
+## 6. Phase 4D–4F Native, Closed-Loop & Cycle-Accurate `Mesen2` Verification (`v0.7.0–v0.9.0`)
 
-1. **Persistent C++ Thread Pool & Complete Hashing**: `RtQuickerNesPool` (`retrotas/native/quickernes_bridge.cpp`) keeps persistent worker threads synchronized via `std::condition_variable`, includes `WRAM` + hardware `OAM` inside `compute_metrohash` alongside `low_mem` + phase to prevent MMC1/MMC3 collisions, enforces explicit `state_mask` initialization (`prime_base_state`), and exposes lossless per-frame `ROM PC` bitmaps/traces (`run_pc_probe`, `capture_frame_trace`).
-2. **Trace-Guided Concolic Z3 v2**: Slices dynamic execution windows through `JSR`/`RTS`, `PHA`/`PLA`, indexed LUT lookups, and `V`-flag branches (`solve_concolic_inputs`, `solve_concolic_branch_flip` with `target_pcs` & `max_insns=160`), feeding solved sequences directly into `hunt_nes_flaws`, `run_go_explore_nes`, `run_phase4e_campaign`, and `solve_concolic_nes`.
-3. **Closed-Loop Phase 4E Chaining & Waypoint Segmentation**: `run_phase4e_campaign` (`retrotas hunt --phase4e`) couples anti-oscillation `AutoPILOT` (`rel_x` frontier + `CIRAM` `scene_transitions` breakthrough checks) -> static-targeted `Concolic Z3 v2` -> warm `Go-Explore` -> Room/`WaypointSegment` `AutoResearch` -> `10/10` cold `.fm2` persistence in `.retrotas/memory/<sha16>/`.
-4. **Cycle-Accurate DPCM & Optional `Mesen2` Boundary**: Upstream `quickerNES` (`core.hpp`) adjusts CPU timing during `read_dmc()` without modeling the hardware `$4016` double-clock glitch. RetroTAS preserves byte parity with `chimera-run` (`quickernes-aarch64.chimeraCore`), tagging static `dpcm_controller_glitch` candidates with `requires_cycle_accurate_emu=True`, and provides optional headless `Mesen2` cross-checking (`verify_nes_with_mesen2`, `--mesen-bin`; reports `mesen2_not_installed` when unavailable).
+1. **Persistent C++ Thread Pool & Complete Hashing**: `RtQuickerNesPool` (`retrotas/native/quickernes_bridge.cpp`) keeps persistent worker threads synchronized via `std::condition_variable`, includes `WRAM` + hardware `OAM` inside `compute_metrohash` alongside `low_mem` + phase to prevent MMC1/MMC3 collisions, computes staggered HUD-masked `CIRAM` signatures (`compute_ciram_hud_sig`), enforces explicit `state_mask` initialization (`prime_base_state`), and exposes lossless per-frame `ROM PC` bitmaps/traces (`run_pc_probe`, `capture_frame_trace`).
+2. **Multi-Frame `Concolic Z3 v2.5` (`K=4..12`)**: Unrolls active-trace main-loop slices (`_select_mainloop_slice`, `_run_frame_hybrid_trace` with reconvergence guard relaxation & bounded side-DAG merges, pause-free `solver.push()`, `target_pcs` filtering up to `max_insns=160`) to solve both single-frame and multi-frame momentum/subpixel branches (`solve_concolic_inputs`, `solve_concolic_branch_flip`), feeding solved macros into `Go-Explore` and `AutoResearch`.
+3. **Closed-Loop Phase 4E/4F Chaining, Two-Phase `room_addrs` & Stage-Clear Oracle**: `run_phase4e_campaign` (`retrotas hunt --phase4e`) chains `AutoPILOT` -> two-phase `CIRAM`-synced `room_addrs` (`capture_timeline_and_ciram_transitions`, `refine_ram_map_from_timeline`) -> static-targeted `Concolic Z3 v2.5` -> `CIRAM`-gated warm `Go-Explore` -> `LevelClear` / `WaypointSegment` `AutoResearch` (`autopilot_loop_trim_frames` vs `level_route_timesave_frames`, `--baseline-fm2`) -> `10/10` cold `.fm2` & Markdown/PNG reports (`--report-dir`).
+4. **Live Cycle-Accurate `Mesen 2.1.1` Parity & DPCM `$4016` Proof**: `scripts/setup_mesen2.sh` stages headless `Mesen 2.1.1` (`--testRunner --timeout=N --doNotSaveSettings [lua] [rom]` with `AllowIoOsAccess=true` and `NesController` defaults). Upstream `quickerNES` retains `chimera-run` parity (`requires_cycle_accurate_emu=True` on `$4010-$4013`), while `verify_dpcm_hazard_with_mesen2` reproduces the real hardware `$4016` DPCM glitch (`corrupted_reads=2`, `mismatch_pad=0x03`) alongside `clip-bounds` 3-way parity (`libquickerNES == chimera-run == Mesen2`).

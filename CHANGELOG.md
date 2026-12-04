@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] — 2026-12-04
+
+### Added & Improved
+
+- **Phase 4F (`P0–P5`) — Vertical NES/C Core Algorithms Perfected (`CIRAM` Filtering, Two-Phase `room_addrs`, Universal Stage-Clear Oracle, Multi-Frame `Concolic Z3 v2.5`, Live `Mesen 2.1.1` DPCM Parity & `34` MCP Tools + Visual Reports):**
+  - **P0 (HUD-Masked `CIRAM` Filtering & Noisy-Axis Calibration, `detectors.py`, `go_explore.py`, `native/quickernes_bridge.cpp`, `tests/test_v4f_p0_ciram.py`):**
+    - Added staggered HUD-masked PPU playfield sampling (`hud_masked_ciram_sig` & `hud_masked_ciram_diff`, excluding top/bottom 2 HUD tile rows & attribute tables) in C++ and Python, `end_ciram_bytes` transition guards (`_ciram_transition_near`, `_is_screen_edge`, `_is_transient_revert_glitch`), per-cell `ciram_bytes` propagation across `GoExploreArchive`, `frontier_room_transition` reclassification on true screen loads/respawns, and idle-baseline volatile-axis suppression (`noisy_base_axes`, keeping *Alter Ego* at `0` FP).
+    - Reduced long-horizon homebrew false `verified_anomalies` from `3/2/2/12` down to **`0/0/0/0`** across *Böbl 1.1*, *Super Bat Puncher Demo*, *Miedow*, and *Nova the Squirrel v1.0.6a*.
+  - **P1 (Two-Phase Post-`AutoPILOT` `room_addrs` & Extended OAM Shadow Filtering, `ram_tracker.py`, `autopilot.py`, `tests/test_v4f_p1_rooms.py`):**
+    - Added non-`0xFF` initialized OAM-shadow detection (`_is_oam_shadow_page`), extended OAM-shadow exclusion (`$0200`..`$0700`, fixing *Indivisible NES* `$077B` vs `$003F`) and lag-transient wrap filtering in `_infer_room_addrs`, plus `capture_timeline_and_ciram_transitions` and `refine_ram_map_from_timeline` correlating ZP/BSS/WRAM state variables within `±3f` of discrete `CIRAM`/`PALRAM` scene loads.
+    - Recovered genuine `room_addrs` post-`AutoPILOT` on *Böbl 1.1* (`$004B/$004C/$044E`), *Alter Ego* (`$06BB`), *Super Bat Puncher Demo* (`$0034/$00F8`), and *Miedow* (`$0008/$000A/$005E`).
+  - **P2 (Universal Stage-Clear / Boss-HP Oracle & Honest Baseline Split, `oracles.py`, `autopilot.py`, `cli.py`, `tests/test_v4f_p2_level_clear.py`):**
+    - Added generic `LevelClearDetection` / `detect_level_clear_from_timeline` / `detect_level_clear` (sustained scene switch + pad->OAM lock, level ID change, or boss HP zeroing), strictly separated `autopilot_loop_trim_frames` vs `level_route_timesave_frames` and `baseline_source` (`autopilot_level_clear` vs `autopilot_blind_loop` vs `user_baseline_fm2`), and added `--baseline-fm2` to `retrotas hunt --phase4e`.
+  - **P3 (Multi-Frame `Concolic Z3 v2.5` Unrolling `K=4..12`, `concolic_z3.py`, `hunter.py`, `go_explore.py`, `autopilot.py`, `tests/test_v4f_p3_concolic_v25.py`):**
+    - Added progressive `unroll_schedule=(4, 6, 8, 12)` main-loop unrolling (`_select_mainloop_slice`, `_run_frame_hybrid_trace` reconvergence guard relaxation & bounded side-DAG merges, pause-free `solver.push()` prioritization, `min_frames`/`max_frames`), solving 6+ frame momentum/subpixel wall-clips `10/10` cold (`socd_used=False`) and boosting live homebrew campaigns (*Böbl* `2` solved, *SBP* `2`, *Miedow* `1`, *Nova* `2`), injected into both `Go-Explore` and `AutoResearch`.
+  - **P4 (Real Headless `Mesen 2.1.1` Setup, 3-Way Parity & Live DPCM `$4016` Proof, `scripts/setup_mesen2.sh`, `mesen_cross_check.py`, `benchmarks/nes_glitch_roms.py`, `tests/test_v4f_p4_mesen2.py`):**
+    - Added cross-platform `scripts/setup_mesen2.sh` (macOS ARM64 `Mesen.app` & Linux) with headless `settings.json` (`AllowIoOsAccess=true`, `NesController`), updated `verify_nes_with_mesen2` to real `Mesen 2.1.1` `--testRunner --timeout=N --doNotSaveSettings [lua] [rom]` protocol (`active_addrs_match`, `ram_similarity_pct`), and added live `build_dpcm_live_hazard_rom()` + `verify_dpcm_hazard_with_mesen2`.
+    - Proven live **`Mesen 2.1.1` DPCM `$4016` double-clock corruption** (`mesen_corrupted_reads=2`, `mismatch_pad=0x03` vs `libquickerNES=0`, `cold_verified=True`), **3-way determinism parity (`libquickerNES == chimera-run == Mesen2`)** on `clip-bounds.nes`, and active-address parity on **3/4 live homebrew campaigns** (*Böbl* `98.44%`, *SBP* `89.11%`, *Nova* `97.07%`; honest `mesen2_ram_mismatch` reported on *Miedow* `97.56%` over `1,257f`).
+  - **P5 (`34` MCP Tools & Pure-Stdlib PNG/Markdown Speedrunner Reports, `retrotas/verify/report.py`, `mcp_server.py`, `cli.py`, `tests/test_v4f_p5_mcp_and_report.py`):**
+    - Exported `run_campaign_nes` and `verify_with_mesen2` in `retrotas-mcp` (`34` total sandboxed stdio tools), added pure-stdlib `tga_to_png` (replacing macOS-only `sips` dependency), `capture_movie_frames_png` (`before`, `trigger`, `after`), `write_speedrunner_report`, and `--report-dir` on `retrotas hunt`.
+  - **Final Verification (`v0.9.0`):** `mypy --strict` passes across **`79` source files** (`0` errors), **`120/120` unit tests pass (`0` ResourceWarning)**, clean `git archive` CI simulation without `.build/` passes, **`8/8 (100.0%)` NES glitch archetypes (`8/8` `cold_verified=True`)**, **`8/8 (100.0%)` Celeste key-skips**, **`4/4` homebrew campaigns (`0` false anomalies, `10/10` cold)**, and **`9/9` blind NES ROMs (`0` crashes, `0/9` FP, `15.66s–47.39s`)**.
+
 ## [0.8.0] — 2026-12-04
 
 ### Added & Improved
