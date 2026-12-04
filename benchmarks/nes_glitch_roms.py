@@ -738,6 +738,39 @@ def build_dpcm_hazard_rom() -> bytes:
     return asm.build_rom()
 
 
+def build_dpcm_live_hazard_rom() -> bytes:
+    """NROM-128 ROM playing continuous fastest-rate looping DMC ($4010=$4F) with unguarded $4016 read.
+
+    Detects hardware DPCM DMA $4016 bit deletion into ZP $11 (`corrupt_count`) and $12 (`last_corrupt_pad`)
+    when Right ($01) is held continuously after warmup (`tick >= 2`).
+    """
+    tick, pad1, px, corr_cnt, last_bad = 0x00, 0x02, 0x10, 0x11, 0x12
+    asm = NesAsm()
+    _emit_nes_warmup(asm, [tick, pad1, px, corr_cnt, last_bad])
+    asm.emit(0xA9, 0x4F, 0x8D, 0x10, 0x40)  # lda #$4F (Loop=1, Rate=15 fastest 54-cycle DMC)
+    asm.emit(0xA9, 0x00, 0x8D, 0x12, 0x40)  # lda #$00; sta $4012 ($C000)
+    asm.emit(0xA9, 0xFF, 0x8D, 0x13, 0x40)  # lda #$FF; sta $4013 (4081 bytes continuous sample)
+    asm.emit(0xA9, 0x10, 0x8D, 0x15, 0x40)  # lda #$10; sta $4015 (start DMC DMA)
+    asm.emit(0xA9, 0x80, 0x8D, 0x00, 0x20)  # enable NMI
+    asm.label("idle")
+    asm.jump("idle")
+
+    asm.label("nmi")
+    asm.emit(0xE6, tick)
+    asm.emit_read_pad1(pad1)
+    asm.emit(0xA5, pad1, 0xC9, 0x01)        # expected held Right ($01)
+    asm.branch(0xF0, "ok_right")
+    asm.emit(0xA5, tick, 0xC9, 0x02)        # ignore frame 0/1 warmup before Right begins
+    asm.branch(0x90, "ok_right")
+    asm.emit(0xE6, corr_cnt)                # DPCM phantom clock corrupted $4016 byte
+    asm.emit(0xA5, pad1, 0x85, last_bad)
+    asm.label("ok_right")
+    asm.emit(0xE6, px)
+    asm.label("irq")
+    asm.emit(0x40)
+    return asm.build_rom()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)

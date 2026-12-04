@@ -213,7 +213,7 @@ class Phase4eChainingAndMesenTests(unittest.TestCase):
             self.assertGreaterEqual(len(dpcm_flaws), 1)
             self.assertTrue(all(f.requires_cycle_accurate_emu for f in dpcm_flaws))
 
-            # 3. Executable CLI runner double verifying .fm2, Lua RAM dump, SHA match/mismatch & SOCD gate
+            # 3. Executable CLI runner verifying real Mesen2 --testRunner [switches] [lua] [rom] protocol
             mock_bin = tdir / "mock_mesen2.py"
             mock_bin.write_text(
                 "#!/usr/bin/env python3\n"
@@ -221,9 +221,11 @@ class Phase4eChainingAndMesenTests(unittest.TestCase):
                 "import re, sys\n"
                 "args = sys.argv[1:]\n"
                 "assert args[0] == '--testRunner', args\n"
-                "fm2 = Path(args[2]).read_text(encoding='utf-8')\n"
-                "assert 'version 3' in fm2\n"
-                "lua = Path(args[3]).read_text(encoding='utf-8')\n"
+                "lua_p = Path([a for a in args if a.endswith('.lua')][0])\n"
+                "rom_p = Path([a for a in args if not a.startswith('--') and not a.endswith('.lua')][0])\n"
+                "assert rom_p.exists()\n"
+                "lua = lua_p.read_text(encoding='utf-8')\n"
+                "assert 'emu.setInput' in lua and 'emu.stop(0)' in lua\n"
                 "m = re.search(r'io\\.open\\(\"([^\"]+)\"', lua)\n"
                 "assert m, lua\n"
                 "out = Path(m.group(1))\n"

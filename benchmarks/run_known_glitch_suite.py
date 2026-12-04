@@ -17,12 +17,14 @@ if str(_REPO_ROOT) not in sys.path:
 from benchmarks.nes_glitch_roms import (
     build_clip_bounds_rom,
     build_dpcm_hazard_rom,
+    build_dpcm_live_hazard_rom,
     build_jmp_indirect_page_wrap_rom,
     build_lag_pause_bypass_rom,
     build_mario_like_title_scroll_clip_rom,
     build_slot_dispatch_rom,
     build_subpixel_zip_rom,
     build_wrong_warp_rom,
+    clip_bounds_bug_movie,
     clip_bounds_normal_movie,
     slot_dispatch_normal_movie,
     wrong_warp_normal_movie,
@@ -43,6 +45,11 @@ from retrotas.fuzz.hunter import (
     hunt_nes_flaws,
 )
 from retrotas.probes.oracles import evaluate_wr_nes
+from retrotas.verify.mesen_cross_check import (
+    mesen_available,
+    verify_dpcm_hazard_with_mesen2,
+    verify_nes_with_mesen2,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 CELESTE_SRC = ROOT / ".build/ccleste-src"
@@ -376,17 +383,50 @@ def _run_known_nes_archetypes(*, verify_runs: int = 10) -> dict[str, Any]:
         finally:
             ad.close()
 
-        # 8. Hardware DPCM $4012/$4015/$4016 hazard (honest static detection + cycle-accurate flag)
+        # 8. Hardware DPCM $4012/$4015/$4016 hazard (static scan + live Mesen2 cycle-accurate cross-check when installed)
         dpcm_bytes = build_dpcm_hazard_rom()
         banks_d = disassemble_all_banks(dpcm_bytes[16:], mapper_id=0, ines_header=dpcm_bytes[:16])
         dpcm_flaws = [f for f in scan_static_flaws(banks_d, filter_noise=True) if f.kind == "dpcm_controller_glitch"]
+        dpcm_static_ok = bool(dpcm_flaws and all(f.requires_cycle_accurate_emu for f in dpcm_flaws))
+        dpcm_cold_verified: bool | None = None
+        dpcm_detail = f"{len(dpcm_flaws)} flagged (requires_cycle_accurate_emu=True; mesen2_not_installed)"
+        dpcm_extra: dict[str, Any] = {"mesen2_available": False}
+        if mesen_available():
+            dpcm_live_rom = tdir / "dpcm_live.nes"
+            dpcm_live_rom.write_bytes(build_dpcm_live_hazard_rom())
+            dpcm_rows = ["|........|"] * 4 + ["|.......R|"] * 120
+            dchk = verify_dpcm_hazard_with_mesen2(dpcm_live_rom, dpcm_rows, corrupt_count_addr=0x11, mismatch_pad_addr=0x12)
+            # Also verify 3-way determinism parity (libquickerNES == chimera-run == Mesen2) on clip-bounds
+            clip_chk_rom = tdir / "clip_parity.nes"
+            clip_chk_rom.write_bytes(build_clip_bounds_rom())
+            clip_movie = list(clip_bounds_bug_movie())
+            ad_c = ChimeraAdapter(clip_chk_rom)
+            try:
+                v_c = ad_c.cold_replay_verify(clip_movie, runs=2)
+            finally:
+                ad_c.close()
+            m_clip = verify_nes_with_mesen2(
+                clip_chk_rom,
+                clip_movie,
+                expected_ram=v_c.final_ram,
+                check_addrs=(0x00, 0x02, 0x10, 0x11, 0x13, 0x14, 0x15),
+                strict_full_ram=False,
+            )
+            dpcm_cold_verified = bool(dchk.dpcm_glitch_reproduced and m_clip.passed)
+            dpcm_detail = f"{len(dpcm_flaws)} flagged; {dchk.detail}; parity_clip={m_clip.active_addrs_match}"
+            dpcm_extra = {
+                "mesen2_available": True,
+                "dpcm_cross_check": dchk.to_dict(),
+                "three_way_parity_clip_bounds": m_clip.to_dict(),
+            }
         cases.append(
             {
                 "archetype": "dpcm_dma_controller_hazard_static",
-                "rediscovered": bool(dpcm_flaws and all(f.requires_cycle_accurate_emu for f in dpcm_flaws)),
-                "detail": f"{len(dpcm_flaws)} flagged (requires_cycle_accurate_emu=True)",
-                "cold_verified": None,
+                "rediscovered": bool(dpcm_static_ok and (dpcm_cold_verified is not False)),
+                "detail": dpcm_detail,
+                "cold_verified": dpcm_cold_verified,
                 "socd_used": False,
+                **dpcm_extra,
             }
         )
 

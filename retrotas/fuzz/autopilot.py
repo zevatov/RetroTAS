@@ -2335,10 +2335,22 @@ def run_phase4e_campaign(
 
         mesen_dict: dict[str, Any] = {"available": False, "executed": False, "detail": "skipped"}
         if ccfg.cycle_accurate_check:
+            chk_addrs = tuple(
+                a
+                for a in (
+                    ram_map.player_x_addr,
+                    ram_map.player_x_hi_addr,
+                    ram_map.player_y_addr,
+                    *ram_map.room_addrs,
+                )
+                if a is not None and 0 <= a < 2048
+            )
             mres = verify_nes_with_mesen2(
                 adapter.game,
                 stitched_lines,
                 expected_ram=final_ram_exp,
+                check_addrs=chk_addrs or None,
+                strict_full_ram=(len(chk_addrs) == 0),
                 allow_socd=ccfg.allow_socd,
                 mesen_bin=ccfg.mesen_bin,
             )
