@@ -8,6 +8,11 @@ import shutil
 from retrotas.adapters.base import ReplayVerification
 from retrotas.adapters.ccleste_adapter import CelesteAdapter, CelesteState
 from retrotas.adapters.chimera_client import ChimeraAdapter
+from retrotas.verify.mesen_cross_check import (
+    CycleAccurateCheckResult,
+    mesen_available,
+    verify_nes_with_mesen2,
+)
 
 
 def verify_chimera_cold(

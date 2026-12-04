@@ -362,6 +362,158 @@ def segment_nes_movie_rooms(
     return segments
 
 
+@dataclass(frozen=True)
+class WaypointSegment:
+    """Spatial / scene progress slice for scrolling or single-room NES trajectories."""
+
+    segment_index: int
+    start_frame: int
+    exit_frame: int
+    duration_frames: int
+    target_kind: str  # "scene_transition" | "x_progress" | "y_progress"
+    start_x: int
+    start_y: int
+    target_x: int
+    target_y: int
+    target_span: int
+    direction: int = 1
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def segment_nes_movie_waypoints(
+    frames_ram: list[bytes],
+    ram_map: NesRamMap,
+    *,
+    scene_transitions: set[int] | None = None,
+    offset_frame: int = 0,
+    min_duration: int = 16,
+    step_px: int = 96,
+    min_progress_px: int = 32,
+) -> list[WaypointSegment]:
+    """Slice a continuous/scrolling NES trajectory into spatial or scene-transition milestones."""
+    n = len(frames_ram)
+    if n < max(2, min_duration):
+        return []
+    x_addr = ram_map.player_x_addr
+    x_hi_addr = ram_map.player_x_hi_addr
+    y_addr = ram_map.player_y_addr
+    if x_addr is None and y_addr is None and not scene_transitions:
+        return []
+
+    def _wx_at(idx: int) -> int:
+        buf = frames_ram[idx]
+        if x_addr is None or not (0 <= x_addr < len(buf)):
+            return 0
+        lo = int(buf[x_addr])
+        hi = int(buf[x_hi_addr]) if (x_hi_addr is not None and 0 <= x_hi_addr < len(buf)) else 0
+        return (hi << 8) | lo
+
+    def _py_at(idx: int) -> int:
+        buf = frames_ram[idx]
+        if y_addr is None or not (0 <= y_addr < len(buf)):
+            return 0
+        return int(buf[y_addr])
+
+    def _step_dx(a: int, b: int) -> int:
+        if x_hi_addr is not None:
+            return b - a
+        return ((b - a + 128) & 0xFF) - 128
+
+    trans_set = {f for f in (scene_transitions or ()) if min_duration <= f < n}
+    cuts: list[tuple[int, str, int, int, int, int, int]] = []
+    seg_start = 0
+    sx, sy = _wx_at(0), _py_at(0)
+    cum_dx = 0
+    prev_wx = sx
+    best_span = 0
+    for idx in range(1, n):
+        cur_wx = _wx_at(idx)
+        cur_py = _py_at(idx)
+        cum_dx += _step_dx(prev_wx, cur_wx)
+        prev_wx = cur_wx
+        dy = cur_py - sy
+        span = abs(cum_dx) if x_addr is not None else abs(dy)
+        best_span = max(best_span, span)
+        elapsed = idx - seg_start
+        if elapsed < min_duration:
+            continue
+        is_scene = idx in trans_set
+        is_x_milestone = x_addr is not None and abs(cum_dx) >= step_px
+        is_y_milestone = x_addr is None and y_addr is not None and abs(dy) >= max(48, step_px // 2)
+        if is_scene or is_x_milestone or is_y_milestone:
+            kind = "scene_transition" if is_scene else ("x_progress" if is_x_milestone else "y_progress")
+            if span >= min_progress_px or is_scene:
+                cuts.append((seg_start, kind, sx, sy, cur_wx, cur_py, max(min_progress_px, span)))
+                seg_start = idx
+                sx, sy = cur_wx, cur_py
+                cum_dx = 0
+                best_span = 0
+
+    if n - 1 - seg_start >= min_duration and best_span >= min_progress_px:
+        # Find frame achieving peak progress inside tail
+        ex_idx = n - 1
+        cum_tail = 0
+        best_idx = seg_start
+        best_v = 0
+        pw = _wx_at(seg_start)
+        y0 = _py_at(seg_start)
+        for k in range(seg_start + 1, n):
+            cw = _wx_at(k)
+            cum_tail += _step_dx(pw, cw)
+            pw = cw
+            v = abs(cum_tail) if x_addr is not None else abs(_py_at(k) - y0)
+            if v > best_v:
+                best_v = v
+                best_idx = k
+        if best_idx - seg_start >= min_duration and best_v >= min_progress_px:
+            kind = "x_progress" if x_addr is not None else "y_progress"
+            cuts.append((seg_start, kind, sx, sy, _wx_at(best_idx), _py_at(best_idx), best_v))
+            ex_idx = best_idx
+
+    segments: list[WaypointSegment] = []
+    for i, (st, kind, x0, y0, tx, ty, tspan) in enumerate(cuts):
+        ex = cuts[i + 1][0] if i + 1 < len(cuts) else (
+            n - 1 if i < len(cuts) - 1 else min(n - 1, st + max(min_duration, n - 1 - st))
+        )
+        # Estimate true arrival frame inside slice
+        arr = st + 1
+        cum_s = 0
+        pw = _wx_at(st)
+        for k in range(st + 1, n):
+            cw = _wx_at(k)
+            cum_s += _step_dx(pw, cw)
+            pw = cw
+            v = abs(cum_s) if x_addr is not None else abs(_py_at(k) - y0)
+            if v >= tspan:
+                arr = k
+                break
+        if arr - st < 6:
+            arr = ex
+        dir_val = 1
+        if x_addr is not None and kind != "y_progress":
+            dir_val = 1 if (cum_s >= 0) else -1
+        elif y_addr is not None:
+            dir_val = 1 if (_py_at(min(arr, n - 1)) >= y0) else -1
+        segments.append(
+            WaypointSegment(
+                segment_index=i,
+                start_frame=offset_frame + st,
+                exit_frame=offset_frame + arr,
+                duration_frames=max(1, arr - st),
+                target_kind=kind,
+                start_x=x0,
+                start_y=y0,
+                target_x=tx,
+                target_y=ty,
+                target_span=tspan,
+                direction=dir_val,
+            )
+        )
+    return segments
+
+
 def _infer_hi_addr(
     frames_ram: list[bytes],
     lo_addr: int,

@@ -532,6 +532,212 @@ def build_mario_like_title_scroll_clip_rom() -> bytes:
     return asm.build_rom()
 
 
+def build_subpixel_zip_rom() -> bytes:
+    """NROM-128 ROM with 8.8 fractional velocity accumulation bypassing a 1px wall at x=58."""
+    tick, pad1, px, px_sub, vx_sub, goal_flag, py = 0x00, 0x02, 0x10, 0x11, 0x12, 0x15, 0x16
+    asm = NesAsm()
+    _emit_nes_warmup(asm, [tick, pad1, px, px_sub, vx_sub, goal_flag, py])
+    asm.emit(0xA9, 44, 0x85, px)
+    asm.emit(0xA9, 100, 0x85, py)
+    asm.emit(0xA9, 0x80, 0x8D, 0x00, 0x20)
+    asm.label("idle")
+    asm.jump("idle")
+
+    asm.label("nmi")
+    asm.emit(0xA5, goal_flag)
+    asm.branch(0xD0, "nmi_end")
+    asm.emit(0xE6, tick)
+    asm.emit_read_pad1(pad1)
+
+    # Holding A ($80) jumps py up temporarily for OAM symmetry probes
+    asm.emit(0xA9, 100, 0x85, py)
+    asm.emit(0xA5, pad1, 0x29, 0x80)
+    asm.branch(0xF0, "chk_b")
+    asm.emit(0xA9, 92, 0x85, py)
+
+    # Holding B ($40) pumps subpixel charge (+0x60 mod 256)
+    asm.label("chk_b")
+    asm.emit(0xA5, pad1, 0x29, 0x40)
+    asm.branch(0xF0, "chk_l")
+    asm.emit(0xA5, vx_sub, 0x18, 0x69, 0x60, 0x85, vx_sub)
+
+    # Holding L ($02) moves left (-1px clamped >= 24)
+    asm.label("chk_l")
+    asm.emit(0xA5, pad1, 0x29, 0x02)
+    asm.branch(0xF0, "chk_r")
+    asm.emit(0xA5, px, 0xC9, 25)
+    asm.branch(0x90, "chk_r")
+    asm.emit(0xC6, px)
+
+    asm.label("chk_r")
+    asm.emit(0xA5, pad1, 0x29, 0x01)
+    asm.branch(0xF0, "sync_oam")
+    # Accumulate px_sub += vx_sub (with >=1 base pixel); carry skips 1px wall at x=58!
+    asm.emit(0xA5, px_sub, 0x18, 0x65, vx_sub, 0x85, px_sub)
+    asm.emit(0xA5, px, 0x69, 0x01, 0x85, px)  # adds 1 + C (2 when subpixel carries!)
+
+    # Wall at x == 58 blocks normal 1px/f walk (57 -> 58 -> 57), whereas 2px carry jumps 57 -> 59!
+    asm.emit(0xC9, 58)
+    asm.branch(0xD0, "chk_goal")
+    asm.emit(0xA9, 57, 0x85, px)
+
+    asm.label("chk_goal")
+    asm.emit(0xA5, px, 0xC9, 64)
+    asm.branch(0x90, "sync_oam")
+    asm.emit(0xA9, 0x01, 0x85, goal_flag)
+
+    asm.label("sync_oam")
+    asm.emit(0xA5, py, 0x8D, 0x00, 0x02)
+    asm.emit(0xA5, px, 0x8D, 0x03, 0x02)
+    asm.emit(0xA9, 0x02, 0x8D, 0x14, 0x40)
+
+    asm.label("nmi_end")
+    asm.label("irq")
+    asm.emit(0x40)
+    return asm.build_rom()
+
+
+def build_jmp_indirect_page_wrap_rom() -> bytes:
+    """NROM-128 ROM exhibiting 6502 `JMP ($02FF)` hardware page-wrap reading high byte from `$0200`."""
+    tick, pad1, arm, goal_flag = 0x00, 0x02, 0x10, 0x15
+    asm = NesAsm()
+    _emit_nes_warmup(asm, [tick, pad1, arm, goal_flag])
+    asm.emit(0xA9, 0x80, 0x8D, 0x00, 0x20)
+    asm.label("idle")
+    asm.jump("idle")
+
+    asm.label("nmi")
+    asm.emit(0xA5, goal_flag)
+    asm.branch(0xD0, "nmi_end")
+    asm.emit(0xE6, tick)
+    asm.emit_read_pad1(pad1)
+
+    # Normal path ($0300 high byte trap) vs $0200 wrap when pad1 == A+R ($81)
+    asm.emit(0xA5, pad1, 0xC9, 0x81)
+    asm.branch(0xD0, "safe_ret")
+    win_addr_ph = 0x8000
+    # Emit placeholder indirect target setup after computing labels cleanly below
+    lo_idx = len(asm.code)
+    asm.emit(0xA9, 0x00, 0x8D, 0xFF, 0x02)  # STA $02FF
+    hi_idx = len(asm.code)
+    asm.emit(0xA9, 0x00, 0x8D, 0x00, 0x02)  # STA $0200 (wrapped MSB!)
+    trap_lo_idx = len(asm.code)
+    asm.emit(0xA9, 0x00, 0x8D, 0x00, 0x03)  # decoy $0300
+    asm.emit(0x6C, 0xFF, 0x02)              # JMP ($02FF) -> wraps MSB to $0200!
+
+    asm.label("secret_win")
+    asm.emit(0xA9, 0x5A, 0x85, goal_flag)
+
+    asm.label("safe_ret")
+    asm.label("nmi_end")
+    asm.label("irq")
+    asm.emit(0x40)
+
+    win_pc = 0x8000 + asm.labels["secret_win"]
+    safe_pc = 0x8000 + asm.labels["safe_ret"]
+    asm.code[lo_idx + 1] = win_pc & 0xFF
+    asm.code[hi_idx + 1] = (win_pc >> 8) & 0xFF
+    asm.code[trap_lo_idx + 1] = (safe_pc >> 8) & 0xFF
+    _ = win_addr_ph
+    return asm.build_rom()
+
+
+def build_lag_pause_bypass_rom() -> bytes:
+    """NROM-128 ROM where a 1-frame Start pause-buffer shifts hazard parity to pass gate x=56 -> goal x=70."""
+    tick, pad1, prev_pad, px, phase, goal_flag, py = 0x00, 0x02, 0x03, 0x10, 0x11, 0x15, 0x16
+    asm = NesAsm()
+    _emit_nes_warmup(asm, [tick, pad1, prev_pad, px, phase, goal_flag, py])
+    asm.emit(0xA9, 40, 0x85, px)
+    asm.emit(0xA9, 100, 0x85, py)
+    asm.emit(0xA9, 0x80, 0x8D, 0x00, 0x20)
+    asm.label("idle")
+    asm.jump("idle")
+
+    asm.label("nmi")
+    asm.emit(0xA5, goal_flag)
+    asm.branch(0xF0, "nmi_active")
+    asm.jump("nmi_end")
+    asm.label("nmi_active")
+    asm.emit(0xE6, tick)
+    asm.emit(0xA5, pad1, 0x85, prev_pad)
+    asm.emit_read_pad1(pad1)
+
+    asm.emit(0xA9, 100, 0x85, py)
+    asm.emit(0xA5, pad1, 0x29, 0x80)
+    asm.branch(0xF0, "chk_start")
+    asm.emit(0xA9, 92, 0x85, py)
+
+    # Edge-triggered Start ($10) pause buffer flips gate phase
+    asm.label("chk_start")
+    asm.emit(0xA5, pad1, 0x29, 0x10)
+    asm.branch(0xF0, "chk_left")
+    asm.emit(0xA5, prev_pad, 0x29, 0x10)
+    asm.branch(0xD0, "chk_left")
+    asm.emit(0xA5, phase, 0x49, 0x01, 0x85, phase)
+    asm.jump("sync_oam")
+
+    asm.label("chk_left")
+    asm.emit(0xA5, pad1, 0x29, 0x02)
+    asm.branch(0xF0, "move_right")
+    asm.emit(0xA5, px, 0xC9, 25)
+    asm.branch(0x90, "move_right")
+    asm.emit(0xA5, px, 0x38, 0xE9, 0x03, 0x85, px)
+
+    asm.label("move_right")
+    asm.emit(0xA5, pad1, 0x29, 0x01)
+    asm.branch(0xF0, "sync_oam")
+    asm.emit(0xA5, px, 0x18, 0x69, 0x04, 0x85, px)
+    # Gate blocks [56..60] ONLY when phase == 0 (never pauses -> stuck at 55)
+    asm.emit(0xC9, 56)
+    asm.branch(0x90, "chk_goal")
+    asm.emit(0xC9, 61)
+    asm.branch(0xB0, "chk_goal")
+    asm.emit(0xA5, phase)
+    asm.branch(0xD0, "chk_goal")
+    asm.emit(0xA9, 55, 0x85, px)
+
+    asm.label("chk_goal")
+    asm.emit(0xA5, px, 0xC9, 70)
+    asm.branch(0x90, "sync_oam")
+    asm.emit(0xA9, 0x01, 0x85, goal_flag)
+
+    asm.label("sync_oam")
+    asm.emit(0xA5, py, 0x8D, 0x00, 0x02)
+    asm.emit(0xA5, px, 0x8D, 0x03, 0x02)
+    asm.emit(0xA9, 0x02, 0x8D, 0x14, 0x40)
+
+    asm.label("nmi_end")
+    asm.label("irq")
+    asm.emit(0x40)
+    return asm.build_rom()
+
+
+def build_dpcm_hazard_rom() -> bytes:
+    """NROM-128 ROM enabling APU DMC ($4012/$4013/$4015=#$1F) with unguarded $4016 read."""
+    tick, pad1, px, goal_flag = 0x00, 0x02, 0x10, 0x15
+    asm = NesAsm()
+    _emit_nes_warmup(asm, [tick, pad1, px, goal_flag])
+    # Real DMC sample playback configuration requiring cycle-accurate verification
+    asm.emit(0xA9, 0x00, 0x8D, 0x12, 0x40)
+    asm.emit(0xA9, 0x01, 0x8D, 0x13, 0x40)
+    asm.emit(0xA9, 0x1F, 0x8D, 0x15, 0x40)
+    asm.emit(0xA9, 0x80, 0x8D, 0x00, 0x20)
+    asm.label("idle")
+    asm.jump("idle")
+
+    asm.label("nmi")
+    asm.emit(0xE6, tick)
+    asm.emit_read_pad1(pad1)
+    asm.emit(0xA5, pad1, 0x29, 0x01)
+    asm.branch(0xF0, "nmi_end")
+    asm.emit(0xE6, px)
+
+    asm.label("nmi_end")
+    asm.label("irq")
+    asm.emit(0x40)
+    return asm.build_rom()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)

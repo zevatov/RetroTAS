@@ -1,0 +1,258 @@
+{
+  "elapsed_sec": 43.051,
+  "intro_frames_skipped": 816,
+  "intro_fallback": false,
+  "intro_pattern": "adaptive_start_a_b",
+  "scene_transitions": [
+    12,
+    26,
+    40
+  ],
+  "gameplay_reached": true,
+  "ram_map": {
+    "controller_addr": 176,
+    "player_oam_slot": 42,
+    "player_x_addr": 63,
+    "player_y_addr": 62,
+    "x_vel_addr": null,
+    "y_vel_addr": 32,
+    "room_addrs": [
+      108,
+      139,
+      140
+    ],
+    "normal_max_dx": 4,
+    "normal_max_dy": 6,
+    "player_x_hi_addr": null,
+    "player_y_hi_addr": null,
+    "x_subpixel_addr": 30,
+    "y_subpixel_addr": 31,
+    "ppu_stack_pcs": [
+      59546,
+      59548,
+      59588,
+      59589,
+      59591,
+      59594,
+      59595,
+      59598,
+      59599,
+      59600,
+      59603,
+      59605,
+      59608,
+      59610,
+      59612,
+      59614,
+      59616,
+      59617,
+      59619,
+      59621,
+      59624,
+      59627,
+      59629,
+      59784,
+      59785,
+      59788,
+      59789,
+      59792,
+      59793,
+      59796,
+      59797,
+      59800,
+      59801,
+      59804,
+      59805,
+      59808,
+      59809,
+      59812,
+      59813,
+      59816,
+      59817,
+      59820,
+      59821,
+      59824,
+      59825,
+      59828,
+      59829,
+      59832,
+      59833,
+      59836,
+      59837,
+      59840,
+      59841,
+      59844,
+      59845,
+      59848,
+      59849,
+      59852,
+      59853,
+      59856,
+      59857,
+      59860,
+      59861,
+      59864,
+      59865,
+      59868,
+      59869,
+      59872,
+      59873,
+      59876,
+      59877,
+      59880,
+      59881,
+      59884,
+      59885,
+      59888,
+      59889,
+      59892,
+      59893,
+      59896,
+      59897,
+      59900,
+      59901,
+      59904,
+      59905,
+      59908,
+      59909,
+      59912
+    ],
+    "x_candidates": [
+      63,
+      1951,
+      1923,
+      1863,
+      1871,
+      1915,
+      1811,
+      1819
+    ],
+    "y_candidates": [
+      62,
+      0,
+      138,
+      141,
+      133,
+      136,
+      887,
+      885
+    ],
+    "detail": {
+      "oam_dx_R": 4,
+      "oam_dx_L": -11,
+      "oam_dy_A": -113,
+      "timeline_frames": 64
+    },
+    "controller_hex": "0x00B0",
+    "player_x_hex": "0x003F",
+    "player_x_hi_hex": null,
+    "player_y_hex": "0x003E",
+    "player_y_hi_hex": null,
+    "x_subpixel_hex": "0x001E",
+    "y_subpixel_hex": "0x001F",
+    "room_addrs_hex": [
+      "0x006C",
+      "0x008B",
+      "0x008C"
+    ],
+    "ppu_stack_pcs_count": 88
+  },
+  "waves_completed": 3,
+  "wave_summaries": [
+    {
+      "wave": 0,
+      "frontier_frames": [
+        840,
+        840,
+        840
+      ],
+      "frontier_rooms": [
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          1
+        ]
+      ],
+      "frontier_world_x": [
+        89,
+        85,
+        64
+      ],
+      "discoveries_so_far": 0
+    },
+    {
+      "wave": 1,
+      "frontier_frames": [
+        864,
+        864,
+        864
+      ],
+      "frontier_rooms": [
+        [
+          1,
+          1,
+          2
+        ],
+        [
+          2,
+          1,
+          2
+        ],
+        [
+          1,
+          0,
+          1
+        ]
+      ],
+      "frontier_world_x": [
+        131,
+        121,
+        101
+      ],
+      "discoveries_so_far": 0
+    },
+    {
+      "wave": 2,
+      "frontier_frames": [
+        888,
+        888,
+        888
+      ],
+      "frontier_rooms": [
+        [
+          0,
+          1,
+          2
+        ],
+        [
+          0,
+          1,
+          2
+        ],
+        [
+          1,
+          1,
+          2
+        ]
+      ],
+      "frontier_world_x": [
+        166,
+        126,
+        145
+      ],
+      "discoveries_so_far": 0
+    }
+  ],
+  "confirmed_discoveries_count": 0,
+  "discoveries": []
+}

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Sequence
 
 from retrotas.adapters.base import CpuStep
 from retrotas.adapters.chimera_client import Checkpoint, ChimeraAdapter
@@ -1714,13 +1714,17 @@ def solve_concolic_branch_flip(
     *,
     seed_entries: list[str] | None = None,
     target_pc: int | None = None,
+    target_pcs: Sequence[int] = (),
     controller_addr: int | None = None,
     allowed_buttons: int = 0xFF,
     allow_socd: bool = False,
     verify_runs: int = 10,
     max_candidates: int = 8,
 ) -> ConcolicBranchFlipResult:
-    """Invert a controller-tainted conditional branch from a live trace (toward `target_pc` or untaken path)."""
+    """Invert a controller-tainted conditional branch from a live trace (toward `target_pc` / `target_pcs` or untaken path)."""
+    target_set: set[int] = {int(p) for p in target_pcs}
+    if target_pc is not None:
+        target_set.add(int(target_pc))
     z3 = _try_import_z3()
     if z3 is None:
         return ConcolicBranchFlipResult(
@@ -1772,17 +1776,17 @@ def solve_concolic_branch_flip(
     for t, fsteps in enumerate(frames_steps):
         vm, brecs = _run_frame_hybrid_trace(vm, fsteps, pad_expr=pad_vars[t], explore_alt_sides=False)
         for s_idx, pc, mnem, alt_pc, cond_flip, pconds, tgt_pc, fall_pc in brecs:
-            # Skip $4016 polling loop DEX/BNE mechanics unless target_pc explicitly targets them
-            if fsteps[s_idx].joypad_read_ordinal > 0 and target_pc is None:
+            # Skip $4016 polling loop DEX/BNE mechanics unless explicitly targeting a PC inside it
+            if fsteps[s_idx].joypad_read_ordinal > 0 and not target_set:
                 continue
-            reach = rom_view.reachable_pcs_from(alt_pc, max_insns=64)
+            reach = rom_view.reachable_pcs_from(alt_pc, max_insns=160)
             prio = 0
-            if target_pc is not None:
-                if alt_pc == target_pc:
+            if target_set:
+                if alt_pc in target_set:
                     prio = 1000
-                elif target_pc in reach:
+                elif any(tp in reach for tp in target_set):
                     prio = 500
-                elif pc == target_pc:
+                elif pc in target_set or any(abs(alt_pc - tp) <= 0x40 for tp in target_set):
                     prio = 250
                 else:
                     prio = -100  # still inspect if reachable after other transitions
@@ -1791,17 +1795,17 @@ def solve_concolic_branch_flip(
             frame_idx_per_rec.append(t)
             all_candidates.append((prio, pc, mnem, alt_pc, cond_flip, pconds, tgt_pc, fall_pc, reach))
 
-    # Order highest priority (direct target_pc hits first), prefer deeper non-trivial flips
+    # Order highest priority (direct target hits first), prefer deeper non-trivial flips
     indexed = sorted(
         enumerate(all_candidates),
         key=lambda item: (-item[1][0], -frame_idx_per_rec[item[0]], -len(item[1][8])),
     )
     n_taint = len(all_candidates)
-    if target_pc is not None:
-        # Filter to matching reachable targets first, then keep top 2 fallbacks if exact static reach missed
+    if target_set:
+        # Filter to matching reachable targets first, then keep top fallbacks if exact static reach missed
         matching = [it for it in indexed if it[1][0] > 0]
         if matching:
-            indexed = matching
+            indexed = matching + [it for it in indexed if it[1][0] <= 0][:2]
 
     header = [l for l in checkpoint.movie_prefix if not l.startswith("|")]
     body = [l for l in checkpoint.movie_prefix if l.startswith("|")]

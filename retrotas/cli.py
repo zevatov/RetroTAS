@@ -20,6 +20,7 @@ from retrotas.analysis.static_flaws import (
     scan_static_flaws,
 )
 from retrotas.fuzz.amplifier import amplify_nes_finding
+from retrotas.fuzz.autopilot import Phase4eCampaignConfig, run_phase4e_campaign
 from retrotas.fuzz.findings import FindingGraph, FindingNode
 from retrotas.fuzz.fuzzer import ChimeraFuzzConfig, ChimeraFuzzer
 from retrotas.fuzz.hunter import (
@@ -497,52 +498,79 @@ def _cmd_go_explore(args: argparse.Namespace) -> None:
 def _cmd_hunt(args: argparse.Namespace) -> None:
     adapter = ChimeraAdapter(args.game)
     room_addrs = tuple(_parse_int(a) for a in args.room_addrs.split(",") if a.strip()) if args.room_addrs else ()
-    if args.autonomous:
-        res = hunt_autonomous_nes(
-            adapter,
-            cfg=AutonomousHuntConfig(
-                frontier_waves=max(1, args.waves),
-                wall_clip_trials=max(24, args.trials),
-                seam_clip_trials=max(24, args.trials),
-                flaw_trials=max(16, args.amplify_trials),
-                top_flaws_per_wave=max(1, args.top_k),
-                allow_socd=args.allow_socd,
-                allowed_buttons=_button_mask(args.buttons),
-                workers=args.workers,
-                verify_runs=args.verify,
-            ),
-        )
-        _write_json_or_print(res, args.out)
-        return
-    lines = _load_movie_lines(args.movie)
-    if args.playthrough:
-        if args.movie is None:
-            raise ValueError("--playthrough requires --movie (or use --autonomous for movie-free hunting)")
-        res = hunt_playthrough_nes(
-            adapter,
-            lines,
-            cfg=PlaythroughHuntConfig(
-                start_frame=args.frame,
-                max_segments=args.max_segments,
-                allow_socd=args.allow_socd,
-                route_variants=max(24, args.trials),
-                clip_trials=max(24, args.trials),
-                flaw_trials=max(16, args.amplify_trials),
-                top_flaws_per_segment=max(1, args.top_k),
-                workers=args.workers,
-                allowed_buttons=_button_mask(args.buttons),
-                verify_runs=args.verify,
-                ram_x_addr=_parse_int(args.ram_x) if args.ram_x else None,
-                ram_y_addr=_parse_int(args.ram_y) if args.ram_y else None,
-                room_addrs=room_addrs,
-                autoresearch=args.autoresearch,
-                min_timesave=args.min_timesave,
-                min_rta_width=args.min_rta_width,
-                export_fm2_path=args.export_fm2,
-            ),
-        )
-        _write_json_or_print(res, args.out)
-        return
+    try:
+        if args.phase4e:
+            res_p4e = run_phase4e_campaign(
+                adapter,
+                cfg=Phase4eCampaignConfig(
+                    autopilot_frames=args.autopilot_frames,
+                    go_explore_waves=max(1, args.waves),
+                    go_explore_horizon=max(8, args.horizon),
+                    go_explore_trials_per_cell=max(8, args.trials),
+                    autoresearch_max_segments=args.max_segments,
+                    min_timesave=args.min_timesave,
+                    min_rta_width=args.min_rta_width,
+                    workers=args.workers,
+                    verify_runs=args.verify,
+                    allow_socd=args.allow_socd,
+                    allowed_buttons=_button_mask(args.buttons) & 0xF3 if not args.allow_socd else _button_mask(args.buttons),
+                    export_fm2_path=args.export_fm2,
+                    mesen_bin=args.mesen_bin,
+                ),
+            )
+            _write_json_or_print(res_p4e.to_dict(), args.out)
+            return
+        if args.autonomous:
+            res = hunt_autonomous_nes(
+                adapter,
+                cfg=AutonomousHuntConfig(
+                    frontier_waves=max(1, args.waves),
+                    wall_clip_trials=max(24, args.trials),
+                    seam_clip_trials=max(24, args.trials),
+                    flaw_trials=max(16, args.amplify_trials),
+                    top_flaws_per_wave=max(1, args.top_k),
+                    allow_socd=args.allow_socd,
+                    allowed_buttons=_button_mask(args.buttons),
+                    workers=args.workers,
+                    verify_runs=args.verify,
+                ),
+            )
+            _write_json_or_print(res, args.out)
+            return
+        lines = _load_movie_lines(args.movie)
+        if args.playthrough:
+            if args.movie is None:
+                raise ValueError("--playthrough requires --movie (or use --autonomous for movie-free hunting)")
+            res = hunt_playthrough_nes(
+                adapter,
+                lines,
+                cfg=PlaythroughHuntConfig(
+                    start_frame=args.frame,
+                    max_segments=args.max_segments,
+                    allow_socd=args.allow_socd,
+                    route_variants=max(24, args.trials),
+                    clip_trials=max(24, args.trials),
+                    flaw_trials=max(16, args.amplify_trials),
+                    top_flaws_per_segment=max(1, args.top_k),
+                    workers=args.workers,
+                    allowed_buttons=_button_mask(args.buttons),
+                    verify_runs=args.verify,
+                    ram_x_addr=_parse_int(args.ram_x) if args.ram_x else None,
+                    ram_y_addr=_parse_int(args.ram_y) if args.ram_y else None,
+                    room_addrs=room_addrs,
+                    autoresearch=args.autoresearch,
+                    min_timesave=args.min_timesave,
+                    min_rta_width=args.min_rta_width,
+                    export_fm2_path=args.export_fm2,
+                ),
+            )
+            _write_json_or_print(res, args.out)
+            return
+    finally:
+        if not (args.autonomous or args.playthrough or args.phase4e):
+            pass
+        else:
+            adapter.close()
 
     ckpt = adapter.create_checkpoint(lines, args.frame)
     try:
@@ -683,7 +711,10 @@ def main() -> None:
     hnt.add_argument("--room-addrs", default=None, help="Comma-separated room/stage RAM addresses")
     hnt.add_argument("--auto-ram", action="store_true", help="Auto-discover controller, X/Y, rooms, and PPU stack PCs")
     hnt.add_argument("--autonomous", action="store_true", help="Movie-free zero-prior exploration & wall-clip/glitch hunting from frame 0")
-    hnt.add_argument("--waves", type=int, default=6, help="Frontier waves for --autonomous mode")
+    hnt.add_argument("--phase4e", action="store_true", help="Run full Phase 4E closed-loop AutoPILOT -> Concolic v2 -> Go-Explore -> AutoResearch campaign")
+    hnt.add_argument("--autopilot-frames", type=int, default=2400)
+    hnt.add_argument("--mesen-bin", type=Path, default=None, help="Optional Mesen2 executable path for cycle-accurate DPCM cross-checks")
+    hnt.add_argument("--waves", type=int, default=6, help="Frontier waves for --autonomous / --phase4e mode")
     hnt.add_argument("--playthrough", action="store_true", help="Hunt routes, CIRAM clips, and flaws across all rooms of --movie")
     hnt.add_argument("--autoresearch", action="store_true", help="Run segmented keep/discard WR-skip search with .fm2 export")
     hnt.add_argument("--min-timesave", type=int, default=1)

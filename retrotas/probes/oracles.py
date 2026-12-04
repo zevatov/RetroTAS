@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 from retrotas.adapters.ccleste_adapter import CelesteAdapter
 from retrotas.adapters.base import CpuStep
@@ -157,6 +157,83 @@ def evaluate_wr_celeste(
     )
 
 
+def _sweep_rta_window_nes(
+    adapter: ChimeraAdapter,
+    checkpoint: Checkpoint,
+    *,
+    candidate_entries: list[str],
+    watches: list[Any],
+    hit_frame_fn: Callable[[list[dict[str, int]]], int | None],
+    target_kind: str,
+    baseline_finish_frame: int,
+    trigger_frame_idx: int | None = None,
+    rta_radius: int = 8,
+    verify_runs: int = 0,
+) -> WrOracleReport:
+    """Shared deterministic WR & RTA-window sweep evaluator over NES checkpoint watches."""
+    with adapter.spawn_pool(checkpoint, workers=1) as pool:
+        base_out = pool.run_trial(0, candidate_entries, watches, each_frame=True)
+    cand_finish = hit_frame_fn(base_out.watches_per_frame)
+    if cand_finish is None:
+        return WrOracleReport(
+            target_kind=target_kind,
+            goal_reached=False,
+            baseline_finish_frame=baseline_finish_frame,
+            candidate_finish_frame=None,
+            net_timesave_frames=None,
+            rta_window=[],
+            rta_window_width=0,
+            rta_tier="unreached",
+            passing_offsets=[],
+        )
+
+    pivot = trigger_frame_idx if trigger_frame_idx is not None else max(0, cand_finish - min(12, max(2, cand_finish // 3)))
+    pivot = max(0, min(pivot, max(0, len(candidate_entries) - 1)))
+
+    variants: list[tuple[int, list[str]]] = []
+    for delta in range(-rta_radius, rta_radius + 1):
+        if delta == 0:
+            shifted = list(candidate_entries)
+        elif delta < 0:
+            cut = -delta
+            shifted = candidate_entries[: max(0, pivot - cut)] + candidate_entries[pivot:] + ["|........|"] * cut
+        else:
+            fill = candidate_entries[pivot - 1] if pivot > 0 else "|........|"
+            shifted = candidate_entries[:pivot] + [fill] * delta + candidate_entries[pivot:]
+        variants.append((delta, shifted))
+
+    passing: list[int] = []
+    with adapter.spawn_pool(checkpoint, workers=4, expected_trials=len(variants)) as pool:
+        outcomes = pool.run_batch(variants, watches, each_frame=True)
+    for out in outcomes:
+        if hit_frame_fn(out.watches_per_frame) is not None:
+            passing.append(out.trial_id)
+    passing.sort()
+
+    win = _longest_contiguous_zero_window(passing)
+    width = (win[1] - win[0] + 1) if win else 0
+    cold_ok: bool | None = None
+    cold_detail = ""
+    if verify_runs > 0:
+        ver = verify_chimera_cold(adapter, checkpoint.movie_prefix + candidate_entries, runs=verify_runs)
+        cold_ok = ver.passed
+        cold_detail = ver.detail
+
+    return WrOracleReport(
+        target_kind=target_kind,
+        goal_reached=True,
+        baseline_finish_frame=baseline_finish_frame,
+        candidate_finish_frame=cand_finish,
+        net_timesave_frames=baseline_finish_frame - cand_finish,
+        rta_window=win,
+        rta_window_width=width,
+        rta_tier=_classify_rta_width(width),
+        passing_offsets=passing,
+        cold_verified=cold_ok,
+        cold_detail=cold_detail,
+    )
+
+
 def evaluate_wr_nes(
     adapter: ChimeraAdapter,
     checkpoint: Checkpoint,
@@ -174,74 +251,23 @@ def evaluate_wr_nes(
 
     watch = [ProbeWatch(name="goal", domain="RAM", address=goal_ram_addr, width=1)]
 
-    def finish_frame_for(entries: list[str]) -> int | None:
-        with adapter.spawn_pool(checkpoint, workers=1) as pool:
-            out = pool.run_trial(0, entries, watch, each_frame=True)
-        for idx, row in enumerate(out.watches_per_frame, start=1):
+    def _hit(per_frame: list[dict[str, int]]) -> int | None:
+        for idx, row in enumerate(per_frame, start=1):
             if row.get("goal") == goal_ram_value:
                 return idx
         return None
 
-    cand_finish = finish_frame_for(candidate_entries)
-    if cand_finish is None:
-        return WrOracleReport(
-            target_kind="nes_ram_goal",
-            goal_reached=False,
-            baseline_finish_frame=baseline_finish_frame,
-            candidate_finish_frame=None,
-            net_timesave_frames=None,
-            rta_window=[],
-            rta_window_width=0,
-            rta_tier="unreached",
-            passing_offsets=[],
-        )
-
-    pivot = trigger_frame_idx if trigger_frame_idx is not None else max(0, cand_finish - min(12, max(2, cand_finish // 3)))
-    pivot = max(0, min(pivot, max(0, len(candidate_entries) - 1)))
-
-    passing: list[int] = []
-    # Batch all jitter variants through worker pool for fast RTA sweep
-    variants: list[tuple[int, list[str]]] = []
-    for delta in range(-rta_radius, rta_radius + 1):
-        if delta == 0:
-            shifted = list(candidate_entries)
-        elif delta < 0:
-            cut = -delta
-            shifted = candidate_entries[: max(0, pivot - cut)] + candidate_entries[pivot:] + ["|........|"] * cut
-        else:
-            fill = candidate_entries[pivot - 1] if pivot > 0 else "|........|"
-            shifted = candidate_entries[:pivot] + [fill] * delta + candidate_entries[pivot:]
-        variants.append((delta, shifted))
-
-    with adapter.spawn_pool(checkpoint, workers=4, expected_trials=len(variants)) as pool:
-        outcomes = pool.run_batch(variants, watch, each_frame=True)
-    for out in outcomes:
-        hit = any(r.get("goal") == goal_ram_value for r in out.watches_per_frame)
-        if hit:
-            passing.append(out.trial_id)
-    passing.sort()
-
-    win = _longest_contiguous_zero_window(passing)
-    width = (win[1] - win[0] + 1) if win else 0
-    cold_ok: bool | None = None
-    cold_detail = ""
-    if verify_runs > 0:
-        ver = verify_chimera_cold(adapter, checkpoint.movie_prefix + candidate_entries, runs=verify_runs)
-        cold_ok = ver.passed
-        cold_detail = ver.detail
-
-    return WrOracleReport(
+    return _sweep_rta_window_nes(
+        adapter,
+        checkpoint,
+        candidate_entries=candidate_entries,
+        watches=watch,
+        hit_frame_fn=_hit,
         target_kind="nes_ram_goal",
-        goal_reached=True,
         baseline_finish_frame=baseline_finish_frame,
-        candidate_finish_frame=cand_finish,
-        net_timesave_frames=baseline_finish_frame - cand_finish,
-        rta_window=win,
-        rta_window_width=width,
-        rta_tier=_classify_rta_width(width),
-        passing_offsets=passing,
-        cold_verified=cold_ok,
-        cold_detail=cold_detail,
+        trigger_frame_idx=trigger_frame_idx,
+        rta_radius=rta_radius,
+        verify_runs=verify_runs,
     )
 
 
@@ -271,65 +297,89 @@ def evaluate_wr_nes_room(
                 return idx
         return None
 
-    with adapter.spawn_pool(checkpoint, workers=1) as pool:
-        base_out = pool.run_trial(0, candidate_entries, watches, each_frame=True)
-    cand_finish = _hit_frame(base_out.watches_per_frame)
-    if cand_finish is None:
-        return WrOracleReport(
-            target_kind="nes_room_goal",
-            goal_reached=False,
-            baseline_finish_frame=baseline_finish_frame,
-            candidate_finish_frame=None,
-            net_timesave_frames=None,
-            rta_window=[],
-            rta_window_width=0,
-            rta_tier="unreached",
-            passing_offsets=[],
-        )
-
-    pivot = trigger_frame_idx if trigger_frame_idx is not None else max(0, cand_finish - min(12, max(2, cand_finish // 3)))
-    pivot = max(0, min(pivot, max(0, len(candidate_entries) - 1)))
-    variants: list[tuple[int, list[str]]] = []
-    for delta in range(-rta_radius, rta_radius + 1):
-        if delta == 0:
-            shifted = list(candidate_entries)
-        elif delta < 0:
-            cut = -delta
-            shifted = candidate_entries[: max(0, pivot - cut)] + candidate_entries[pivot:] + ["|........|"] * cut
-        else:
-            fill = candidate_entries[pivot - 1] if pivot > 0 else "|........|"
-            shifted = candidate_entries[:pivot] + [fill] * delta + candidate_entries[pivot:]
-        variants.append((delta, shifted))
-
-    passing: list[int] = []
-    with adapter.spawn_pool(checkpoint, workers=4, expected_trials=len(variants)) as pool:
-        outcomes = pool.run_batch(variants, watches, each_frame=True)
-    for out in outcomes:
-        if _hit_frame(out.watches_per_frame) is not None:
-            passing.append(out.trial_id)
-    passing.sort()
-
-    win = _longest_contiguous_zero_window(passing)
-    width = (win[1] - win[0] + 1) if win else 0
-    cold_ok: bool | None = None
-    cold_detail = ""
-    if verify_runs > 0:
-        ver = verify_chimera_cold(adapter, checkpoint.movie_prefix + candidate_entries, runs=verify_runs)
-        cold_ok = ver.passed
-        cold_detail = ver.detail
-
-    return WrOracleReport(
+    return _sweep_rta_window_nes(
+        adapter,
+        checkpoint,
+        candidate_entries=candidate_entries,
+        watches=watches,
+        hit_frame_fn=_hit_frame,
         target_kind="nes_room_goal",
-        goal_reached=True,
         baseline_finish_frame=baseline_finish_frame,
-        candidate_finish_frame=cand_finish,
-        net_timesave_frames=baseline_finish_frame - cand_finish,
-        rta_window=win,
-        rta_window_width=width,
-        rta_tier=_classify_rta_width(width),
-        passing_offsets=passing,
-        cold_verified=cold_ok,
-        cold_detail=cold_detail,
+        trigger_frame_idx=trigger_frame_idx,
+        rta_radius=rta_radius,
+        verify_runs=verify_runs,
+    )
+
+
+def evaluate_wr_nes_waypoint(
+    adapter: ChimeraAdapter,
+    checkpoint: Checkpoint,
+    *,
+    candidate_entries: list[str],
+    x_addr: int | None,
+    x_hi_addr: int | None,
+    y_addr: int | None,
+    target_span: int,
+    axis: str = "x",
+    direction: int = 0,
+    baseline_finish_frame: int,
+    trigger_frame_idx: int | None = None,
+    rta_radius: int = 8,
+    verify_runs: int = 0,
+) -> WrOracleReport:
+    """Measure Net Timesave and RTA forgiveness window for reaching a spatial milestone (`target_span` px)."""
+    from retrotas.adapters.chimera_client import normalize_nes_watch, read_nes_address_safe
+
+    watches: list[Any] = []
+    if x_addr is not None and (wx_w := normalize_nes_watch(x_addr, name="px_lo")) is not None:
+        watches.append(wx_w)
+    if x_hi_addr is not None and (wh_w := normalize_nes_watch(x_hi_addr, name="px_hi")) is not None:
+        watches.append(wh_w)
+    if y_addr is not None and y_addr != x_addr and (wy_w := normalize_nes_watch(y_addr, name="py")) is not None:
+        watches.append(wy_w)
+    if not watches:
+        raise ValueError("At least one spatial coordinate watch is required for waypoint evaluation")
+
+    need_wram = any((a is not None and a >= 0x2000) for a in (x_addr, x_hi_addr, y_addr))
+    wram = adapter.read_domains_at(checkpoint, None, domains=("WRAM",))[0].get("WRAM", b"") if need_wram else b""
+    start_lo = read_nes_address_safe(checkpoint.ram, x_addr, wram=wram) or 0 if x_addr is not None else 0
+    start_hi = read_nes_address_safe(checkpoint.ram, x_hi_addr, wram=wram) or 0 if x_hi_addr is not None else 0
+    start_wx = (start_hi << 8) | start_lo
+    start_py = read_nes_address_safe(checkpoint.ram, y_addr, wram=wram) or 0 if y_addr is not None else 0
+
+    def _hit_wp(per_frame: list[dict[str, int]]) -> int | None:
+        cum_x = 0
+        prev_x = start_wx
+        for idx, row in enumerate(per_frame, start=1):
+            lo = row.get("px_lo", 0)
+            hi = row.get("px_hi", 0) if x_hi_addr is not None else 0
+            cur_x = (hi << 8) | lo
+            if x_hi_addr is not None:
+                cum_x += cur_x - prev_x
+            else:
+                cum_x += ((cur_x - prev_x + 128) & 0xFF) - 128
+            prev_x = cur_x
+            cur_y = row.get("py", start_py)
+            if axis == "x" and x_addr is not None:
+                dist = (cum_x * direction) if direction in (-1, 1) else abs(cum_x)
+            else:
+                dy = cur_y - start_py
+                dist = (dy * direction) if direction in (-1, 1) else abs(dy)
+            if dist >= target_span:
+                return idx
+        return None
+
+    return _sweep_rta_window_nes(
+        adapter,
+        checkpoint,
+        candidate_entries=candidate_entries,
+        watches=watches,
+        hit_frame_fn=_hit_wp,
+        target_kind="nes_waypoint_goal",
+        baseline_finish_frame=baseline_finish_frame,
+        trigger_frame_idx=trigger_frame_idx,
+        rta_radius=rta_radius,
+        verify_runs=verify_runs,
     )
 
 

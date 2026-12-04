@@ -12,7 +12,7 @@ import math
 from pathlib import Path
 import random
 import struct
-from typing import Any
+from typing import Any, Sequence
 
 from retrotas.adapters.base import ProbeWatch
 from retrotas.adapters.chimera_client import (
@@ -376,7 +376,7 @@ class ControllerApi:
         # Frame-0 baseline watch state for scene/stagnation/reset monitors
         self._init_row = self._read_frame0_watches()
         self._prev_row = dict(self._init_row)
-        self._last_sig = self._progress_signature(self._init_row)
+        self._last_sig = self._stagnation_signature(self._init_row)
         self._stagnant_run = 0
         self._prog_ever_changed = False
         self._oam_ever_visible = self._is_oam0_visible(self._init_row)
@@ -486,6 +486,14 @@ class ControllerApi:
         progs = tuple(row.get(n, 0) for n in self._meta["progs"])
         if progs:
             return rooms + progs + (row.get("oam0", 0), row.get("oam1", 0))
+        return rooms + (row.get("oam0", 0), row.get("oam1", 0))
+
+    def _stagnation_signature(self, row: dict[str, int]) -> tuple[int, ...]:
+        rooms = tuple(row.get(n, 0) for n in self._meta["rooms"])
+        progs = tuple(row.get(n, 0) for n in self._meta["progs"])
+        if progs:
+            # Ignore noisy enemy/HUD OAM slots when explicit X/Y progress watches exist
+            return rooms + progs
         return rooms + (row.get("oam0", 0), row.get("oam1", 0))
 
     @staticmethod
@@ -689,15 +697,16 @@ class ControllerApi:
                     self._pending_quiet_run = 0
 
         # 4. Stagnation check
-        if cur_sig == self._last_sig:
+        stag_sig = self._stagnation_signature(row)
+        if stag_sig == self._last_sig:
             self._stagnant_run += 1
         else:
             self._stagnant_run = 0
-            self._last_sig = cur_sig
+            self._last_sig = stag_sig
         if self._stagnant_run >= self._cfg.stagnation_frames:
             return self._trigger_wake(
                 "stagnation",
-                {"stagnant_frames": self._stagnant_run, "signature": list(cur_sig)},
+                {"stagnant_frames": self._stagnant_run, "signature": list(stag_sig)},
                 local_k,
             )
 
@@ -933,6 +942,9 @@ class AutoresearchConfig:
     export_fm2_path: Path | None = None
     cache_dir: Path | None = None
     use_cache: bool = True
+    scene_transitions: tuple[int, ...] = ()
+    extra_macros: Sequence[Sequence[str]] = ()
+    optimize_waypoints: bool = True
 
 
 def _clean_socd_list(entries: list[str], allow_socd: bool) -> list[str]:
@@ -948,11 +960,19 @@ def run_autoresearch_segments(
     cfg: AutoresearchConfig | None = None,
 ) -> dict[str, Any]:
     """Run stitched segmented AutoPILOT + keep/discard AutoResearch WR optimization with 10/10 cold check and .fm2 export."""
-    from retrotas.analysis.ram_tracker import RoomSegment, auto_reach_gameplay, segment_nes_movie_rooms
+    from retrotas.analysis.ram_tracker import (
+        RoomSegment,
+        WaypointSegment,
+        auto_reach_gameplay,
+        refine_ram_map_from_timeline,
+        segment_nes_movie_rooms,
+        segment_nes_movie_waypoints,
+    )
     from retrotas.fuzz.hunter import (
         PlaythroughHuntConfig,
         _generate_route_opt_variants,
         _optimize_room_route,
+        _optimize_waypoint_route,
     )
     from retrotas.probes.oracles import DiscoveryReport, build_discovery_report, WrOracleReport
 
@@ -1015,6 +1035,12 @@ def run_autoresearch_segments(
         movie_entries=tail_rows[:160],
         ram_timeline=timeline if len(timeline) >= 32 else None,
     )
+    if not acfg.room_addrs and len(timeline) >= 32:
+        ram_map = refine_ram_map_from_timeline(
+            ram_map,
+            timeline,
+            scene_transitions=set(acfg.scene_transitions) if acfg.scene_transitions else None,
+        )
     if acfg.ram_x_addr is not None or acfg.ram_y_addr is not None or acfg.room_addrs:
         ram_map = NesRamMap(
             controller_addr=ram_map.controller_addr,
@@ -1039,186 +1065,290 @@ def run_autoresearch_segments(
     kept_count = 0
     discarded_count = 0
 
+    def _apply_segment_decision(
+        *,
+        seg_index: int,
+        seg_label: str,
+        room_list: list[int],
+        next_room_list: list[int] | None,
+        target_kind: str,
+        seg_key: str,
+        seg_raw: list[str],
+        seg_movie: list[str],
+        all_variants: list[tuple[str, list[str]]],
+        disc: DiscoveryReport | None,
+        rmeta: dict[str, Any],
+    ) -> None:
+        nonlocal cur_ckpt, total_timesave, kept_count, discarded_count
+        base_finish = int(rmeta.get("baseline_finish", len(seg_raw)))
+        cand_entries: list[str] = list(rmeta.get("candidate_entries", []))
+        cand_finish = int(rmeta.get("candidate_finish", base_finish))
+        rta_win = list(rmeta.get("rta_window", []))
+        rta_width = int(rmeta.get("rta_width", (rta_win[1] - rta_win[0] + 1) if len(rta_win) == 2 else 0))
+        timesave = base_finish - cand_finish if cand_entries else 0
+        socd_hit = any(has_socd_conflict(line) for line in cand_entries)
+        cold_ok = bool(rmeta.get("cold_verified", False))
+
+        if (
+            disc is not None
+            and cand_entries
+            and timesave >= acfg.min_timesave
+            and rta_width >= acfg.min_rta_width
+            and not socd_hit
+            and cold_ok
+        ):
+            kept_prefix.extend(cand_entries[:cand_finish])
+            cur_ckpt = adapter.advance_checkpoint(cur_ckpt, cand_entries[:cand_finish])
+            temp_ckpts.append(cur_ckpt)
+            total_timesave += timesave
+            kept_count += 1
+            wr_obj = WrOracleReport(
+                target_kind=target_kind,
+                goal_reached=True,
+                baseline_finish_frame=base_finish,
+                candidate_finish_frame=cand_finish,
+                net_timesave_frames=timesave,
+                rta_window=rta_win,
+                rta_window_width=rta_width,
+                rta_tier=str(rmeta.get("rta_tier", "")),
+                passing_offsets=[],
+                cold_verified=True,
+                cold_detail=disc.cold_detail,
+            )
+            disc_k = build_discovery_report(
+                flaw=None,
+                candidate_entries=cand_entries[:cand_finish],
+                ace_report=None,
+                wr_report=wr_obj,
+                progress_res=None,
+                cold_verified=True,
+                cold_detail=disc.cold_detail,
+                ram_diffs_sample=[f"autoresearch kept seg {seg_index} ({seg_label}): +{timesave}f"],
+            )
+            disc_k.evidence["strategy"] = rmeta.get("strategy")
+            disc_k.evidence["socd_used"] = False
+            kept_discoveries.append(disc_k)
+            log_item: dict[str, Any] = {
+                "segment_index": seg_index,
+                "room": room_list,
+                "segment_label": seg_label,
+                "decision": "keep",
+                "strategy": rmeta.get("strategy"),
+                "baseline_finish": base_finish,
+                "candidate_finish": cand_finish,
+                "timesave_frames": timesave,
+                "cumulative_timesave": total_timesave,
+                "rta_window": rta_win,
+                "rta_width": rta_width,
+                "socd_used": False,
+                "cold_verified": True,
+                "cold_detail": disc.cold_detail,
+            }
+            if next_room_list is not None:
+                log_item["next_room"] = next_room_list
+            autoresearch_log.append(log_item)
+            if cache is not None:
+                cache.record_keep(log_item)
+            return
+
+        discarded_count += 1
+        reason = "no_timesave"
+        if socd_hit:
+            reason = "socd_rejected"
+        elif timesave >= acfg.min_timesave and rta_width < acfg.min_rta_width:
+            reason = "rta_too_narrow"
+        elif timesave >= acfg.min_timesave and not cold_ok:
+            reason = "cold_verify_failed"
+        seg_keep = seg_raw if seg_raw else seg_movie[:base_finish]
+        kept_prefix.extend(seg_keep)
+        cur_ckpt = adapter.advance_checkpoint(cur_ckpt, seg_keep)
+        temp_ckpts.append(cur_ckpt)
+        if cache is not None and reason == "no_timesave":
+            for tag, _ in all_variants[:6]:
+                cache.mark_muted(seg_key, tag)
+        autoresearch_log.append(
+            {
+                "segment_index": seg_index,
+                "room": room_list,
+                "segment_label": seg_label,
+                "decision": "discard",
+                "reason": reason,
+                "timesave_frames": max(0, timesave),
+                "rta_width": rta_width,
+                "cumulative_timesave": total_timesave,
+            }
+        )
+
     try:
         segments = segment_nes_movie_rooms(timeline, ram_map.room_addrs, offset_frame=0, min_duration=16)
-        if not segments and tail_rows:
-            segments = [
-                RoomSegment(
-                    segment_index=0,
-                    room_tuple=(),
-                    next_room_tuple=None,
-                    start_frame=0,
-                    exit_frame=len(tail_rows) - 1,
-                    duration_frames=max(1, len(tail_rows) - 1),
-                )
-            ]
-        chosen = segments[: acfg.max_segments]
+        waypoints: list[WaypointSegment] = []
+        if acfg.optimize_waypoints and (not ram_map.room_addrs or len(segments) <= 1):
+            waypoints = segment_nes_movie_waypoints(
+                timeline,
+                ram_map,
+                scene_transitions=set(acfg.scene_transitions) if acfg.scene_transitions else None,
+                offset_frame=0,
+                min_duration=16,
+                step_px=96,
+                min_progress_px=32,
+            )
 
         last_end = 0
-        for idx, seg in enumerate(chosen):
-            if seg.start_frame > last_end:
-                gap = _clean_socd_list(tail_rows[last_end : seg.start_frame], acfg.allow_socd)
-                kept_prefix.extend(gap)
-                cur_ckpt = adapter.advance_checkpoint(cur_ckpt, gap)
-                temp_ckpts.append(cur_ckpt)
+        if waypoints and (not ram_map.room_addrs or len(segments) <= 1):
+            for idx, wp in enumerate(waypoints[: acfg.max_segments]):
+                if wp.start_frame > last_end:
+                    gap = _clean_socd_list(tail_rows[last_end : wp.start_frame], acfg.allow_socd)
+                    kept_prefix.extend(gap)
+                    cur_ckpt = adapter.advance_checkpoint(cur_ckpt, gap)
+                    temp_ckpts.append(cur_ckpt)
 
-            seg_slice_end = min(len(tail_rows), seg.exit_frame + 12)
-            seg_movie = _clean_socd_list(tail_rows[seg.start_frame : seg_slice_end], acfg.allow_socd)
-            seg_raw = _clean_socd_list(tail_rows[seg.start_frame : seg.exit_frame], acfg.allow_socd)
-            seg_key = f"{seg.room_tuple}->{seg.next_room_tuple}"
-            muted = cache.muted_for(seg_key) if cache is not None else set()
-
-            if seg.next_room_tuple is None or not ram_map.room_addrs:
-                seg_keep = seg_movie if idx == len(chosen) - 1 else seg_raw
-                kept_prefix.extend(seg_keep)
-                cur_ckpt = adapter.advance_checkpoint(cur_ckpt, seg_keep)
-                temp_ckpts.append(cur_ckpt)
-                autoresearch_log.append(
-                    {
-                        "segment_index": seg.segment_index,
-                        "room": list(seg.room_tuple),
-                        "decision": "discard",
-                        "reason": "terminal_or_no_room_vars",
-                        "timesave_frames": 0,
-                        "cumulative_timesave": total_timesave,
-                    }
+                seg_slice_end = min(len(tail_rows), wp.exit_frame + 12)
+                seg_movie = _clean_socd_list(tail_rows[wp.start_frame : seg_slice_end], acfg.allow_socd)
+                seg_raw = _clean_socd_list(tail_rows[wp.start_frame : wp.exit_frame], acfg.allow_socd)
+                seg_key = f"wp_{wp.segment_index}_{wp.target_kind}_{wp.target_span}"
+                muted = cache.muted_for(seg_key) if cache is not None else set()
+                all_variants = _generate_route_opt_variants(
+                    seg_movie,
+                    allow_socd=acfg.allow_socd,
+                    allowed_buttons=acfg.allowed_buttons & 0xF3,
+                    rng=rng,
+                    max_variants=acfg.route_variants,
+                    skip_tags=muted if len(muted) < acfg.route_variants else None,
+                    extra_macros=acfg.extra_macros,
                 )
-                discarded_count += 1
-                last_end = len(tail_rows) if idx == len(chosen) - 1 else seg.exit_frame
-                continue
+                pcfg = PlaythroughHuntConfig(
+                    start_frame=start_f,
+                    allow_socd=acfg.allow_socd,
+                    route_variants=acfg.route_variants,
+                    flaw_trials=acfg.flaw_trials,
+                    workers=acfg.workers,
+                    seed=acfg.seed + idx,
+                    allowed_buttons=acfg.allowed_buttons,
+                    verify_runs=acfg.verify_runs,
+                )
+                disc, rmeta = _optimize_waypoint_route(
+                    adapter,
+                    cur_ckpt,
+                    wp,
+                    seg_movie,
+                    ram_map,
+                    pcfg,
+                    rng,
+                    skip_tags=muted if all_variants else None,
+                    extra_macros=acfg.extra_macros,
+                )
+                _apply_segment_decision(
+                    seg_index=wp.segment_index,
+                    seg_label=f"{wp.target_kind}:{wp.target_span}px",
+                    room_list=[],
+                    next_room_list=None,
+                    target_kind="nes_waypoint_goal",
+                    seg_key=seg_key,
+                    seg_raw=seg_raw,
+                    seg_movie=seg_movie,
+                    all_variants=all_variants,
+                    disc=disc,
+                    rmeta=rmeta,
+                )
+                last_end = wp.exit_frame
+        else:
+            if not segments and tail_rows:
+                segments = [
+                    RoomSegment(
+                        segment_index=0,
+                        room_tuple=(),
+                        next_room_tuple=None,
+                        start_frame=0,
+                        exit_frame=len(tail_rows) - 1,
+                        duration_frames=max(1, len(tail_rows) - 1),
+                    )
+                ]
+            chosen = segments[: acfg.max_segments]
 
-            later_rooms = {s.room_tuple for s in chosen[idx + 1 :]} | (
-                {s.next_room_tuple for s in chosen[idx + 1 :] if s.next_room_tuple is not None}
-            )
-            earlier_rooms = {s.room_tuple for s in chosen[:idx]}
+            for idx, seg in enumerate(chosen):
+                if seg.start_frame > last_end:
+                    gap = _clean_socd_list(tail_rows[last_end : seg.start_frame], acfg.allow_socd)
+                    kept_prefix.extend(gap)
+                    cur_ckpt = adapter.advance_checkpoint(cur_ckpt, gap)
+                    temp_ckpts.append(cur_ckpt)
 
-            all_variants = _generate_route_opt_variants(
-                seg_movie,
-                allow_socd=acfg.allow_socd,
-                allowed_buttons=acfg.allowed_buttons & 0xF3,
-                rng=rng,
-                max_variants=acfg.route_variants,
-                skip_tags=muted if len(muted) < acfg.route_variants else None,
-            )
+                seg_slice_end = min(len(tail_rows), seg.exit_frame + 12)
+                seg_movie = _clean_socd_list(tail_rows[seg.start_frame : seg_slice_end], acfg.allow_socd)
+                seg_raw = _clean_socd_list(tail_rows[seg.start_frame : seg.exit_frame], acfg.allow_socd)
+                seg_key = f"{seg.room_tuple}->{seg.next_room_tuple}"
+                muted = cache.muted_for(seg_key) if cache is not None else set()
 
-            pcfg = PlaythroughHuntConfig(
-                start_frame=start_f,
-                allow_socd=acfg.allow_socd,
-                route_variants=acfg.route_variants,
-                flaw_trials=acfg.flaw_trials,
-                workers=acfg.workers,
-                seed=acfg.seed + idx,
-                allowed_buttons=acfg.allowed_buttons,
-                verify_runs=acfg.verify_runs,
-            )
-            disc, rmeta = _optimize_room_route(
-                adapter,
-                cur_ckpt,
-                seg,
-                seg_movie,
-                ram_map,
-                later_rooms,
-                earlier_rooms,
-                pcfg,
-                rng,
-                skip_tags=muted if all_variants else None,
-            )
+                if seg.next_room_tuple is None or not ram_map.room_addrs:
+                    seg_keep = seg_movie if idx == len(chosen) - 1 else seg_raw
+                    kept_prefix.extend(seg_keep)
+                    cur_ckpt = adapter.advance_checkpoint(cur_ckpt, seg_keep)
+                    temp_ckpts.append(cur_ckpt)
+                    autoresearch_log.append(
+                        {
+                            "segment_index": seg.segment_index,
+                            "room": list(seg.room_tuple),
+                            "decision": "discard",
+                            "reason": "terminal_or_no_room_vars",
+                            "timesave_frames": 0,
+                            "cumulative_timesave": total_timesave,
+                        }
+                    )
+                    discarded_count += 1
+                    last_end = len(tail_rows) if idx == len(chosen) - 1 else seg.exit_frame
+                    continue
 
-            base_finish = int(rmeta.get("baseline_finish", len(seg_raw)))
-            cand_entries: list[str] = list(rmeta.get("candidate_entries", []))
-            cand_finish = int(rmeta.get("candidate_finish", base_finish))
-            rta_win = list(rmeta.get("rta_window", []))
-            rta_width = int(rmeta.get("rta_width", (rta_win[1] - rta_win[0] + 1) if len(rta_win) == 2 else 0))
-            timesave = base_finish - cand_finish if cand_entries else 0
-            socd_hit = any(has_socd_conflict(line) for line in cand_entries)
-            cold_ok = bool(rmeta.get("cold_verified", False))
+                later_rooms = {s.room_tuple for s in chosen[idx + 1 :]} | (
+                    {s.next_room_tuple for s in chosen[idx + 1 :] if s.next_room_tuple is not None}
+                )
+                earlier_rooms = {s.room_tuple for s in chosen[:idx]}
 
-            if (
-                disc is not None
-                and cand_entries
-                and timesave >= acfg.min_timesave
-                and rta_width >= acfg.min_rta_width
-                and not socd_hit
-                and cold_ok
-            ):
-                kept_prefix.extend(cand_entries[:cand_finish])
-                cur_ckpt = adapter.advance_checkpoint(cur_ckpt, cand_entries[:cand_finish])
-                temp_ckpts.append(cur_ckpt)
-                total_timesave += timesave
-                kept_count += 1
-                wr_obj = WrOracleReport(
+                all_variants = _generate_route_opt_variants(
+                    seg_movie,
+                    allow_socd=acfg.allow_socd,
+                    allowed_buttons=acfg.allowed_buttons & 0xF3,
+                    rng=rng,
+                    max_variants=acfg.route_variants,
+                    skip_tags=muted if len(muted) < acfg.route_variants else None,
+                    extra_macros=acfg.extra_macros,
+                )
+
+                pcfg = PlaythroughHuntConfig(
+                    start_frame=start_f,
+                    allow_socd=acfg.allow_socd,
+                    route_variants=acfg.route_variants,
+                    flaw_trials=acfg.flaw_trials,
+                    workers=acfg.workers,
+                    seed=acfg.seed + idx,
+                    allowed_buttons=acfg.allowed_buttons,
+                    verify_runs=acfg.verify_runs,
+                )
+                disc, rmeta = _optimize_room_route(
+                    adapter,
+                    cur_ckpt,
+                    seg,
+                    seg_movie,
+                    ram_map,
+                    later_rooms,
+                    earlier_rooms,
+                    pcfg,
+                    rng,
+                    skip_tags=muted if all_variants else None,
+                    extra_macros=acfg.extra_macros,
+                )
+                _apply_segment_decision(
+                    seg_index=seg.segment_index,
+                    seg_label=f"{seg.room_tuple}->{seg.next_room_tuple}",
+                    room_list=list(seg.room_tuple),
+                    next_room_list=list(seg.next_room_tuple),
                     target_kind="nes_room_goal",
-                    goal_reached=True,
-                    baseline_finish_frame=base_finish,
-                    candidate_finish_frame=cand_finish,
-                    net_timesave_frames=timesave,
-                    rta_window=rta_win,
-                    rta_window_width=rta_width,
-                    rta_tier=str(rmeta.get("rta_tier", "")),
-                    passing_offsets=[],
-                    cold_verified=True,
-                    cold_detail=disc.cold_detail,
+                    seg_key=seg_key,
+                    seg_raw=seg_raw,
+                    seg_movie=seg_movie,
+                    all_variants=all_variants,
+                    disc=disc,
+                    rmeta=rmeta,
                 )
-                disc_k = build_discovery_report(
-                    flaw=None,
-                    candidate_entries=cand_entries[:cand_finish],
-                    ace_report=None,
-                    wr_report=wr_obj,
-                    progress_res=None,
-                    cold_verified=True,
-                    cold_detail=disc.cold_detail,
-                    ram_diffs_sample=[f"autoresearch kept seg {seg.segment_index}: {seg.room_tuple} -> +{timesave}f"],
-                )
-                disc_k.evidence["strategy"] = rmeta.get("strategy")
-                disc_k.evidence["socd_used"] = False
-                kept_discoveries.append(disc_k)
-                log_item = {
-                    "segment_index": seg.segment_index,
-                    "room": list(seg.room_tuple),
-                    "next_room": list(seg.next_room_tuple),
-                    "decision": "keep",
-                    "strategy": rmeta.get("strategy"),
-                    "baseline_finish": base_finish,
-                    "candidate_finish": cand_finish,
-                    "timesave_frames": timesave,
-                    "cumulative_timesave": total_timesave,
-                    "rta_window": rta_win,
-                    "rta_width": rta_width,
-                    "socd_used": False,
-                    "cold_verified": True,
-                    "cold_detail": disc.cold_detail,
-                }
-                autoresearch_log.append(log_item)
-                if cache is not None:
-                    cache.record_keep(log_item)
-            else:
-                discarded_count += 1
-                reason = "no_timesave"
-                if socd_hit:
-                    reason = "socd_rejected"
-                elif timesave >= acfg.min_timesave and rta_width < acfg.min_rta_width:
-                    reason = "rta_too_narrow"
-                elif timesave >= acfg.min_timesave and not cold_ok:
-                    reason = "cold_verify_failed"
-                seg_keep = seg_raw if seg_raw else seg_movie[:base_finish]
-                kept_prefix.extend(seg_keep)
-                cur_ckpt = adapter.advance_checkpoint(cur_ckpt, seg_keep)
-                temp_ckpts.append(cur_ckpt)
-                if cache is not None and reason == "no_timesave":
-                    for tag, _ in all_variants[:6]:
-                        cache.mark_muted(seg_key, tag)
-                autoresearch_log.append(
-                    {
-                        "segment_index": seg.segment_index,
-                        "room": list(seg.room_tuple),
-                        "decision": "discard",
-                        "reason": reason,
-                        "timesave_frames": max(0, timesave),
-                        "rta_width": rta_width,
-                        "cumulative_timesave": total_timesave,
-                    }
-                )
-            last_end = seg.exit_frame
+                last_end = seg.exit_frame
 
         if last_end < len(tail_rows):
             kept_prefix.extend(_clean_socd_list(tail_rows[last_end:], acfg.allow_socd))
@@ -1279,6 +1409,7 @@ class FullLevelAutopilotResult:
     events: list[dict[str, Any]]
     seed_entries_offsets: list[int]
     final_ram: bytes
+    scene_transitions: tuple[int, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -1295,6 +1426,7 @@ class FullLevelAutopilotResult:
             "wake_reason": self.wake_reason,
             "events": self.events,
             "seed_entries_offsets": self.seed_entries_offsets,
+            "scene_transitions": list(self.scene_transitions),
         }
 
 
@@ -1305,9 +1437,10 @@ def build_universal_explorer_code(
     max_steps: int = 120,
     reverse_bias: bool = False,
 ) -> str:
-    """Build deterministic universal closed-loop Python controller navigating ledges, rooms, and obstacles."""
+    """Build deterministic universal closed-loop Python controller navigating ledges, rooms, doors, and obstacles."""
     x_lo = ram_map.player_x_addr
     x_hi = ram_map.player_x_hi_addr
+    y_lo = ram_map.player_y_addr
     room_addrs = tuple(int(a) for a in ram_map.room_addrs[:4])
     fwd = "L" if reverse_bias else "R"
     rev = "R" if reverse_bias else "L"
@@ -1315,6 +1448,7 @@ def build_universal_explorer_code(
     return (
         f"_X_LO = {x_lo!r}\n"
         f"_X_HI = {x_hi!r}\n"
+        f"_Y_LO = {y_lo!r}\n"
         f"_ROOMS = {room_addrs!r}\n"
         f"_FWD = {fwd!r}\n"
         f"_REV = {rev!r}\n"
@@ -1328,11 +1462,20 @@ def build_universal_explorer_code(
         "    hi = api.ram(_X_HI) if _X_HI is not None else 0\n"
         "    return (hi << 8) | lo\n"
         "\n"
+        "def _read_py(api):\n"
+        "    return api.ram(_Y_LO) if _Y_LO is not None else 0\n"
+        "\n"
         "def _read_room(api):\n"
         "    return tuple(api.ram(a) for a in _ROOMS)\n"
         "\n"
         "def run(api):\n"
         "    stuck = 0\n"
+        "    osc_cnt = 0\n"
+        "    rel_x = 0\n"
+        "    origin_y = _read_py(api)\n"
+        "    best_rel = 0\n"
+        "    best_y_span = 0\n"
+        "    best_room = _read_room(api)\n"
         "    for step in range(_MAX_STEPS):\n"
         "        x0 = _read_wx(api)\n"
         "        rm0 = _read_room(api)\n"
@@ -1348,28 +1491,49 @@ def build_universal_explorer_code(
         "                if api.act(_FWD, 14): return\n"
         "                if api.act('A+' + _FWD, 14): return\n"
         "        elif stuck == 1:\n"
-        "            if api.act('A+B+' + _FWD, 22): return\n"
+        "            if api.act('A+B+' + _FWD, 24): return\n"
         "            if api.act(_FWD, 10): return\n"
         "            if api.act('B+' + _FWD, 12): return\n"
         "        elif stuck == 2:\n"
-        "            if api.act('B+' + _REV, 12): return\n"
-        "            if api.act('B+' + _FWD, 16): return\n"
-        "            if api.act('A+B+' + _FWD, 20): return\n"
-        "        elif stuck == 3:\n"
-        "            if api.act('U', 12): return\n"
+        "            # Door / ladder / crouch-slot probe\n"
+        "            if api.act('U+' + _FWD, 12): return\n"
+        "            if api.act('U', 8): return\n"
         "            if api.act('D', 10): return\n"
-        "            if api.act('B+' + _REV, 18): return\n"
-        "            if api.act('A+B+' + _REV, 16): return\n"
+        "            if api.act('A', 6): return\n"
+        "        elif stuck == 3:\n"
+        "            # Backup run-up and long jump\n"
+        "            if api.act('B+' + _REV, 16): return\n"
+        "            if api.act('B+' + _FWD, 18): return\n"
+        "            if api.act('A+B+' + _FWD, 22): return\n"
         "        else:\n"
-        "            if api.act('U+' + _FWD, 14): return\n"
+        "            if api.act('U+' + _REV, 14): return\n"
         "            if api.act('D+' + _FWD, 12): return\n"
         "            if api.act('B+' + _REV, 14): return\n"
         "        x1 = _read_wx(api)\n"
+        "        y1 = _read_py(api)\n"
         "        rm1 = _read_room(api)\n"
-        "        if rm1 != rm0 or abs(x1 - x0) >= 4:\n"
+        "        step_dx = (x1 - x0) if _X_HI is not None else (((x1 - x0 + 128) & 0xFF) - 128)\n"
+        "        rel_x += step_dx\n"
+        "        y_span = abs(y1 - origin_y)\n"
+        "        if rm1 != rm0 or rm1 != best_room:\n"
+        "            best_room = rm1\n"
+        "            rel_x = 0\n"
+        "            origin_y = y1\n"
+        "            best_rel = 0\n"
+        "            best_y_span = 0\n"
         "            stuck = 0\n"
+        "            osc_cnt = 0\n"
+        "        elif abs(rel_x) >= best_rel + 4 or y_span >= best_y_span + 16:\n"
+        "            best_rel = max(best_rel, abs(rel_x))\n"
+        "            best_y_span = max(best_y_span, y_span)\n"
+        "            stuck = 0\n"
+        "            osc_cnt = 0\n"
         "        else:\n"
         "            stuck += 1\n"
+        "            osc_cnt += 1\n"
+        "            if osc_cnt >= 4:\n"
+        "                api.request_handoff('obstacle_oscillation')\n"
+        "                return\n"
     )
 
 
@@ -1439,6 +1603,16 @@ def run_full_level_autopilot(
     max_segments = 48
     rapid_scene_streak = 0
     cooldown_no_scene_segs = 0
+    scene_frames: list[int] = []
+
+    def _ciram_digest(c_bytes: bytes) -> int:
+        # Coarse nametable signature matching Go-Explore ciram_sig sense for overworld/door detection
+        if len(c_bytes) < 960:
+            return 0
+        h = 2166136261
+        for b in c_bytes[:960:8]:
+            h = ((h ^ int(b)) * 16777619) & 0xFFFFFFFF
+        return h
 
     try:
         while len(collected) < horizon_budget and segments_run < max_segments:
@@ -1517,6 +1691,7 @@ def run_full_level_autopilot(
 
             if ctrl.wake_reason == "scene_change":
                 scene_changes += 1
+                scene_frames.append(len(collected))
                 consecutive_unbridged = 0
                 c_diffs = int(ctrl.wake_details.get("ciram_diffs", 0))
                 if len(seg_entries) <= 12 and c_diffs < 4:
@@ -1529,12 +1704,15 @@ def run_full_level_autopilot(
                 continue
             rapid_scene_streak = 0
 
-            if ctrl.wake_reason == "stagnation":
+            if ctrl.wake_reason in ("stagnation", "handoff"):
                 stalls_encountered += 1
                 spot = (cur_room, cur_wx // 16)
                 rem_after = horizon_budget - len(collected)
                 if spot not in bridged_spots and go_explore_burst_waves > 0 and rem_after >= 16:
                     bridged_spots.add(spot)
+                    cur_ciram = _ciram_digest(
+                        adapter.read_domains_at(cur_ckpt, None, domains=("CIRAM (nametables)",))[0].get("CIRAM (nametables)", b"")
+                    )
                     ge_res = run_go_explore_nes(
                         adapter,
                         cur_ckpt,
@@ -1557,6 +1735,14 @@ def run_full_level_autopilot(
                     best_delta = ge_res.furthest_path[ckpt_pfx_n : ckpt_pfx_n + rem_after]
                     new_room = tuple(int(v) for v in ge_res.furthest_cell.get("room", ()))
                     new_wx = int(ge_res.furthest_cell.get("world_x", cur_wx))
+                    new_ciram = cur_ciram
+                    if best_delta:
+                        post_ciram = _ciram_digest(
+                            adapter.read_domains_at(cur_ckpt, best_delta, domains=("CIRAM (nametables)",))[0].get(
+                                "CIRAM (nametables)", b""
+                            )
+                        )
+                        new_ciram = post_ciram
                     for d in ge_res.discoveries:
                         if d.room != cur_room and len(d.entries) > ckpt_pfx_n:
                             cand_d = d.entries[ckpt_pfx_n : ckpt_pfx_n + rem_after]
@@ -1565,10 +1751,16 @@ def run_full_level_autopilot(
                                 new_room = d.room
                                 new_wx = d.world_x
                                 break
-                    progressed = bool(best_delta and (new_room != cur_room or abs(new_wx - cur_wx) >= 16))
+                    progressed = bool(
+                        best_delta
+                        and (new_room != cur_room or abs(new_wx - cur_wx) >= 16 or (cur_ciram != 0 and new_ciram != cur_ciram))
+                    )
                     if progressed:
                         stalls_bridged += 1
                         consecutive_unbridged = 0
+                        if cur_ciram != 0 and new_ciram != cur_ciram:
+                            scene_changes += 1
+                            scene_frames.append(len(collected) + len(best_delta))
                         collected.extend(best_delta)
                         cur_ckpt = adapter.advance_checkpoint(cur_ckpt, best_delta)
                         temp_ckpts.append(cur_ckpt)
@@ -1635,7 +1827,373 @@ def run_full_level_autopilot(
             events=events,
             seed_entries_offsets=seed_offsets,
             final_ram=cur_ckpt.ram,
+            scene_transitions=tuple(sorted(set(scene_frames))),
         )
     finally:
         for tc in temp_ckpts:
             tc.close()
+
+
+@dataclass
+class Phase4eCampaignConfig:
+    """Configuration for closed-loop AutoPILOT -> Concolic v2 -> Go-Explore -> AutoResearch -> .fm2 chaining."""
+
+    max_intro_frames: int = 1800
+    autopilot_frames: int = 2400
+    segment_max_frames: int = 400
+    go_explore_waves: int = 100
+    go_explore_cells_per_wave: int = 4
+    go_explore_trials_per_cell: int = 24
+    go_explore_horizon: int = 24
+    autoresearch_max_segments: int = 12
+    autoresearch_route_variants: int = 32
+    min_timesave: int = 1
+    min_rta_width: int = 2
+    workers: int = 8
+    verify_runs: int = 10
+    allow_socd: bool = False
+    allowed_buttons: int = 0xF3
+    save_memory: bool = True
+    export_fm2_path: Path | None = None
+    cycle_accurate_check: bool = True
+    mesen_bin: Path | str | None = None
+    seed: int = 20261204
+
+
+@dataclass
+class Phase4eCampaignResult:
+    """Full end-to-end report with honest cold proof and cycle-accurate status."""
+
+    intro_frames: int
+    intro_fallback: bool
+    ram_map: dict[str, Any]
+    autopilot: dict[str, Any]
+    concolic_targets_solved: int
+    concolic_flips: list[dict[str, Any]]
+    go_explore_cells: int
+    go_explore_frames_emulated: int
+    go_explore_emu_fps: float
+    go_explore_verified_anomalies: list[dict[str, Any]]
+    go_explore_local_shortcuts: int
+    autoresearch_segments: int
+    autoresearch_kept: int
+    autoresearch_timesave_frames: int
+    autoresearch_log: list[dict[str, Any]]
+    stitched_frames: int
+    full_cold_verified: bool | None
+    full_cold_detail: str
+    socd_used: bool
+    cycle_accurate_check: dict[str, Any]
+    fm2_path: str | None
+    elapsed_sec: float
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def run_phase4e_campaign(
+    adapter: ChimeraAdapter,
+    cfg: Phase4eCampaignConfig | None = None,
+) -> Phase4eCampaignResult:
+    """Execute end-to-end closed-loop NES campaign connecting AutoPILOT, Concolic Z3 v2, Go-Explore, and AutoResearch."""
+    import time
+
+    from retrotas.analysis.concolic_z3 import solve_concolic_branch_flip
+    from retrotas.analysis.disasm6502 import disassemble_all_banks
+    from retrotas.analysis.ram_tracker import auto_reach_gameplay_with_status, refine_ram_map_from_timeline
+    from retrotas.analysis.static_flaws import scan_static_flaws
+    from retrotas.fuzz.go_explore import (
+        GoExploreConfig,
+        build_go_explore_seeds_from_entries,
+        run_go_explore_nes,
+    )
+    from retrotas.fuzz.hunter import _find_reachable_flaws_in_window, _ram_map_to_known_vars, probe_wall_barriers
+    from retrotas.probes.detectors import WallBarrier
+    from retrotas.verify.mesen_cross_check import verify_nes_with_mesen2
+    from retrotas.verify.verifier import verify_chimera_cold
+
+    t0 = time.perf_counter()
+    ccfg = cfg or Phase4eCampaignConfig()
+    intro = auto_reach_gameplay_with_status(adapter, max_intro_frames=ccfg.max_intro_frames)
+    ckpt0 = adapter.create_checkpoint(intro.movie_lines, intro.frame, diskless=True)
+    seeds: list[Checkpoint] = []
+
+    try:
+        rollout = (["|.......R|"] * 24) + (["|A......R|"] * 8) + (["|.B.....R|"] * 24) + (["|A......R|"] * 8)
+        tl_init = adapter.capture_full_ram_timeline(ckpt0, rollout)
+        ram_map_init = auto_discover_nes_ram(adapter, ckpt0, movie_entries=rollout, ram_timeline=tl_init)
+        bmap0, _, _, _ = adapter.run_pc_probe(ckpt0, rollout)
+
+        ap_res = run_full_level_autopilot(
+            adapter,
+            ckpt0,
+            ram_map_init,
+            max_frames=ccfg.autopilot_frames,
+            segment_max_frames=ccfg.segment_max_frames,
+            stagnation_frames=72,
+            go_explore_burst_waves=6,
+            go_explore_horizon=ccfg.go_explore_horizon,
+            workers=ccfg.workers,
+            allow_socd=ccfg.allow_socd,
+            allowed_buttons=ccfg.allowed_buttons,
+            save_memory=ccfg.save_memory,
+            seed=ccfg.seed,
+        )
+
+        long_seq = ap_res.chimera_entries[:600] if ap_res.chimera_entries else rollout
+        tl_long = adapter.capture_full_ram_timeline(ckpt0, long_seq)
+        ram_map = refine_ram_map_from_timeline(
+            ram_map_init,
+            tl_long,
+            scene_transitions=set(ap_res.scene_transitions) if ap_res.scene_transitions else None,
+        )
+
+        all_banks = disassemble_all_banks(
+            ckpt0.prg_rom,
+            mapper_id=ckpt0.mapper_id,
+            ines_header=ckpt0.ines_header or None,
+        )
+        static_flaws = scan_static_flaws(
+            all_banks,
+            oracle_filter="all",
+            filter_noise=True,
+            use_z3=True,
+            max_findings=60,
+            known_vars=_ram_map_to_known_vars(ram_map),
+            visited_pc_bitmap=bmap0,
+        )
+        reach_flaws = _find_reachable_flaws_in_window(
+            adapter,
+            ckpt0,
+            static_flaws,
+            48,
+            ppu_stack_pcs=ram_map.ppu_stack_pcs,
+            max_to_check=24,
+            limit=8,
+            allowed_buttons=ccfg.allowed_buttons,
+        )
+        target_pcs = [f.pc for f in (reach_flaws or static_flaws[:8])]
+
+        seeds_all = build_go_explore_seeds_from_entries(
+            adapter,
+            ckpt0,
+            ap_res.chimera_entries,
+            ram_map,
+            stride_frames=48,
+        )
+        if len(seeds_all) > 24:
+            step = max(1, len(seeds_all) // 24)
+            seeds = seeds_all[::step][:24]
+            for s in seeds_all:
+                if s not in seeds:
+                    s.close()
+        else:
+            seeds = seeds_all
+
+        all_barriers: list[WallBarrier] = []
+        seen_w: set[tuple[str, int]] = set()
+        for pt in [ckpt0] + [seeds[i] for i in (len(seeds) // 3, (2 * len(seeds)) // 3) if 0 <= i < len(seeds)]:
+            for wb, _ in probe_wall_barriers(
+                adapter,
+                pt,
+                x_addr=ram_map.player_x_addr,
+                x_hi_addr=ram_map.player_x_hi_addr,
+                y_addr=ram_map.player_y_addr,
+                horizon=32,
+            ):
+                wk = (wb.direction, wb.wall_x // 8)
+                if wk not in seen_w:
+                    seen_w.add(wk)
+                    all_barriers.append(wb)
+
+        concolic_flips: list[dict[str, Any]] = []
+        concolic_macros: list[list[str]] = []
+        anchor_pts: list[tuple[str, Checkpoint]] = [("gameplay_start", ckpt0)]
+        if seeds:
+            anchor_pts.append(("frontier_mid", seeds[len(seeds) // 2]))
+        for tag, anc in anchor_pts:
+            try:
+                cres = solve_concolic_branch_flip(
+                    adapter,
+                    anc,
+                    seed_entries=["|........|", "|........|"],
+                    target_pcs=target_pcs,
+                    controller_addr=ram_map.controller_addr,
+                    allowed_buttons=ccfg.allowed_buttons,
+                    allow_socd=ccfg.allow_socd,
+                    verify_runs=min(ccfg.verify_runs, 10),
+                    max_candidates=6,
+                )
+                if cres.solved and cres.candidate_entries and (ccfg.allow_socd or not cres.socd_used):
+                    pad_tail = cres.candidate_entries + ["|.......R|"] * max(0, 16 - len(cres.candidate_entries))
+                    concolic_macros.append(pad_tail[:24])
+                concolic_flips.append(
+                    {
+                        "anchor": tag,
+                        "anchor_frame": anc.frame,
+                        "solved": cres.solved,
+                        "branch_pc": f"0x{cres.branch_pc:04X}" if cres.branch_pc is not None else None,
+                        "alt_pc": f"0x{cres.alt_pc:04X}" if cres.alt_pc is not None else None,
+                        "target_pc": f"0x{cres.target_pc:04X}" if cres.target_pc is not None else None,
+                        "branch_flipped_in_emu": cres.branch_flipped_in_emu,
+                        "cold_verified": cres.cold_verified,
+                        "socd_used": cres.socd_used,
+                    }
+                )
+            except Exception as exc:
+                concolic_flips.append({"anchor": tag, "solved": False, "error": f"{type(exc).__name__}: {exc}"})
+
+        ge_res = run_go_explore_nes(
+            adapter,
+            ckpt0,
+            ram_map,
+            cfg=GoExploreConfig(
+                waves=ccfg.go_explore_waves,
+                cells_per_wave=ccfg.go_explore_cells_per_wave,
+                trials_per_cell=ccfg.go_explore_trials_per_cell,
+                horizon_frames=ccfg.go_explore_horizon,
+                workers=ccfg.workers,
+                allow_socd=ccfg.allow_socd,
+                verify_runs=ccfg.verify_runs,
+                verify_top_k=4,
+                save_memory=ccfg.save_memory,
+                use_concolic=True,
+                concolic_budget=3,
+                track_pc_novelty=True,
+                wall_barriers=tuple(all_barriers),
+                seed=ccfg.seed,
+            ),
+            seed_checkpoints=seeds,
+            macro_library=concolic_macros,
+        )
+
+        header_lines = [l for l in intro.movie_lines if not l.startswith("|")] or [f"LogKey:{ckpt0.input_key}"]
+        intro_rows = [l for l in intro.movie_lines if l.startswith("|")]
+        verified_anomalies: list[dict[str, Any]] = []
+        ge_macros: list[list[str]] = []
+        local_shortcuts = 0
+        for d in ge_res.discoveries:
+            if d.classification == "local_cell_shortcut":
+                local_shortcuts += 1
+                if d.timesave_frames >= 4 and len(ge_macros) < 4 and len(d.entries) > len(intro_rows):
+                    ge_macros.append(d.entries[-min(24, len(d.entries) - len(intro_rows)) :])
+                continue
+            if d.classification == "frontier_room_transition":
+                continue
+            socd_flag = d.socd_used or any(has_socd_conflict(line) for line in d.entries)
+            if d.cold_verified is None and ccfg.verify_runs > 0 and len(verified_anomalies) < 8:
+                v = adapter.cold_replay_verify(header_lines + d.entries, runs=ccfg.verify_runs)
+                d.cold_verified = v.passed
+                d.cold_detail = v.detail
+            if d.cold_verified and not socd_flag:
+                if len(ge_macros) < 6 and len(d.entries) > len(intro_rows):
+                    ge_macros.append(d.entries[-min(24, len(d.entries) - len(intro_rows)) :])
+                verified_anomalies.append(
+                    {
+                        "classification": d.classification,
+                        "kind": d.kind,
+                        "frame": d.frame,
+                        "timesave_frames": d.timesave_frames,
+                        "world_x": d.world_x,
+                        "room": list(d.room),
+                        "cold_verified": True,
+                        "cold_detail": d.cold_detail,
+                        "socd_used": False,
+                        "requires_cycle_accurate_emu": d.requires_cycle_accurate_emu,
+                    }
+                )
+
+        # Feed the full AutoPILOT (or deeper Go-Explore) route + injected Z3/GE macros into Room+Waypoint AutoResearch
+        ge_tail = ge_res.furthest_path[len(intro_rows) :] if len(ge_res.furthest_path) > len(intro_rows) else []
+        best_tail = ap_res.chimera_entries if len(ap_res.chimera_entries) >= len(ge_tail) else ge_tail
+        base_movie = header_lines + intro_rows + best_tail
+        ar_res = run_autoresearch_segments(
+            adapter,
+            movie_lines=base_movie,
+            cfg=AutoresearchConfig(
+                start_frame=intro.frame,
+                max_segments=ccfg.autoresearch_max_segments,
+                min_timesave=ccfg.min_timesave,
+                min_rta_width=ccfg.min_rta_width,
+                allow_socd=ccfg.allow_socd,
+                route_variants=ccfg.autoresearch_route_variants,
+                flaw_trials=16,
+                workers=ccfg.workers,
+                allowed_buttons=ccfg.allowed_buttons,
+                verify_runs=ccfg.verify_runs,
+                room_addrs=ram_map.room_addrs,
+                ram_x_addr=ram_map.player_x_addr,
+                ram_y_addr=ram_map.player_y_addr,
+                scene_transitions=ap_res.scene_transitions,
+                extra_macros=concolic_macros + ge_macros,
+                optimize_waypoints=True,
+                export_fm2_path=ccfg.export_fm2_path,
+                seed=ccfg.seed,
+            ),
+        )
+
+        stitched_lines = list(ar_res["stitched_movie_lines"])
+        socd_final = bool(ar_res["socd_used"]) or any(has_socd_conflict(l) for l in stitched_lines if l.startswith("|"))
+        cold_ok: bool | None = None
+        cold_det = ""
+        final_ram_exp: bytes | None = None
+        if ccfg.verify_runs > 0 and stitched_lines:
+            vc = verify_chimera_cold(adapter, stitched_lines, runs=ccfg.verify_runs)
+            cold_ok = vc.passed
+            cold_det = vc.detail
+            final_ram_exp = vc.final_ram
+
+        mesen_dict: dict[str, Any] = {"available": False, "executed": False, "detail": "skipped"}
+        if ccfg.cycle_accurate_check:
+            mres = verify_nes_with_mesen2(
+                adapter.game,
+                stitched_lines,
+                expected_ram=final_ram_exp,
+                allow_socd=ccfg.allow_socd,
+                mesen_bin=ccfg.mesen_bin,
+            )
+            mesen_dict = mres.to_dict()
+
+        if ccfg.save_memory and stitched_lines:
+            gm = GameMemory.for_rom(adapter.game)
+            gm.save_regression_fm2(
+                "phase4e_campaign",
+                [l for l in stitched_lines if l.startswith("|")],
+                allow_socd=ccfg.allow_socd,
+            )
+            gm.append_finding_note(
+                "Phase 4E Campaign",
+                f"kept={ar_res['kept_segments']}/{ar_res['segments_evaluated']} "
+                f"(+{ar_res['total_timesave_frames']}f), cells={ge_res.cells_discovered}, "
+                f"concolic_solved={sum(1 for c in concolic_flips if c.get('solved'))}/{len(concolic_flips)}, "
+                f"cold={cold_ok}",
+            )
+
+        return Phase4eCampaignResult(
+            intro_frames=intro.frame,
+            intro_fallback=intro.used_fallback,
+            ram_map=ram_map.to_dict(),
+            autopilot=ap_res.to_dict(),
+            concolic_targets_solved=sum(1 for c in concolic_flips if c.get("solved") and c.get("cold_verified") is not False),
+            concolic_flips=concolic_flips,
+            go_explore_cells=ge_res.cells_discovered,
+            go_explore_frames_emulated=ge_res.total_frames_emulated,
+            go_explore_emu_fps=round(ge_res.emu_fps, 1),
+            go_explore_verified_anomalies=verified_anomalies,
+            go_explore_local_shortcuts=local_shortcuts,
+            autoresearch_segments=int(ar_res["segments_evaluated"]),
+            autoresearch_kept=int(ar_res["kept_segments"]),
+            autoresearch_timesave_frames=int(ar_res["total_timesave_frames"]),
+            autoresearch_log=list(ar_res["autoresearch_log"]),
+            stitched_frames=int(ar_res["stitched_frames"]),
+            full_cold_verified=cold_ok,
+            full_cold_detail=cold_det,
+            socd_used=socd_final,
+            cycle_accurate_check=mesen_dict,
+            fm2_path=ar_res.get("fm2_path"),
+            elapsed_sec=round(time.perf_counter() - t0, 3),
+        )
+    finally:
+        for sc in seeds:
+            sc.close()
+        ckpt0.close()

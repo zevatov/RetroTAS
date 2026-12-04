@@ -18,6 +18,7 @@ from retrotas.analysis.ram_tracker import (
     NesRamMap,
     RamProfile,
     RoomSegment,
+    WaypointSegment,
     auto_discover_nes_ram,
     auto_reach_gameplay,
     auto_reach_gameplay_with_status,
@@ -25,6 +26,7 @@ from retrotas.analysis.ram_tracker import (
     pack_u32_watches,
     profile_ram_timeline,
     segment_nes_movie_rooms,
+    segment_nes_movie_waypoints,
     unpack_u32_watches,
 )
 from retrotas.analysis.seam_frontier import find_nes_seam_targets
@@ -47,6 +49,7 @@ from retrotas.probes.oracles import (
     evaluate_ace_nes,
     evaluate_wr_nes,
     evaluate_wr_nes_room,
+    evaluate_wr_nes_waypoint,
     unexpected_progress_probe,
 )
 from retrotas.verify.verifier import verify_chimera_cold
@@ -824,8 +827,9 @@ def _generate_route_opt_variants(
     rng: random.Random,
     max_variants: int,
     skip_tags: set[str] | None = None,
+    extra_macros: Sequence[Sequence[str]] = (),
 ) -> list[tuple[str, list[str]]]:
-    """Build speedrun-specific timing trims, idle deletions, hold shifts, and aggressive forward probes."""
+    """Build speedrun-specific timing trims, idle deletions, hold shifts, injected Z3/GE macros, and probes."""
     if not seg_movie:
         return []
     n = len(seg_movie)
@@ -841,6 +845,15 @@ def _generate_route_opt_variants(
         if key not in seen:
             seen.add(key)
             variants.append((tag, clean))
+
+    # 0. Injected external discoveries (Concolic Z3 flips, Go-Explore shortcuts) as prefix & splice seeds
+    for mi, m_seq in enumerate(extra_macros[:8]):
+        m_list = [l for l in m_seq if l.startswith("|")]
+        if not m_list:
+            continue
+        add(f"injected_head_{mi}", m_list + seg_movie)
+        if len(m_list) < n - 4:
+            add(f"injected_replace_{mi}", m_list + seg_movie[len(m_list) :])
 
     # 1. Trim early idle hesitation or shift action boundaries earlier by 1..12 frames
     idle_line = make_nes_line(0)
@@ -896,6 +909,7 @@ def _optimize_room_route(
     cfg: PlaythroughHuntConfig,
     rng: random.Random,
     skip_tags: set[str] | None = None,
+    extra_macros: Sequence[Sequence[str]] = (),
 ) -> tuple[DiscoveryReport | None, dict[str, Any]]:
     """Vector A: hunt for faster room exits or multi-room skips with RTA window + 10/10 cold check."""
     if not ram_map.room_addrs or seg.next_room_tuple is None:
@@ -932,6 +946,7 @@ def _optimize_room_route(
         rng=rng,
         max_variants=cfg.route_variants,
         skip_tags=skip_tags,
+        extra_macros=extra_macros,
     )
     all_batch = [(0, seg_movie)] + [(tid + 1, seq) for tid, (_, seq) in enumerate(variants)]
     with adapter.spawn_pool(seg_ckpt, workers=cfg.workers, expected_trials=len(all_batch)) as pool:
@@ -1032,6 +1047,131 @@ def _optimize_room_route(
     disc.evidence["strategy"] = best_tag
     disc.evidence["segment_index"] = seg.segment_index
     disc.evidence["start_frame"] = seg.start_frame
+    disc.evidence["socd_used"] = any(has_socd_conflict(line) for line in best_seq[:best_f])
+    return (disc if disc.tier != "FILTERED_NOISE" else None), {
+        "status": "found_timesave",
+        "baseline_finish": base_finish,
+        "candidate_finish": best_f,
+        "timesave": base_finish - best_f,
+        "strategy": best_tag,
+        "rta_tier": wr.rta_tier,
+        "rta_window": wr.rta_window,
+        "rta_width": wr.rta_window_width,
+        "cold_verified": cold_ok,
+        "candidate_entries": best_seq[:best_f],
+    }
+
+
+def _optimize_waypoint_route(
+    adapter: ChimeraAdapter,
+    seg_ckpt: Checkpoint,
+    wp: WaypointSegment,
+    seg_movie: list[str],
+    ram_map: NesRamMap,
+    cfg: PlaythroughHuntConfig,
+    rng: random.Random,
+    skip_tags: set[str] | None = None,
+    extra_macros: Sequence[Sequence[str]] = (),
+) -> tuple[DiscoveryReport | None, dict[str, Any]]:
+    """Optimize reaching a spatial progress milestone cleanly with RTA window + 10/10 cold check."""
+    from retrotas.adapters.chimera_client import read_nes_address_safe
+
+    watches: list[ProbeWatch] = []
+    if ram_map.player_x_addr is not None and (wx_w := normalize_nes_watch(ram_map.player_x_addr, name="px_lo")) is not None:
+        watches.append(wx_w)
+    if ram_map.player_x_hi_addr is not None and (wh_w := normalize_nes_watch(ram_map.player_x_hi_addr, name="px_hi")) is not None:
+        watches.append(wh_w)
+    if ram_map.player_y_addr is not None and ram_map.player_y_addr != ram_map.player_x_addr:
+        if (wy_w := normalize_nes_watch(ram_map.player_y_addr, name="py")) is not None:
+            watches.append(wy_w)
+    if not watches:
+        return None, {"status": "no_spatial_watches"}
+
+    axis = "y" if wp.target_kind == "y_progress" else "x"
+    need_wram = any((a is not None and a >= 0x2000) for a in (ram_map.player_x_addr, ram_map.player_x_hi_addr, ram_map.player_y_addr))
+    wram = adapter.read_domains_at(seg_ckpt, None, domains=("WRAM",))[0].get("WRAM", b"") if need_wram else b""
+    start_lo = read_nes_address_safe(seg_ckpt.ram, ram_map.player_x_addr, wram=wram) or 0 if ram_map.player_x_addr is not None else 0
+    start_hi = read_nes_address_safe(seg_ckpt.ram, ram_map.player_x_hi_addr, wram=wram) or 0 if ram_map.player_x_hi_addr is not None else 0
+    start_wx = (start_hi << 8) | start_lo
+    start_py = read_nes_address_safe(seg_ckpt.ram, ram_map.player_y_addr, wram=wram) or 0 if ram_map.player_y_addr is not None else 0
+
+    def _find_wp_hit(per_frame: list[dict[str, int]]) -> int | None:
+        cum_x = 0
+        prev_x = start_wx
+        for idx, row in enumerate(per_frame, start=1):
+            lo = row.get("px_lo", 0)
+            hi = row.get("px_hi", 0) if ram_map.player_x_hi_addr is not None else 0
+            cur_x = (hi << 8) | lo
+            if ram_map.player_x_hi_addr is not None:
+                cum_x += cur_x - prev_x
+            else:
+                cum_x += ((cur_x - prev_x + 128) & 0xFF) - 128
+            prev_x = cur_x
+            cur_y = row.get("py", start_py)
+            if axis == "x" and ram_map.player_x_addr is not None:
+                dist = cum_x * wp.direction if wp.direction in (-1, 1) else abs(cum_x)
+            else:
+                dist = (cur_y - start_py) * wp.direction if wp.direction in (-1, 1) else abs(cur_y - start_py)
+            if dist >= wp.target_span:
+                return idx
+        return None
+
+    variants = _generate_route_opt_variants(
+        seg_movie,
+        allow_socd=cfg.allow_socd,
+        allowed_buttons=cfg.allowed_buttons & 0xF3,
+        rng=rng,
+        max_variants=cfg.route_variants,
+        skip_tags=skip_tags,
+        extra_macros=extra_macros,
+    )
+    all_batch = [(0, seg_movie)] + [(tid + 1, seq) for tid, (_, seq) in enumerate(variants)]
+    with adapter.spawn_pool(seg_ckpt, workers=cfg.workers, expected_trials=len(all_batch)) as pool:
+        outcomes = pool.run_batch(all_batch, watches, each_frame=True)
+
+    base_finish = _find_wp_hit(outcomes[0].watches_per_frame)
+    if base_finish is None or base_finish <= 4:
+        return None, {"status": "baseline_did_not_reach_waypoint"}
+
+    best_cand: tuple[int, str, list[str]] | None = None
+    for out, (tag, seq) in zip(outcomes[1:], variants, strict=True):
+        cf = _find_wp_hit(out.watches_per_frame)
+        if cf is not None and cf < base_finish:
+            if best_cand is None or cf < best_cand[0]:
+                best_cand = (cf, tag, seq)
+
+    if best_cand is None:
+        return None, {"status": "no_faster_waypoint", "baseline_finish": base_finish, "tested": len(variants)}
+
+    best_f, best_tag, best_seq = best_cand
+    wr = evaluate_wr_nes_waypoint(
+        adapter,
+        seg_ckpt,
+        candidate_entries=best_seq[: best_f + 4],
+        x_addr=ram_map.player_x_addr,
+        x_hi_addr=ram_map.player_x_hi_addr,
+        y_addr=ram_map.player_y_addr,
+        target_span=wp.target_span,
+        axis=axis,
+        direction=wp.direction,
+        baseline_finish_frame=base_finish,
+        rta_radius=6,
+        verify_runs=cfg.verify_runs,
+    )
+    cold_ok = bool(wr.cold_verified)
+    disc = build_discovery_report(
+        flaw=None,
+        candidate_entries=best_seq[: best_f + 2],
+        ace_report=None,
+        wr_report=wr,
+        progress_res=None,
+        cold_verified=cold_ok,
+        cold_detail=wr.cold_detail,
+        ram_diffs_sample=[f"waypoint {wp.segment_index} ({wp.target_kind} span={wp.target_span}px): f{base_finish} -> f{best_f}"],
+    )
+    disc.evidence["strategy"] = best_tag
+    disc.evidence["waypoint_index"] = wp.segment_index
+    disc.evidence["start_frame"] = wp.start_frame
     disc.evidence["socd_used"] = any(has_socd_conflict(line) for line in best_seq[:best_f])
     return (disc if disc.tier != "FILTERED_NOISE" else None), {
         "status": "found_timesave",
