@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from contextlib import AbstractContextManager
 import ctypes
-from hashlib import sha256
+from dataclasses import dataclass
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import threading
 from types import TracebackType
-from typing import Any, Callable, Sequence
+from typing import Any, Sequence
+import weakref
 
 from retrotas.adapters.base import CpuStep, MemoryDomain, ProbeWatch, ReplayVerification, TrialOutcome
 from retrotas.adapters.chimera_client import (
@@ -20,8 +21,37 @@ from retrotas.adapters.chimera_client import (
     ChimeraError,
 )
 
+EXPLORE_FRAME_LAG = 1 << 0
+EXPLORE_FRAME_BAD_ACCESS = 1 << 1
+
+_BUTTON_CHARS = "ABsSUDLR"
+
+
+def _build_pad_tables() -> tuple[tuple[str, ...], dict[str, int], tuple[int, ...], dict[str, str]]:
+    byte_to_line: list[str] = []
+    line_to_byte: dict[str, int] = {}
+    socd_clean_byte: list[int] = []
+    for mask in range(256):
+        line = "|" + "".join(_BUTTON_CHARS[i] if (mask & (1 << i)) else "." for i in range(8)) + "|"
+        byte_to_line.append(line)
+        line_to_byte[line] = mask
+        cleaned = mask
+        if (cleaned & 0x30) == 0x30:
+            cleaned &= ~0x10
+        if (cleaned & 0xC0) == 0xC0:
+            cleaned &= ~0x40
+        socd_clean_byte.append(cleaned)
+    socd_line_map = {byte_to_line[m]: byte_to_line[socd_clean_byte[m]] for m in range(256)}
+    return tuple(byte_to_line), line_to_byte, tuple(socd_clean_byte), socd_line_map
+
+
+PAD_BYTE_TO_LINE, _FAST_LINE_TO_BYTE, SOCD_CLEAN_PAD_TABLE, _FAST_SOCD_LINE_MAP = _build_pad_tables()
+
 
 def _parse_nes_line_bits(line: str) -> int:
+    hit = _FAST_LINE_TO_BYTE.get(line)
+    if hit is not None:
+        return hit
     if not line.startswith("|") or len(line) < 10:
         raise ValueError(f"unexpected NES input line: {line!r}")
     bits = 0
@@ -29,6 +59,19 @@ def _parse_nes_line_bits(line: str) -> int:
         if line[1 + i] != ".":
             bits |= 1 << i
     return bits
+
+
+def sanitize_nes_line_fast(line: str) -> str:
+    """Fast O(1) SOCD sanitizer for `|ABsSUDLR|` lines matching `sanitize_socd_bits`."""
+    hit = _FAST_SOCD_LINE_MAP.get(line)
+    if hit is not None:
+        return hit
+    b = _parse_nes_line_bits(line)
+    if (b & 0x30) == 0x30:
+        b &= ~0x10
+    if (b & 0xC0) == 0xC0:
+        b &= ~0x40
+    return PAD_BYTE_TO_LINE[b]
 
 
 def _parse_ines_rom(rom_bytes: bytes) -> tuple[bytes, bytes, int]:
@@ -43,6 +86,7 @@ def _parse_ines_rom(rom_bytes: bytes) -> tuple[bytes, bytes, int]:
     mapper = (hdr[6] >> 4) | (hdr[7] & 0xF0)
     return hdr, prg, mapper
 
+
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_QUICKERNES_LIB_DARWIN = ROOT / ".build/local/libquickerNES.dylib"
 DEFAULT_QUICKERNES_LIB_LINUX = ROOT / ".build/local/libquickerNES.so"
@@ -52,6 +96,7 @@ FLAG_FLAT_MAP = 1 << 1
 FLAG_MASK_APUR = 1 << 2
 FLAG_MASK_CHRR = 1 << 3
 FLAG_MASK_NTAB = 1 << 4
+FLAG_MASK_ALL = FLAG_MASK_APUR | FLAG_MASK_CHRR | FLAG_MASK_NTAB
 
 OUT_DEDUP_L1 = 1 << 0
 OUT_DEDUP_L2 = 1 << 1
@@ -96,6 +141,43 @@ class RtTraceStep(ctypes.Structure):
     ]
 
 
+class RtFrameTraceStep(ctypes.Structure):
+    """Matches C ABI RtFrameTraceStep struct (16 bytes)."""
+
+    _fields_ = [
+        ("frame", ctypes.c_uint32),
+        ("pc", ctypes.c_uint16),
+        ("raw_op", ctypes.c_uint8),
+        ("raw_b1", ctypes.c_uint8),
+        ("raw_b2", ctypes.c_uint8),
+        ("a", ctypes.c_uint8),
+        ("x", ctypes.c_uint8),
+        ("y", ctypes.c_uint8),
+        ("sp", ctypes.c_uint8),
+        ("p_latch", ctypes.c_uint8),
+        ("flags", ctypes.c_uint16),
+    ]
+
+
+class RtPcWatchHit(ctypes.Structure):
+    """Matches C ABI RtPcWatchHit struct (2064 bytes)."""
+
+    _fields_ = [
+        ("frame", ctypes.c_uint32),
+        ("pc", ctypes.c_uint16),
+        ("opcode", ctypes.c_uint8),
+        ("raw_b1", ctypes.c_uint8),
+        ("raw_b2", ctypes.c_uint8),
+        ("a", ctypes.c_uint8),
+        ("x", ctypes.c_uint8),
+        ("y", ctypes.c_uint8),
+        ("sp", ctypes.c_uint8),
+        ("p_latch", ctypes.c_uint8),
+        ("pad", ctypes.c_uint16),
+        ("ram_2kb", ctypes.c_uint8 * 2048),
+    ]
+
+
 class RtWatchSpec(ctypes.Structure):
     """Matches C ABI RtWatchSpec struct (12 bytes)."""
 
@@ -106,6 +188,150 @@ class RtWatchSpec(ctypes.Structure):
         ("is_signed", ctypes.c_uint8),
         ("pad", ctypes.c_uint16),
     ]
+
+
+class RtExploreSpec(ctypes.Structure):
+    """Matches C ABI RtExploreSpec struct (56 bytes)."""
+
+    _fields_ = [
+        ("x_lo_addr", ctypes.c_int32),
+        ("x_hi_addr", ctypes.c_int32),
+        ("y_lo_addr", ctypes.c_int32),
+        ("y_hi_addr", ctypes.c_int32),
+        ("x_sub_addr", ctypes.c_int32),
+        ("y_sub_addr", ctypes.c_int32),
+        ("room_addrs", ctypes.c_int32 * 4),
+        ("flag_addrs", ctypes.c_int32 * 4),
+    ]
+
+
+class RtExploreFrame(ctypes.Structure):
+    """Matches C ABI RtExploreFrame struct (24 bytes)."""
+
+    _fields_ = [
+        ("world_x", ctypes.c_int32),
+        ("world_y", ctypes.c_int32),
+        ("room_packed", ctypes.c_uint32),
+        ("ciram_sig", ctypes.c_uint32),
+        ("flags_hash", ctypes.c_uint16),
+        ("vis_sprites", ctypes.c_uint8),
+        ("x_sub", ctypes.c_uint8),
+        ("y_sub", ctypes.c_uint8),
+        ("frame_flags", ctypes.c_uint8),
+        ("pc", ctypes.c_uint16),
+    ]
+
+
+class RtExploreTrialOut(ctypes.Structure):
+    """Matches C ABI RtExploreTrialOut struct (40 bytes)."""
+
+    _fields_ = [
+        ("hash_hi", ctypes.c_uint64),
+        ("hash_lo", ctypes.c_uint64),
+        ("max_abs_dx", ctypes.c_int32),
+        ("max_abs_dy", ctypes.c_int32),
+        ("max_dx_frame", ctypes.c_uint16),
+        ("max_dy_frame", ctypes.c_uint16),
+        ("lag_frames", ctypes.c_uint16),
+        ("end_pc", ctypes.c_uint16),
+        ("dedup_flags", ctypes.c_uint8),
+        ("bad_access", ctypes.c_uint8),
+        ("state_saved", ctypes.c_uint8),
+        ("pad", ctypes.c_uint8),
+    ]
+
+
+@dataclass(frozen=True)
+class PcWatchSnapshot:
+    """Exact CPU & memory snapshot captured when a watched PC executes."""
+
+    frame: int
+    pc: int
+    opcode: int
+    raw_b1: int
+    raw_b2: int
+    a: int
+    x: int
+    y: int
+    sp: int
+    p_latch: int
+    ram: bytes
+    wram: bytes
+
+
+@dataclass(frozen=True)
+class FrameTraceStepRecord:
+    """Sequential dynamic 6502 instruction step with active-bank operand bytes and $4016 poll tag."""
+
+    frame: int
+    pc: int
+    raw_op: int
+    raw_b1: int
+    raw_b2: int
+    a: int
+    x: int
+    y: int
+    sp: int
+    p_latch: int
+    joypad_read_ordinal: int  # >0 when this instruction polled $4016/$4017
+
+
+@dataclass(frozen=True)
+class FrameTraceCapture:
+    """Complete sequential dynamic trace of 1..K frames for Trace-Guided Concolic Z3."""
+
+    init_regs: dict[str, int]
+    init_ram: bytes
+    init_wram: bytes
+    steps: list[FrameTraceStepRecord]
+    lag_frames: int
+    bad_access: bool
+
+
+def pc_bitmap_has(bitmap: bytes, pc: int) -> bool:
+    """Return True if 16-bit `pc` bit is set in 8,192-byte (`uint64_t[1024]`) PC bitmap."""
+    if not (0 <= pc <= 0xFFFF) or len(bitmap) < 8192:
+        return False
+    byte_idx = pc >> 3
+    bit_mask = 1 << (pc & 7)
+    return (bitmap[byte_idx] & bit_mask) != 0
+
+
+def pc_bitmap_to_set(bitmap: bytes, *, min_pc: int = 0) -> set[int]:
+    """Decode all visited 16-bit PCs `>= min_pc` from an 8,192-byte PC bitmap."""
+    out: set[int] = set()
+    if len(bitmap) < 8192:
+        return out
+    start_byte = max(0, min_pc >> 3)
+    mv = memoryview(bitmap)
+    for b_idx in range(start_byte, 8192):
+        bval = mv[b_idx]
+        if bval == 0:
+            continue
+        base_pc = b_idx << 3
+        for bit in range(8):
+            if bval & (1 << bit):
+                pc = base_pc + bit
+                if pc >= min_pc:
+                    out.add(pc)
+    return out
+
+
+def pc_bitmap_count_novel(seen_bitmap: bytearray, candidate_bitmap: bytes, *, min_pc: int = 0x8000) -> int:
+    """Count and merge newly covered PCs (`>= min_pc`) from `candidate_bitmap` into `seen_bitmap`."""
+    if len(seen_bitmap) < 8192 or len(candidate_bitmap) < 8192:
+        return 0
+    novel = 0
+    start_byte = max(0, min_pc >> 3)
+    for b_idx in range(start_byte, 8192):
+        cval = candidate_bitmap[b_idx]
+        if cval == 0:
+            continue
+        diff = cval & (~seen_bitmap[b_idx] & 0xFF)
+        if diff:
+            novel += diff.bit_count()
+            seen_bitmap[b_idx] |= cval
+    return novel
 
 
 def find_quickernes_lib(lib_path: Path | None = None) -> Path | None:
@@ -158,6 +384,7 @@ class QuickerNesLib:
         c = self.cdll
         vp = ctypes.c_void_p
         u8p = ctypes.POINTER(ctypes.c_uint8)
+        u16p = ctypes.POINTER(ctypes.c_uint16)
         u32p = ctypes.POINTER(ctypes.c_uint32)
         u64p = ctypes.POINTER(ctypes.c_uint64)
         i64p = ctypes.POINTER(ctypes.c_int64)
@@ -168,11 +395,27 @@ class QuickerNesLib:
         c.rt_qn_destroy.restype = None
         c.rt_qn_last_error.argtypes = [vp]
         c.rt_qn_last_error.restype = ctypes.c_char_p
+        c.rt_qn_reset.argtypes = [vp]
+        c.rt_qn_reset.restype = ctypes.c_int
 
         c.rt_qn_set_flat_code_map.argtypes = [vp, ctypes.c_int]
         c.rt_qn_set_flat_code_map.restype = ctypes.c_int
         c.rt_qn_set_state_mask.argtypes = [vp, ctypes.c_char_p, ctypes.c_int]
         c.rt_qn_set_state_mask.restype = ctypes.c_int
+        c.rt_qn_set_state_mask_flags.argtypes = [vp, ctypes.c_uint32]
+        c.rt_qn_set_state_mask_flags.restype = ctypes.c_int
+        c.rt_qn_get_state_mask_flags.argtypes = [vp]
+        c.rt_qn_get_state_mask_flags.restype = ctypes.c_uint32
+        c.rt_qn_convert_state.argtypes = [
+            vp,
+            vp,
+            ctypes.c_size_t,
+            ctypes.c_uint32,
+            ctypes.c_uint32,
+            vp,
+            ctypes.c_size_t,
+        ]
+        c.rt_qn_convert_state.restype = ctypes.c_int
 
         c.rt_qn_state_size.argtypes = [vp]
         c.rt_qn_state_size.restype = ctypes.c_size_t
@@ -183,6 +426,14 @@ class QuickerNesLib:
 
         c.rt_qn_step.argtypes = [vp, ctypes.c_uint8, ctypes.c_uint8, ctypes.c_int]
         c.rt_qn_step.restype = ctypes.c_int
+        c.rt_qn_step_watches.argtypes = [
+            vp,
+            ctypes.c_uint8,
+            ctypes.POINTER(RtWatchSpec),
+            ctypes.c_uint32,
+            i64p,
+        ]
+        c.rt_qn_step_watches.restype = ctypes.c_int
         c.rt_qn_step_many.argtypes = [vp, vp, ctypes.c_size_t, ctypes.c_int]
         c.rt_qn_step_many.restype = ctypes.c_int
 
@@ -199,8 +450,39 @@ class QuickerNesLib:
         ]
         c.rt_qn_run_trace.restype = ctypes.c_int
 
+        c.rt_qn_run_pc_probe.argtypes = [
+            vp,
+            vp,
+            ctypes.c_size_t,
+            u64p,
+            u16p,
+            ctypes.c_size_t,
+            ctypes.POINTER(RtPcWatchHit),
+            vp,
+            ctypes.c_size_t,
+            ctypes.c_size_t,
+            ctypes.POINTER(ctypes.c_size_t),
+        ]
+        c.rt_qn_run_pc_probe.restype = ctypes.c_int
+
+        c.rt_qn_capture_frame_trace.argtypes = [
+            vp,
+            vp,
+            ctypes.c_size_t,
+            u32p,
+            vp,
+            vp,
+            ctypes.c_size_t,
+            ctypes.POINTER(RtFrameTraceStep),
+            ctypes.c_size_t,
+            ctypes.POINTER(ctypes.c_size_t),
+        ]
+        c.rt_qn_capture_frame_trace.restype = ctypes.c_int
+
         c.rt_qn_ram_ptr.argtypes = [vp]
         c.rt_qn_ram_ptr.restype = u8p
+        c.rt_qn_peek_code.argtypes = [vp, ctypes.c_uint16, vp, ctypes.c_size_t]
+        c.rt_qn_peek_code.restype = ctypes.c_int
         c.rt_qn_read_domain.argtypes = [vp, ctypes.c_int, vp, ctypes.c_size_t]
         c.rt_qn_read_domain.restype = ctypes.c_int
         c.rt_qn_domain_size.argtypes = [vp, ctypes.c_int]
@@ -222,6 +504,19 @@ class QuickerNesLib:
         c.rt_qn_pool_destroy.restype = None
         c.rt_qn_pool_scale.argtypes = [vp, ctypes.c_int]
         c.rt_qn_pool_scale.restype = ctypes.c_int
+        c.rt_qn_pool_set_state_mask_flags.argtypes = [vp, ctypes.c_uint32]
+        c.rt_qn_pool_set_state_mask_flags.restype = ctypes.c_int
+        c.rt_qn_pool_state_size.argtypes = [vp]
+        c.rt_qn_pool_state_size.restype = ctypes.c_size_t
+        c.rt_qn_pool_prime_base_state.argtypes = [
+            vp,
+            vp,
+            ctypes.c_size_t,
+            ctypes.c_uint32,
+            vp,
+            ctypes.c_size_t,
+        ]
+        c.rt_qn_pool_prime_base_state.restype = ctypes.c_int
         c.rt_qn_pool_clear_dedup.argtypes = [vp]
         c.rt_qn_pool_clear_dedup.restype = None
 
@@ -251,13 +546,58 @@ class QuickerNesLib:
         ]
         c.rt_qn_pool_run_batch.restype = ctypes.c_int
 
+        c.rt_qn_pool_run_explore.argtypes = [
+            vp,
+            vp,
+            ctypes.c_uint32,
+            ctypes.c_size_t,
+            u32p,
+            vp,
+            u32p,
+            u32p,
+            ctypes.c_uint32,
+            ctypes.POINTER(RtExploreSpec),
+            ctypes.c_uint32,
+            ctypes.c_int,
+            ctypes.c_uint32,
+            ctypes.c_int,
+            ctypes.POINTER(RtExploreFrame),
+            ctypes.POINTER(RtExploreTrialOut),
+            u8p,
+            u8p,
+            u64p,
+        ]
+        c.rt_qn_pool_run_explore.restype = ctypes.c_int
+
+        c.rt_qn_pool_save_states.argtypes = [
+            vp,
+            vp,
+            ctypes.c_uint32,
+            ctypes.c_size_t,
+            u32p,
+            vp,
+            u32p,
+            u32p,
+            ctypes.c_uint32,
+            ctypes.c_uint32,
+            u8p,
+            u8p,
+            u64p,
+        ]
+        c.rt_qn_pool_save_states.restype = ctypes.c_int
+
 
 def entries_to_pad_bytes(entries: Sequence[str]) -> bytes:
-    """Convert RetroTAS `|ABsSUDLR|` lines to raw 8-bit pad masks."""
-    return bytes(_parse_nes_line_bits(line) for line in entries)
+    """Convert RetroTAS `|ABsSUDLR|` lines to raw 8-bit pad masks using fast O(1) lookup."""
+    fast = _FAST_LINE_TO_BYTE.get
+    out = bytearray(len(entries))
+    for i, line in enumerate(entries):
+        b = fast(line)
+        out[i] = b if b is not None else _parse_nes_line_bits(line)
+    return bytes(out)
 
 
-def _encode_watches(watches: Sequence[ProbeWatch]) -> tuple[Any, list[ProbeWatch]]:
+def encode_watches(watches: Sequence[ProbeWatch]) -> tuple[Any, list[ProbeWatch]]:
     """Convert `ProbeWatch` sequence into C `RtWatchSpec` array."""
     kept: list[ProbeWatch] = []
     specs: list[RtWatchSpec] = []
@@ -289,6 +629,7 @@ class QuickerNesHandle(AbstractContextManager["QuickerNesHandle"]):
         *,
         lib_path: Path | None = None,
         flat_code_map: bool = False,
+        state_mask_flags: int = 0,
     ) -> None:
         self._lib = QuickerNesLib.get(lib_path)
         self._c = self._lib.cdll
@@ -300,6 +641,8 @@ class QuickerNesHandle(AbstractContextManager["QuickerNesHandle"]):
         self._h: int = int(handle)
         if flat_code_map:
             self.set_flat_code_map(True)
+        if state_mask_flags:
+            self.set_state_mask_flags(state_mask_flags)
 
     def __enter__(self) -> QuickerNesHandle:
         return self
@@ -322,6 +665,12 @@ class QuickerNesHandle(AbstractContextManager["QuickerNesHandle"]):
             raise QuickerNesError("QuickerNesHandle is closed")
         return self._h
 
+    def reset(self) -> None:
+        h = self._ensure_open()
+        rc = int(self._c.rt_qn_reset(h))
+        if rc != 0:
+            raise QuickerNesError(f"rt_qn_reset failed: {rc}")
+
     def set_flat_code_map(self, enabled: bool) -> None:
         h = self._ensure_open()
         rc = self._c.rt_qn_set_flat_code_map(h, 1 if enabled else 0)
@@ -333,6 +682,40 @@ class QuickerNesHandle(AbstractContextManager["QuickerNesHandle"]):
         rc = self._c.rt_qn_set_state_mask(h, block_name.encode("ascii"), 1 if enabled else 0)
         if rc != 0:
             raise QuickerNesError(f"rt_qn_set_state_mask({block_name}) failed: {rc}")
+
+    def set_state_mask_flags(self, mask_flags: int) -> int:
+        h = self._ensure_open()
+        rc = int(self._c.rt_qn_set_state_mask_flags(h, int(mask_flags) & FLAG_MASK_ALL))
+        if rc < 0:
+            raise QuickerNesError(f"rt_qn_set_state_mask_flags({mask_flags}) failed: {rc}")
+        return rc
+
+    def get_state_mask_flags(self) -> int:
+        h = self._ensure_open()
+        return int(self._c.rt_qn_get_state_mask_flags(h))
+
+    def convert_state(self, state_bytes: bytes, in_mask_flags: int, out_mask_flags: int) -> bytes:
+        h = self._ensure_open()
+        in_buf = (ctypes.c_uint8 * len(state_bytes)).from_buffer_copy(state_bytes)
+        prev = self.get_state_mask_flags()
+        self.set_state_mask_flags(out_mask_flags)
+        out_sz = self.state_size()
+        self.set_state_mask_flags(prev)
+        out_buf = (ctypes.c_uint8 * max(1, out_sz))()
+        rc = int(
+            self._c.rt_qn_convert_state(
+                h,
+                in_buf,
+                len(state_bytes),
+                int(in_mask_flags) & FLAG_MASK_ALL,
+                int(out_mask_flags) & FLAG_MASK_ALL,
+                out_buf,
+                out_sz,
+            )
+        )
+        if rc < 0:
+            raise QuickerNesError(f"rt_qn_convert_state failed: {rc}")
+        return bytes(out_buf[:rc])
 
     def state_size(self) -> int:
         h = self._ensure_open()
@@ -352,13 +735,39 @@ class QuickerNesHandle(AbstractContextManager["QuickerNesHandle"]):
         buf = (ctypes.c_uint8 * len(state_bytes)).from_buffer_copy(state_bytes)
         rc = self._c.rt_qn_load_state(h, buf, len(state_bytes))
         if rc != 0:
-            raise QuickerNesError(f"rt_qn_load_state failed: {rc}")
+            raise QuickerNesError(
+                f"rt_qn_load_state failed: {rc} (got {len(state_bytes)}B vs expected {self.state_size()}B)"
+            )
 
     def step(self, pad1: int, pad2: int = 0, *, render: bool = False) -> None:
         h = self._ensure_open()
         rc = self._c.rt_qn_step(h, int(pad1) & 0xFF, int(pad2) & 0xFF, 1 if render else 0)
         if rc != 0:
             raise QuickerNesError(f"rt_qn_step failed: {rc}")
+
+    def step_watches_raw(
+        self,
+        pad1: int,
+        c_watches: Any,
+        n_watches: int,
+        out_i64_buf: Any,
+    ) -> tuple[int, bool]:
+        """Step 1 headless frame on live handle and populate `out_i64_buf` in C++ (`O(1)`)."""
+        h = self._ensure_open()
+        rc = int(
+            self._c.rt_qn_step_watches(
+                h,
+                int(pad1) & 0xFF,
+                c_watches if n_watches > 0 else None,
+                n_watches,
+                out_i64_buf if n_watches > 0 else None,
+            )
+        )
+        if rc < 0:
+            raise QuickerNesError(f"rt_qn_step_watches failed: {rc}")
+        joy_reads = rc & 0xFFFF
+        bad_acc = bool((rc >> 24) & 0xFF)
+        return joy_reads, bad_acc
 
     def step_many(self, inputs: Sequence[str] | bytes, *, render: bool = False) -> int:
         h = self._ensure_open()
@@ -428,6 +837,162 @@ class QuickerNesHandle(AbstractContextManager["QuickerNesHandle"]):
             timeline = [raw_bytes[i * 2048 : (i + 1) * 2048] for i in range(n)]
         return final_ram, steps, regs, timeline, lag_frames, bad_access
 
+    def run_pc_probe(
+        self,
+        entries: Sequence[str] | bytes,
+        *,
+        watch_pcs: Sequence[int] = (),
+        max_hits: int = 64,
+    ) -> tuple[bytes, list[PcWatchSnapshot], int, bool]:
+        """Collect 100% lossless 64 KB PC-visited bitmap across ALL frames + optional watched-PC snapshots."""
+        h = self._ensure_open()
+        raw = entries if isinstance(entries, (bytes, bytearray)) else entries_to_pad_bytes(entries)
+        n = len(raw)
+        pbuf = (ctypes.c_uint8 * max(1, n)).from_buffer_copy(raw) if n > 0 else (ctypes.c_uint8 * 1)()
+        bmap_u64 = (ctypes.c_uint64 * 1024)()
+
+        valid_wpcs = [int(pc) & 0xFFFF for pc in watch_pcs if 0 <= int(pc) <= 0xFFFF]
+        n_wpcs = len(valid_wpcs)
+        eff_max_hits = max(1, max_hits) if n_wpcs > 0 else 0
+        wpc_arr = (ctypes.c_uint16 * n_wpcs)(*valid_wpcs) if n_wpcs > 0 else None
+        hit_arr = (RtPcWatchHit * eff_max_hits)() if eff_max_hits > 0 else None
+        wram_sz = self.domain_size("WRAM")
+        hit_wram_buf = (
+            (ctypes.c_uint8 * (eff_max_hits * wram_sz))()
+            if (eff_max_hits > 0 and wram_sz > 0)
+            else None
+        )
+        hit_cnt = ctypes.c_size_t(0)
+
+        rc = int(
+            self._c.rt_qn_run_pc_probe(
+                h,
+                pbuf,
+                n,
+                bmap_u64,
+                wpc_arr,
+                n_wpcs,
+                hit_arr,
+                hit_wram_buf,
+                wram_sz if hit_wram_buf is not None else 0,
+                eff_max_hits,
+                ctypes.byref(hit_cnt),
+            )
+        )
+        if rc < 0:
+            raise QuickerNesError(f"rt_qn_run_pc_probe failed: {rc}")
+
+        lag_frames = int(rc & 0xFFFF)
+        bad_access = bool((rc >> 24) & 0xFF)
+        bmap_bytes = ctypes.string_at(ctypes.addressof(bmap_u64), 8192)
+        snapshots: list[PcWatchSnapshot] = []
+        if hit_arr is not None and hit_cnt.value > 0:
+            raw_wram = bytes(hit_wram_buf) if hit_wram_buf is not None else b""
+            for idx in range(int(hit_cnt.value)):
+                ht = hit_arr[idx]
+                w_slice = raw_wram[idx * wram_sz : (idx + 1) * wram_sz] if wram_sz > 0 else b""
+                snapshots.append(
+                    PcWatchSnapshot(
+                        frame=int(ht.frame),
+                        pc=int(ht.pc),
+                        opcode=int(ht.opcode),
+                        raw_b1=int(ht.raw_b1),
+                        raw_b2=int(ht.raw_b2),
+                        a=int(ht.a),
+                        x=int(ht.x),
+                        y=int(ht.y),
+                        sp=int(ht.sp),
+                        p_latch=int(ht.p_latch),
+                        ram=bytes(ht.ram_2kb),
+                        wram=w_slice,
+                    )
+                )
+        return bmap_bytes, snapshots, lag_frames, bad_access
+
+    def capture_frame_trace(
+        self,
+        entries: Sequence[str] | bytes,
+        *,
+        max_steps: int = 250000,
+    ) -> FrameTraceCapture:
+        """Capture full sequential dynamic trace of 1..K frames with active-bank bytes and $4016 poll tags."""
+        h = self._ensure_open()
+        raw = entries if isinstance(entries, (bytes, bytearray)) else entries_to_pad_bytes(entries)
+        n = len(raw)
+        pbuf = (ctypes.c_uint8 * max(1, n)).from_buffer_copy(raw) if n > 0 else (ctypes.c_uint8 * 1)()
+        init_regs_arr = (ctypes.c_uint32 * 6)()
+        init_ram_buf = (ctypes.c_uint8 * 2048)()
+        wram_sz = self.domain_size("WRAM")
+        init_wram_buf = (ctypes.c_uint8 * wram_sz)() if wram_sz > 0 else None
+        eff_max = max(1, max_steps)
+        step_buf = (RtFrameTraceStep * eff_max)()
+        step_cnt = ctypes.c_size_t(0)
+
+        rc = int(
+            self._c.rt_qn_capture_frame_trace(
+                h,
+                pbuf,
+                n,
+                init_regs_arr,
+                init_ram_buf,
+                init_wram_buf,
+                wram_sz,
+                step_buf,
+                eff_max,
+                ctypes.byref(step_cnt),
+            )
+        )
+        if rc < 0:
+            raise QuickerNesError(f"rt_qn_capture_frame_trace failed: {rc}")
+
+        lag_frames = int(rc & 0xFFFF)
+        bad_access = bool((rc >> 24) & 0xFF)
+        init_regs = {
+            "A": int(init_regs_arr[0]),
+            "X": int(init_regs_arr[1]),
+            "Y": int(init_regs_arr[2]),
+            "SP": int(init_regs_arr[3]),
+            "PC": int(init_regs_arr[4]),
+            "P": int(init_regs_arr[5]),
+        }
+        steps: list[FrameTraceStepRecord] = []
+        for idx in range(int(step_cnt.value)):
+            st = step_buf[idx]
+            steps.append(
+                FrameTraceStepRecord(
+                    frame=int(st.frame),
+                    pc=int(st.pc),
+                    raw_op=int(st.raw_op),
+                    raw_b1=int(st.raw_b1),
+                    raw_b2=int(st.raw_b2),
+                    a=int(st.a),
+                    x=int(st.x),
+                    y=int(st.y),
+                    sp=int(st.sp),
+                    p_latch=int(st.p_latch),
+                    joypad_read_ordinal=int(st.flags),
+                )
+            )
+        return FrameTraceCapture(
+            init_regs=init_regs,
+            init_ram=bytes(init_ram_buf),
+            init_wram=bytes(init_wram_buf) if init_wram_buf is not None else b"",
+            steps=steps,
+            lag_frames=lag_frames,
+            bad_access=bad_access,
+        )
+
+    def peek_code(self, address: int, count: int = 1) -> bytes:
+        h = self._ensure_open()
+        n = max(0, int(count))
+        if n == 0:
+            return b""
+        buf = (ctypes.c_uint8 * n)()
+        rc = int(self._c.rt_qn_peek_code(h, int(address) & 0xFFFF, buf, n))
+        if rc < 0:
+            raise QuickerNesError(f"rt_qn_peek_code failed: {rc}")
+        return bytes(buf[:rc])
+
     def ram_bytes(self) -> bytes:
         h = self._ensure_open()
         ptr = self._c.rt_qn_ram_ptr(h)
@@ -492,7 +1057,7 @@ class QuickerNesHandle(AbstractContextManager["QuickerNesHandle"]):
         h = self._ensure_open()
         buf = (ctypes.c_uint8 * 128)()
         n = int(self._c.rt_qn_get_phase_state(h, buf, 128))
-        return bytes(buf[:max(0, n)])
+        return bytes(buf[: max(0, n)])
 
     def metrohash128(self, *, include_phase: bool = True) -> tuple[int, int]:
         h = self._ensure_open()
@@ -554,6 +1119,11 @@ class QuickerNesClient(AbstractContextManager["QuickerNesClient"]):
         assert self._handle is not None
         return self._handle
 
+    def rebind_base_state(self, base_state: bytes) -> None:
+        self._base_state = base_state
+        if self._handle is not None:
+            self._handle.load_state(base_state)
+
     def list_memory(self) -> list[MemoryDomain]:
         return self._need_handle().list_memory()
 
@@ -579,8 +1149,29 @@ class QuickerNesClient(AbstractContextManager["QuickerNesClient"]):
         pads = entries_to_pad_bytes(entries[:n])
         h.load_state(self._base_state)
 
+        c_watches, kept = encode_watches(watches)
+        nw = len(kept)
+        out_i64 = (ctypes.c_int64 * max(1, nw))()
         each_rows: list[dict[str, Any]] = []
         lag_frames = 0
+
+        for idx, b in enumerate(pads, start=1):
+            if each_frame and nw > 0:
+                jreads, _ = h.step_watches_raw(b, c_watches, nw, out_i64)
+                if jreads == 0:
+                    lag_frames += 1
+                each_rows.append(
+                    {
+                        "frame": idx,
+                        "values": [{"name": kept[wi].name, "value": int(out_i64[wi])} for wi in range(nw)],
+                    }
+                )
+            else:
+                h.step(b, 0, render=False)
+                if h.joypad_reads() == 0:
+                    lag_frames += 1
+                if each_frame:
+                    each_rows.append({"frame": idx, "values": []})
 
         def _read_watch(w: ProbeWatch) -> int:
             raw = h.read_domain(w.domain, w.address, w.width)
@@ -588,17 +1179,6 @@ class QuickerNesClient(AbstractContextManager["QuickerNesClient"]):
                 return 0
             return int.from_bytes(raw[: w.width], "little", signed=w.signed)
 
-        for idx, b in enumerate(pads, start=1):
-            h.step(b, 0, render=False)
-            if h.joypad_reads() == 0:
-                lag_frames += 1
-            if each_frame:
-                each_rows.append(
-                    {
-                        "frame": idx,
-                        "values": [{"name": w.name, "value": _read_watch(w)} for w in watches],
-                    }
-                )
         final_vals = [{"name": w.name, "value": _read_watch(w)} for w in watches]
         h.load_state(self._base_state)
         return {
@@ -640,6 +1220,7 @@ class QuickerNesWorkerPool(AbstractContextManager["QuickerNesWorkerPool"]):
         lib_path: Path | None = None,
         flat_code_map: bool = False,
         dedup_mode: int = 2,
+        state_mask_flags: int = 0,
     ) -> None:
         self._lib = QuickerNesLib.get(lib_path)
         self._c = self._lib.cdll
@@ -651,10 +1232,14 @@ class QuickerNesWorkerPool(AbstractContextManager["QuickerNesWorkerPool"]):
         self._prefix = list(prefix or [])
         self._flat_code_map = flat_code_map
         self._dedup_mode = dedup_mode
+        self._state_mask_flags = int(state_mask_flags) & FLAG_MASK_ALL
         self._lock = threading.Lock()
         self._pool_ptr: int = int(self._c.rt_qn_pool_create(self._rom_buf, len(rom_bytes), self._workers))
         if not self._pool_ptr:
             raise QuickerNesError("rt_qn_pool_create returned NULL")
+        self._full_state_size = int(self._c.rt_qn_pool_state_size(self._pool_ptr))
+        if self._state_mask_flags:
+            self._c.rt_qn_pool_set_state_mask_flags(self._pool_ptr, self._state_mask_flags)
         self._borrow_client: QuickerNesClient | None = None
 
         self.total_trials: int = 0
@@ -665,6 +1250,57 @@ class QuickerNesWorkerPool(AbstractContextManager["QuickerNesWorkerPool"]):
     @property
     def workers_count(self) -> int:
         return self._workers
+
+    @property
+    def state_mask_flags(self) -> int:
+        return self._state_mask_flags
+
+    @property
+    def full_state_size(self) -> int:
+        return self._full_state_size
+
+    def state_size(self) -> int:
+        with self._lock:
+            if not self._pool_ptr:
+                return 0
+            return int(self._c.rt_qn_pool_state_size(self._pool_ptr))
+
+    def set_state_mask_flags(self, mask_flags: int) -> int:
+        bits = int(mask_flags) & FLAG_MASK_ALL
+        with self._lock:
+            if not self._pool_ptr:
+                raise QuickerNesError("QuickerNesWorkerPool is closed")
+            rc = int(self._c.rt_qn_pool_set_state_mask_flags(self._pool_ptr, bits))
+            if rc < 0:
+                raise QuickerNesError(f"rt_qn_pool_set_state_mask_flags failed: {rc}")
+            self._state_mask_flags = bits
+            return rc
+
+    def prime_base_state(self, full_state: bytes, mask_flags: int) -> bytes:
+        """Load `full_state` (`mask=0`) into every C++ worker, apply `mask_flags`, and return masked state."""
+        bits = int(mask_flags) & FLAG_MASK_ALL
+        if bits == 0 and len(full_state) == self._full_state_size:
+            self.set_state_mask_flags(0)
+            return full_state
+        in_buf = (ctypes.c_uint8 * len(full_state)).from_buffer_copy(full_state)
+        out_buf = (ctypes.c_uint8 * self._full_state_size)()
+        with self._lock:
+            if not self._pool_ptr:
+                raise QuickerNesError("QuickerNesWorkerPool is closed")
+            rc = int(
+                self._c.rt_qn_pool_prime_base_state(
+                    self._pool_ptr,
+                    in_buf,
+                    len(full_state),
+                    bits,
+                    out_buf,
+                    self._full_state_size,
+                )
+            )
+            if rc < 0:
+                raise QuickerNesError(f"rt_qn_pool_prime_base_state failed: {rc}")
+            self._state_mask_flags = bits
+            return bytes(out_buf[:rc])
 
     def __enter__(self) -> QuickerNesWorkerPool:
         return self
@@ -702,22 +1338,25 @@ class QuickerNesWorkerPool(AbstractContextManager["QuickerNesWorkerPool"]):
             if self._pool_ptr:
                 self._c.rt_qn_pool_clear_dedup(self._pool_ptr)
 
-    def borrow_client(self) -> QuickerNesClient | None:
+    def borrow_client(self, *, base_state: bytes | None = None) -> QuickerNesClient | None:
         if not self._pool_ptr:
             return None
+        target_state = base_state if base_state is not None else self._base_state
         if self._borrow_client is None:
             self._borrow_client = QuickerNesClient(
                 self._rom_bytes,
-                self._base_state,
+                target_state,
                 lib_path=self._lib.path,
                 flat_code_map=self._flat_code_map,
             )
             self._borrow_client.start()
+        elif base_state is not None:
+            self._borrow_client.rebind_base_state(base_state)
         return self._borrow_client
 
     def release_client(self, client: QuickerNesClient) -> None:
         if client._handle is not None:
-            client._handle.load_state(self._base_state)
+            client._handle.load_state(client._base_state)
 
     def run_batch_fast(
         self,
@@ -730,8 +1369,9 @@ class QuickerNesWorkerPool(AbstractContextManager["QuickerNesWorkerPool"]):
         dedup_mode: int | None = None,
         prefix: Sequence[str] = (),
         base_state: bytes | None = None,
+        state_mask_flags: int | None = None,
     ) -> dict[str, Any]:
-        """Execute trials directly in C++ threads returning RAM/watches/MetroHashes/lag/bad_access."""
+        """Execute trials directly in persistent C++ threads returning RAM/watches/MetroHashes/lag/bad_access."""
         if not trials:
             return {
                 "ram": [],
@@ -746,13 +1386,14 @@ class QuickerNesWorkerPool(AbstractContextManager["QuickerNesWorkerPool"]):
             }
         pfx = list(prefix) if prefix else self._prefix
         pfx_len = len(pfx)
+        pfx_bytes = entries_to_pad_bytes(pfx) if pfx else b""
         encoded: list[bytes] = []
         offsets: list[int] = []
         lengths: list[int] = []
         cursor = 0
         max_len = 0
         for _, entries in trials:
-            seq = entries_to_pad_bytes(pfx + list(entries))
+            seq = pfx_bytes + entries_to_pad_bytes(entries)
             encoded.append(seq)
             offsets.append(cursor)
             lengths.append(len(seq))
@@ -762,11 +1403,15 @@ class QuickerNesWorkerPool(AbstractContextManager["QuickerNesWorkerPool"]):
 
         flat_bytes = b"".join(encoded)
         n_trials = len(trials)
-        flat_buf = (ctypes.c_uint8 * max(1, len(flat_bytes))).from_buffer_copy(flat_bytes) if flat_bytes else (ctypes.c_uint8 * 1)()
+        flat_buf = (
+            (ctypes.c_uint8 * max(1, len(flat_bytes))).from_buffer_copy(flat_bytes)
+            if flat_bytes
+            else (ctypes.c_uint8 * 1)()
+        )
         off_buf = (ctypes.c_uint32 * n_trials)(*offsets)
         len_buf = (ctypes.c_uint32 * n_trials)(*lengths)
 
-        w_arr, kept_watches = _encode_watches(watches)
+        w_arr, kept_watches = encode_watches(watches)
         n_watches = len(kept_watches)
 
         out_ram = (ctypes.c_uint8 * (n_trials * 2048))() if need_ram else None
@@ -783,14 +1428,40 @@ class QuickerNesWorkerPool(AbstractContextManager["QuickerNesWorkerPool"]):
         out_flags = (ctypes.c_uint8 * n_trials)()
         out_tot = ctypes.c_uint64(0)
 
-        flags = FLAG_FLAT_MAP if self._flat_code_map else 0
-        eff_dedup = self._dedup_mode if dedup_mode is None else dedup_mode
-
+        eff_mask = (self._state_mask_flags if state_mask_flags is None else int(state_mask_flags)) & FLAG_MASK_ALL
         eff_state = base_state if base_state is not None else self._base_state
-        state_buf = (ctypes.c_uint8 * len(eff_state)).from_buffer_copy(eff_state) if base_state is not None else self._base_state_buf
+
         with self._lock:
             if not self._pool_ptr:
                 raise QuickerNesError("QuickerNesWorkerPool is closed")
+            if eff_mask != 0 and len(eff_state) == self._full_state_size:
+                in_full = (ctypes.c_uint8 * len(eff_state)).from_buffer_copy(eff_state)
+                primed_buf = (ctypes.c_uint8 * self._full_state_size)()
+                prc = int(
+                    self._c.rt_qn_pool_prime_base_state(
+                        self._pool_ptr,
+                        in_full,
+                        len(eff_state),
+                        eff_mask,
+                        primed_buf,
+                        self._full_state_size,
+                    )
+                )
+                if prc < 0:
+                    raise QuickerNesError(f"rt_qn_pool_prime_base_state failed: {prc}")
+                self._state_mask_flags = eff_mask
+                eff_state = bytes(primed_buf[:prc])
+            elif eff_mask == 0 and self._state_mask_flags != 0 and len(eff_state) == self._full_state_size:
+                self._c.rt_qn_pool_set_state_mask_flags(self._pool_ptr, 0)
+                self._state_mask_flags = 0
+
+            flags = (FLAG_FLAT_MAP if self._flat_code_map else 0) | eff_mask
+            eff_dedup = self._dedup_mode if dedup_mode is None else dedup_mode
+            state_buf = (
+                (ctypes.c_uint8 * len(eff_state)).from_buffer_copy(eff_state)
+                if (base_state is not None or eff_state is not self._base_state)
+                else self._base_state_buf
+            )
             rc = int(
                 self._c.rt_qn_pool_run_batch(
                     self._pool_ptr,
@@ -882,6 +1553,207 @@ class QuickerNesWorkerPool(AbstractContextManager["QuickerNesWorkerPool"]):
             "pfx_len": pfx_len,
         }
 
+    def run_explore_fast(
+        self,
+        base_states: Sequence[bytes],
+        trials: Sequence[tuple[int, bytes]],
+        spec: RtExploreSpec,
+        *,
+        dedup_mode: int | None = None,
+        state_mask_flags: int | None = None,
+        save_unique_states: bool = True,
+        need_ram: bool = True,
+    ) -> dict[str, Any]:
+        """Run multi-cell Go-Explore wave across persistent C++ workers with per-frame OAM/CIRAM/coord sampling & parallel state save."""
+        if not trials or not base_states:
+            return {
+                "frames": None,
+                "trials": [],
+                "lengths": [],
+                "max_horizon": 0,
+                "state_stride": 0,
+                "ram_buf": b"",
+                "states_buf": b"",
+                "frames_total": 0,
+            }
+        n_base = len(base_states)
+        state_stride = len(base_states[0])
+        for bs in base_states:
+            if len(bs) != state_stride:
+                raise QuickerNesError("All base_states in run_explore_fast must share identical state_stride")
+
+        flat_states = b"".join(base_states)
+        states_in_buf = (ctypes.c_uint8 * len(flat_states)).from_buffer_copy(flat_states)
+
+        n_trials = len(trials)
+        st_indices: list[int] = []
+        offsets: list[int] = []
+        lengths: list[int] = []
+        encoded: list[bytes] = []
+        cursor = 0
+        max_len = 0
+        for st_idx, pad_bytes in trials:
+            st_indices.append(int(st_idx))
+            encoded.append(pad_bytes)
+            offsets.append(cursor)
+            lengths.append(len(pad_bytes))
+            cursor += len(pad_bytes)
+            if len(pad_bytes) > max_len:
+                max_len = len(pad_bytes)
+
+        max_horizon = max(1, max_len)
+        flat_inputs = b"".join(encoded)
+        in_buf = (
+            (ctypes.c_uint8 * max(1, len(flat_inputs))).from_buffer_copy(flat_inputs)
+            if flat_inputs
+            else (ctypes.c_uint8 * 1)()
+        )
+        idx_buf = (ctypes.c_uint32 * n_trials)(*st_indices)
+        off_buf = (ctypes.c_uint32 * n_trials)(*offsets)
+        len_buf = (ctypes.c_uint32 * n_trials)(*lengths)
+
+        out_frames = (RtExploreFrame * (n_trials * max_horizon))()
+        out_trials = (RtExploreTrialOut * n_trials)()
+        out_ram = (ctypes.c_uint8 * (n_trials * 2048))() if need_ram else None
+        out_end_states = (ctypes.c_uint8 * (n_trials * state_stride))() if save_unique_states else None
+        out_tot = ctypes.c_uint64(0)
+
+        eff_mask = (self._state_mask_flags if state_mask_flags is None else int(state_mask_flags)) & FLAG_MASK_ALL
+        eff_dedup = self._dedup_mode if dedup_mode is None else dedup_mode
+
+        with self._lock:
+            if not self._pool_ptr:
+                raise QuickerNesError("QuickerNesWorkerPool is closed")
+            if eff_mask != self._state_mask_flags:
+                self._c.rt_qn_pool_set_state_mask_flags(self._pool_ptr, eff_mask)
+                self._state_mask_flags = eff_mask
+            flags = (FLAG_FLAT_MAP if self._flat_code_map else 0) | eff_mask
+            rc = int(
+                self._c.rt_qn_pool_run_explore(
+                    self._pool_ptr,
+                    states_in_buf,
+                    n_base,
+                    state_stride,
+                    idx_buf,
+                    in_buf,
+                    off_buf,
+                    len_buf,
+                    n_trials,
+                    ctypes.byref(spec),
+                    flags,
+                    eff_dedup,
+                    max_horizon,
+                    1 if save_unique_states else 0,
+                    out_frames,
+                    out_trials,
+                    out_ram,
+                    out_end_states,
+                    ctypes.byref(out_tot),
+                )
+            )
+        if rc != 0:
+            raise QuickerNesError(f"rt_qn_pool_run_explore failed: {rc}")
+
+        l1_hits = sum(1 for i in range(n_trials) if int(out_trials[i].dedup_flags) & OUT_DEDUP_L1)
+        l2_hits = sum(1 for i in range(n_trials) if int(out_trials[i].dedup_flags) & OUT_DEDUP_L2)
+        self.total_trials += n_trials
+        self.dedup_l1_hits += l1_hits
+        self.dedup_l2_hits += l2_hits
+        self.total_frames_emulated += int(out_tot.value)
+
+        return {
+            "frames": out_frames,
+            "trials": out_trials,
+            "lengths": lengths,
+            "max_horizon": max_horizon,
+            "state_stride": state_stride,
+            "ram_view": memoryview(out_ram).cast("B") if out_ram is not None else memoryview(b""),
+            "states_view": memoryview(out_end_states).cast("B") if out_end_states is not None else memoryview(b""),
+            "ram_owner": out_ram,
+            "states_owner": out_end_states,
+            "frames_total": int(out_tot.value),
+        }
+
+    def save_states_parallel(
+        self,
+        base_states: Sequence[bytes],
+        requests: Sequence[tuple[int, bytes]],
+        *,
+        state_mask_flags: int | None = None,
+    ) -> list[tuple[bytes, bytes, tuple[int, int]]]:
+        """Serialize intermediate-frame savestates in parallel across C++ pool workers."""
+        if not requests or not base_states:
+            return []
+        n_base = len(base_states)
+        state_stride = len(base_states[0])
+        flat_states = b"".join(base_states)
+        states_in_buf = (ctypes.c_uint8 * len(flat_states)).from_buffer_copy(flat_states)
+
+        n_reqs = len(requests)
+        st_indices: list[int] = []
+        offsets: list[int] = []
+        lengths: list[int] = []
+        encoded: list[bytes] = []
+        cursor = 0
+        for st_idx, pad_bytes in requests:
+            st_indices.append(int(st_idx))
+            encoded.append(pad_bytes)
+            offsets.append(cursor)
+            lengths.append(len(pad_bytes))
+            cursor += len(pad_bytes)
+
+        flat_inputs = b"".join(encoded)
+        in_buf = (
+            (ctypes.c_uint8 * max(1, len(flat_inputs))).from_buffer_copy(flat_inputs)
+            if flat_inputs
+            else (ctypes.c_uint8 * 1)()
+        )
+        idx_buf = (ctypes.c_uint32 * n_reqs)(*st_indices)
+        off_buf = (ctypes.c_uint32 * n_reqs)(*offsets)
+        len_buf = (ctypes.c_uint32 * n_reqs)(*lengths)
+
+        out_states = (ctypes.c_uint8 * (n_reqs * state_stride))()
+        out_ram = (ctypes.c_uint8 * (n_reqs * 2048))()
+        out_hashes = (ctypes.c_uint64 * (n_reqs * 2))()
+
+        eff_mask = (self._state_mask_flags if state_mask_flags is None else int(state_mask_flags)) & FLAG_MASK_ALL
+        with self._lock:
+            if not self._pool_ptr:
+                raise QuickerNesError("QuickerNesWorkerPool is closed")
+            if eff_mask != self._state_mask_flags:
+                self._c.rt_qn_pool_set_state_mask_flags(self._pool_ptr, eff_mask)
+                self._state_mask_flags = eff_mask
+            flags = (FLAG_FLAT_MAP if self._flat_code_map else 0) | eff_mask
+            rc = int(
+                self._c.rt_qn_pool_save_states(
+                    self._pool_ptr,
+                    states_in_buf,
+                    n_base,
+                    state_stride,
+                    idx_buf,
+                    in_buf,
+                    off_buf,
+                    len_buf,
+                    n_reqs,
+                    flags,
+                    out_states,
+                    out_ram,
+                    out_hashes,
+                )
+            )
+        if rc != 0:
+            raise QuickerNesError(f"rt_qn_pool_save_states failed: {rc}")
+
+        st_mv = memoryview(out_states).cast("B")
+        ram_mv = memoryview(out_ram).cast("B")
+        results: list[tuple[bytes, bytes, tuple[int, int]]] = []
+        for r in range(n_reqs):
+            st_b = bytes(st_mv[r * state_stride : (r + 1) * state_stride])
+            rm_b = bytes(ram_mv[r * 2048 : (r + 1) * 2048])
+            mh = (int(out_hashes[r * 2]), int(out_hashes[r * 2 + 1]))
+            results.append((st_b, rm_b, mh))
+        return results
+
     def run_batch_prefixed(
         self,
         prefix: list[str],
@@ -889,10 +1761,18 @@ class QuickerNesWorkerPool(AbstractContextManager["QuickerNesWorkerPool"]):
         watches: list[ProbeWatch],
         *,
         each_frame: bool = False,
+        base_state: bytes | None = None,
     ) -> list[TrialOutcome]:
         if not trials:
             return []
-        res = self.run_batch_fast(trials, watches=watches, each_frame=each_frame, need_ram=False, prefix=prefix)
+        res = self.run_batch_fast(
+            trials,
+            watches=watches,
+            each_frame=each_frame,
+            need_ram=False,
+            prefix=prefix,
+            base_state=base_state,
+        )
         out: list[TrialOutcome] = []
         for idx, (trial_id, entries) in enumerate(trials):
             out.append(
@@ -919,8 +1799,9 @@ class QuickerNesWorkerPool(AbstractContextManager["QuickerNesWorkerPool"]):
         watches: list[ProbeWatch],
         *,
         each_frame: bool = False,
+        base_state: bytes | None = None,
     ) -> list[TrialOutcome]:
-        return self.run_batch_prefixed([], trials, watches, each_frame=each_frame)
+        return self.run_batch_prefixed([], trials, watches, each_frame=each_frame, base_state=base_state)
 
     def run_trial(
         self,
@@ -930,9 +1811,10 @@ class QuickerNesWorkerPool(AbstractContextManager["QuickerNesWorkerPool"]):
         *,
         frames: int | None = None,
         each_frame: bool = False,
+        base_state: bytes | None = None,
     ) -> TrialOutcome:
         seq = entries if frames is None else entries[:frames]
-        return self.run_batch([(trial_id, seq)], watches, each_frame=each_frame)[0]
+        return self.run_batch([(trial_id, seq)], watches, each_frame=each_frame, base_state=base_state)[0]
 
     def run_trial_prefixed(
         self,
@@ -943,9 +1825,10 @@ class QuickerNesWorkerPool(AbstractContextManager["QuickerNesWorkerPool"]):
         *,
         frames: int | None = None,
         each_frame: bool = False,
+        base_state: bytes | None = None,
     ) -> TrialOutcome:
         seq = entries if frames is None else entries[:frames]
-        return self.run_batch_prefixed(prefix, [(trial_id, seq)], watches, each_frame=each_frame)[0]
+        return self.run_batch_prefixed(prefix, [(trial_id, seq)], watches, each_frame=each_frame, base_state=base_state)[0]
 
     def run_watch_slices(
         self,
@@ -954,6 +1837,7 @@ class QuickerNesWorkerPool(AbstractContextManager["QuickerNesWorkerPool"]):
         *,
         prefix: list[str] | None = None,
         each_frame: bool = False,
+        base_state: bytes | None = None,
     ) -> list[TrialOutcome]:
         if not watch_slices:
             return []
@@ -964,7 +1848,13 @@ class QuickerNesWorkerPool(AbstractContextManager["QuickerNesWorkerPool"]):
                 if w.name not in seen_names:
                     seen_names.add(w.name)
                     merged.append(w)
-        single = self.run_batch_prefixed(list(prefix or []), [(0, entries)], merged, each_frame=each_frame)[0]
+        single = self.run_batch_prefixed(
+            list(prefix or []),
+            [(0, entries)],
+            merged,
+            each_frame=each_frame,
+            base_state=base_state,
+        )[0]
         outcomes: list[TrialOutcome] = []
         for idx, sl in enumerate(watch_slices):
             names = {w.name for w in sl}
@@ -984,30 +1874,122 @@ class QuickerNesWorkerPool(AbstractContextManager["QuickerNesWorkerPool"]):
 
 
 class _NativePoolLease(AbstractContextManager["_NativePoolLease"]):
-    """Lease wrapper around a cached QuickerNesWorkerPool so `with` exit keeps pool warm."""
+    """Lease wrapper around the shared QuickerNesWorkerPool binding a specific `base_state`."""
 
-    def __init__(self, adapter: QuickerNesAdapter, pool: QuickerNesWorkerPool, prefix: Sequence[str] = ()) -> None:
+    def __init__(
+        self,
+        adapter: QuickerNesAdapter,
+        pool: QuickerNesWorkerPool,
+        *,
+        base_state: bytes,
+        prefix: Sequence[str] = (),
+    ) -> None:
         self._adapter = adapter
         self._pool = pool
+        self._base_state = base_state
         self._prefix = list(prefix)
         self._released = False
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._pool, name)
 
-    def run_batch(self, trials: list[tuple[int, list[str]]], watches: list[ProbeWatch], *, each_frame: bool = False) -> list[TrialOutcome]:
-        if self._prefix:
-            return self._pool.run_batch_prefixed(self._prefix, trials, watches, each_frame=each_frame)
-        return self._pool.run_batch(trials, watches, each_frame=each_frame)
+    def borrow_client(self) -> QuickerNesClient | None:
+        return self._pool.borrow_client(base_state=self._base_state)
 
-    def run_trial(self, trial_id: int, entries: list[str], watches: list[ProbeWatch], *, frames: int | None = None, each_frame: bool = False) -> TrialOutcome:
-        if self._prefix:
-            return self._pool.run_trial_prefixed(trial_id, self._prefix, entries, watches, frames=frames, each_frame=each_frame)
-        return self._pool.run_trial(trial_id, entries, watches, frames=frames, each_frame=each_frame)
+    def release_client(self, client: QuickerNesClient) -> None:
+        self._pool.release_client(client)
 
-    def run_watch_slices(self, entries: list[str], watch_slices: list[list[ProbeWatch]], *, prefix: list[str] | None = None, each_frame: bool = False) -> list[TrialOutcome]:
+    def run_batch_fast(self, trials: Sequence[tuple[int, Sequence[str]]], **kwargs: Any) -> dict[str, Any]:
+        if kwargs.get("base_state") is None:
+            kwargs["base_state"] = self._base_state
+        return self._pool.run_batch_fast(trials, **kwargs)
+
+    def run_batch(
+        self,
+        trials: list[tuple[int, list[str]]],
+        watches: list[ProbeWatch],
+        *,
+        each_frame: bool = False,
+    ) -> list[TrialOutcome]:
+        return self._pool.run_batch_prefixed(
+            self._prefix,
+            trials,
+            watches,
+            each_frame=each_frame,
+            base_state=self._base_state,
+        )
+
+    def run_batch_prefixed(
+        self,
+        prefix: list[str],
+        trials: list[tuple[int, list[str]]],
+        watches: list[ProbeWatch],
+        *,
+        each_frame: bool = False,
+    ) -> list[TrialOutcome]:
+        return self._pool.run_batch_prefixed(
+            self._prefix + list(prefix),
+            trials,
+            watches,
+            each_frame=each_frame,
+            base_state=self._base_state,
+        )
+
+    def run_trial(
+        self,
+        trial_id: int,
+        entries: list[str],
+        watches: list[ProbeWatch],
+        *,
+        frames: int | None = None,
+        each_frame: bool = False,
+    ) -> TrialOutcome:
+        return self._pool.run_trial_prefixed(
+            trial_id,
+            self._prefix,
+            entries,
+            watches,
+            frames=frames,
+            each_frame=each_frame,
+            base_state=self._base_state,
+        )
+
+    def run_trial_prefixed(
+        self,
+        trial_id: int,
+        prefix: list[str],
+        entries: list[str],
+        watches: list[ProbeWatch],
+        *,
+        frames: int | None = None,
+        each_frame: bool = False,
+    ) -> TrialOutcome:
+        return self._pool.run_trial_prefixed(
+            trial_id,
+            self._prefix + list(prefix),
+            entries,
+            watches,
+            frames=frames,
+            each_frame=each_frame,
+            base_state=self._base_state,
+        )
+
+    def run_watch_slices(
+        self,
+        entries: list[str],
+        watch_slices: list[list[ProbeWatch]],
+        *,
+        prefix: list[str] | None = None,
+        each_frame: bool = False,
+    ) -> list[TrialOutcome]:
         merged_pfx = self._prefix + list(prefix or [])
-        return self._pool.run_watch_slices(entries, watch_slices, prefix=merged_pfx or None, each_frame=each_frame)
+        return self._pool.run_watch_slices(
+            entries,
+            watch_slices,
+            prefix=merged_pfx or None,
+            each_frame=each_frame,
+            base_state=self._base_state,
+        )
 
     def __enter__(self) -> _NativePoolLease:
         return self
@@ -1024,6 +2006,21 @@ class _NativePoolLease(AbstractContextManager["_NativePoolLease"]):
         if not self._released:
             self._released = True
             self._adapter._release_pool(self._pool)
+
+
+def _close_native_resources(state: dict[str, Any]) -> None:
+    pool = state.pop("pool", None)
+    if pool is not None:
+        try:
+            pool.close()
+        except Exception:
+            pass
+    handle = state.pop("handle", None)
+    if handle is not None:
+        try:
+            handle.close()
+        except Exception:
+            pass
 
 
 class QuickerNesAdapter:
@@ -1048,34 +2045,47 @@ class QuickerNesAdapter:
         self._ines_header = hdr
         self._prg_rom = prg_rom
         self._mapper_id = mapper_id
+
+        self._handle_lock = threading.Lock()
         self._pool_lock = threading.Lock()
-        self._pools: dict[str, QuickerNesWorkerPool] = {}
-        self._pool_order: list[str] = []
-        self._pool_leases: dict[int, int] = {}
-        self._retired_pools: dict[int, QuickerNesWorkerPool] = {}
+        self._res_state: dict[str, Any] = {"handle": None, "pool": None}
+        self._poweron_state: bytes | None = None
+        self._active_leases: int = 0
+        self._closed = False
+        self._finalizer = weakref.finalize(self, _close_native_resources, self._res_state)
+
+    def _ensure_shared_handle_locked(self) -> tuple[QuickerNesHandle, bytes]:
+        if self._closed:
+            raise QuickerNesError("QuickerNesAdapter is closed")
+        h: QuickerNesHandle | None = self._res_state.get("handle")
+        if h is None:
+            h = QuickerNesHandle(
+                self._rom_bytes,
+                lib_path=self._lib_path,
+                flat_code_map=self._flat_code_map,
+            )
+            self._poweron_state = h.save_state()
+            self._res_state["handle"] = h
+        assert self._poweron_state is not None
+        if h.get_state_mask_flags() != 0:
+            h.set_state_mask_flags(0)
+        return h, self._poweron_state
 
     def close(self) -> None:
         with self._pool_lock:
-            pools = list(self._pools.values()) + list(self._retired_pools.values())
-            self._pools.clear()
-            self._pool_order.clear()
-            self._retired_pools.clear()
-            self._pool_leases.clear()
-        for p in pools:
-            p.close()
+            self._closed = True
+            pool: QuickerNesWorkerPool | None = self._res_state.pop("pool", None)
+        with self._handle_lock:
+            handle: QuickerNesHandle | None = self._res_state.pop("handle", None)
+        if pool is not None:
+            pool.close()
+        if handle is not None:
+            handle.close()
 
     def _release_pool(self, pool: QuickerNesWorkerPool) -> None:
-        to_close: QuickerNesWorkerPool | None = None
-        pid = id(pool)
+        del pool
         with self._pool_lock:
-            cnt = max(0, self._pool_leases.get(pid, 1) - 1)
-            if cnt == 0:
-                self._pool_leases.pop(pid, None)
-                to_close = self._retired_pools.pop(pid, None)
-            else:
-                self._pool_leases[pid] = cnt
-        if to_close is not None:
-            to_close.close()
+            self._active_leases = max(0, self._active_leases - 1)
 
     def create_checkpoint(
         self,
@@ -1084,10 +2094,12 @@ class QuickerNesAdapter:
         *,
         diskless: bool = True,
     ) -> Checkpoint:
-        del diskless
-        work_dir = TemporaryDirectory(prefix="retrotas-qn-")
-        wpath = Path(work_dir.name)
-        proj = wpath / "native.chimeraProj"
+        work_dir: TemporaryDirectory[str] | None = None if diskless else TemporaryDirectory(prefix="retrotas-qn-")
+        proj = (
+            self.game.parent / f".diskless_{self.game.stem}_f{frame}.chimeraProj"
+            if work_dir is None
+            else Path(work_dir.name) / "native.chimeraProj"
+        )
         raw_rows = [line for line in movie_lines if line.startswith("|")]
         if len(raw_rows) < frame:
             width = len(raw_rows[0]) if raw_rows else 10
@@ -1100,7 +2112,10 @@ class QuickerNesAdapter:
             if hline.startswith("LogKey:"):
                 input_key = hline.split("LogKey:", 1)[1].strip()
                 break
-        with QuickerNesHandle(self._rom_bytes, lib_path=self._lib_path, flat_code_map=self._flat_code_map) as h:
+        with self._handle_lock:
+            h, pwr_state = self._ensure_shared_handle_locked()
+            h.reset()
+            h.load_state(pwr_state)
             h.step_many(entries, render=False)
             state_bytes = h.save_state()
             ram = h.ram_bytes()
@@ -1127,12 +2142,16 @@ class QuickerNesAdapter:
         *,
         diskless: bool = True,
     ) -> Checkpoint:
-        del diskless
         base_state = self._need_state(checkpoint)
-        work_dir = TemporaryDirectory(prefix="retrotas-qn-adv-")
-        wpath = Path(work_dir.name)
-        proj = wpath / "native.chimeraProj"
-        with QuickerNesHandle(self._rom_bytes, lib_path=self._lib_path, flat_code_map=self._flat_code_map) as h:
+        next_frame = checkpoint.frame + len(entries)
+        work_dir: TemporaryDirectory[str] | None = None if diskless else TemporaryDirectory(prefix="retrotas-qn-adv-")
+        proj = (
+            self.game.parent / f".diskless_{self.game.stem}_f{next_frame}.chimeraProj"
+            if work_dir is None
+            else Path(work_dir.name) / "native.chimeraProj"
+        )
+        with self._handle_lock:
+            h, _ = self._ensure_shared_handle_locked()
             h.load_state(base_state)
             h.step_many(entries, render=False)
             next_state = h.save_state()
@@ -1141,7 +2160,7 @@ class QuickerNesAdapter:
         headers = [line for line in checkpoint.movie_prefix if not line.startswith("|")]
         body = [line for line in checkpoint.movie_prefix if line.startswith("|")]
         return Checkpoint(
-            frame=checkpoint.frame + len(entries),
+            frame=next_frame,
             project=proj,
             state_file=None,
             ram=ram,
@@ -1159,7 +2178,10 @@ class QuickerNesAdapter:
         if checkpoint.native_state is not None:
             return checkpoint.native_state
         body = [line for line in checkpoint.movie_prefix if line.startswith("|")]
-        with QuickerNesHandle(self._rom_bytes, lib_path=self._lib_path, flat_code_map=self._flat_code_map) as h:
+        with self._handle_lock:
+            h, pwr_state = self._ensure_shared_handle_locked()
+            h.reset()
+            h.load_state(pwr_state)
             h.step_many(body, render=False)
             st = h.save_state()
         checkpoint.native_state = st
@@ -1184,7 +2206,8 @@ class QuickerNesAdapter:
     ) -> list[bytes]:
         del ram_size
         base_state = self._need_state(checkpoint)
-        with QuickerNesHandle(self._rom_bytes, lib_path=self._lib_path, flat_code_map=self._flat_code_map) as h:
+        with self._handle_lock:
+            h, _ = self._ensure_shared_handle_locked()
             h.load_state(base_state)
             _, _, _, timeline, _, _ = h.run_trace(entries, trace_frames=-1, capture_ram_timeline=True)
             return timeline
@@ -1200,10 +2223,40 @@ class QuickerNesAdapter:
             return checkpoint.ram, [], dict(checkpoint.registers)
         base_state = self._need_state(checkpoint)
         eff_trace = -1 if trace_frames < 0 else (trace_frames if trace_frames > 0 else len(entries))
-        with QuickerNesHandle(self._rom_bytes, lib_path=self._lib_path, flat_code_map=self._flat_code_map) as h:
+        with self._handle_lock:
+            h, _ = self._ensure_shared_handle_locked()
             h.load_state(base_state)
             ram, steps, regs, _, _, _ = h.run_trace(entries, trace_frames=eff_trace, capture_ram_timeline=False)
             return ram, steps, regs
+
+    def run_pc_probe(
+        self,
+        checkpoint: Checkpoint,
+        entries: Sequence[str],
+        *,
+        watch_pcs: Sequence[int] = (),
+        max_hits: int = 64,
+    ) -> tuple[bytes, list[PcWatchSnapshot], int, bool]:
+        """Run `entries` from `checkpoint` collecting a 100% lossless 64 KB PC bitmap and watch snapshots."""
+        base_state = self._need_state(checkpoint)
+        with self._handle_lock:
+            h, _ = self._ensure_shared_handle_locked()
+            h.load_state(base_state)
+            return h.run_pc_probe(entries, watch_pcs=watch_pcs, max_hits=max_hits)
+
+    def capture_frame_trace(
+        self,
+        checkpoint: Checkpoint,
+        entries: Sequence[str],
+        *,
+        max_steps: int = 250000,
+    ) -> FrameTraceCapture:
+        """Capture full sequential dynamic trace of `entries` from `checkpoint` for Concolic Z3 v2."""
+        base_state = self._need_state(checkpoint)
+        with self._handle_lock:
+            h, _ = self._ensure_shared_handle_locked()
+            h.load_state(base_state)
+            return h.capture_frame_trace(entries, max_steps=max_steps)
 
     def read_domains_at(
         self,
@@ -1213,13 +2266,52 @@ class QuickerNesAdapter:
         domains: tuple[str, ...] = ("OAM", "RAM"),
     ) -> tuple[dict[str, bytes], dict[str, int], list[MemoryDomain]]:
         base_state = self._need_state(checkpoint)
-        with QuickerNesHandle(self._rom_bytes, lib_path=self._lib_path, flat_code_map=self._flat_code_map) as h:
+        with self._handle_lock:
+            h, _ = self._ensure_shared_handle_locked()
             h.load_state(base_state)
             if entries:
                 h.step_many(entries, render=False)
             dom_list = h.list_memory()
             out = {d: h.read_domain(d) for d in domains if h.domain_size(d) > 0}
             return out, h.registers(), dom_list
+
+    def get_shared_pool(
+        self,
+        base_state: bytes,
+        workers: int = 4,
+        *,
+        expected_trials: int | None = None,
+    ) -> QuickerNesWorkerPool:
+        eff_w = 1 if (expected_trials is not None and 1 <= expected_trials <= 48) else max(1, workers)
+        with self._pool_lock:
+            if self._closed:
+                raise QuickerNesError("QuickerNesAdapter is closed")
+            pool: QuickerNesWorkerPool | None = self._res_state.get("pool")
+            if pool is None:
+                pool = QuickerNesWorkerPool(
+                    self._rom_bytes,
+                    base_state,
+                    workers=eff_w,
+                    lib_path=self._lib_path,
+                    flat_code_map=self._flat_code_map,
+                )
+                self._res_state["pool"] = pool
+            elif eff_w > pool.workers_count and (expected_trials is None or expected_trials > 48):
+                pool.scale_to(eff_w)
+            return pool
+
+    def acquire_shared_lease(
+        self,
+        checkpoint: Checkpoint,
+        workers: int = 4,
+        *,
+        expected_trials: int | None = None,
+    ) -> tuple[QuickerNesWorkerPool, _NativePoolLease]:
+        base_state = self._need_state(checkpoint)
+        pool = self.get_shared_pool(base_state, workers=workers, expected_trials=expected_trials)
+        with self._pool_lock:
+            self._active_leases += 1
+        return pool, _NativePoolLease(self, pool, base_state=base_state)
 
     def spawn_pool(
         self,
@@ -1239,42 +2331,8 @@ class QuickerNesAdapter:
                 lib_path=self._lib_path,
                 flat_code_map=self._flat_code_map,
             )
-        state_key = sha256(base_state).hexdigest()[:24]
-        evicted: list[QuickerNesWorkerPool] = []
-        with self._pool_lock:
-            existing = self._pools.get(state_key)
-            if existing is not None:
-                if state_key in self._pool_order:
-                    self._pool_order.remove(state_key)
-                self._pool_order.append(state_key)
-                if eff_w > existing.workers_count and (expected_trials is None or expected_trials > 48):
-                    existing.scale_to(eff_w)
-                self._pool_leases[id(existing)] = self._pool_leases.get(id(existing), 0) + 1
-                return _NativePoolLease(self, existing)
-            pool = QuickerNesWorkerPool(
-                self._rom_bytes,
-                base_state,
-                workers=eff_w,
-                lib_path=self._lib_path,
-                flat_code_map=self._flat_code_map,
-            )
-            self._pools[state_key] = pool
-            self._pool_order.append(state_key)
-            while len(self._pool_order) > 4:
-                old_k = self._pool_order.pop(0)
-                if old_k == state_key:
-                    self._pool_order.append(old_k)
-                    break
-                old_p = self._pools.pop(old_k, None)
-                if old_p is not None:
-                    if self._pool_leases.get(id(old_p), 0) > 0:
-                        self._retired_pools[id(old_p)] = old_p
-                    else:
-                        evicted.append(old_p)
-            self._pool_leases[id(pool)] = self._pool_leases.get(id(pool), 0) + 1
-        for p in evicted:
-            p.close()
-        return _NativePoolLease(self, pool)
+        _, lease = self.acquire_shared_lease(checkpoint, workers=workers, expected_trials=expected_trials)
+        return lease
 
     def cold_replay_verify(
         self,

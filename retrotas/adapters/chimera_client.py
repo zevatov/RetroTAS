@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from hashlib import sha256
@@ -26,7 +26,12 @@ import zipfile
 from .base import CpuStep, MemoryDomain, ProbeWatch, ReplayVerification, TrialOutcome
 
 if TYPE_CHECKING:
-    from retrotas.adapters.quickernes_native import QuickerNesAdapter, QuickerNesClient
+    from retrotas.adapters.quickernes_native import (
+        FrameTraceCapture,
+        PcWatchSnapshot,
+        QuickerNesAdapter,
+        QuickerNesClient,
+    )
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_RUNNER = ROOT / ".build/local/chimera-run"
@@ -701,7 +706,7 @@ class Checkpoint:
     registers: dict[str, int]
     input_key: str
     movie_prefix: list[str]
-    work_dir: TemporaryDirectory[str]
+    work_dir: TemporaryDirectory[str] | None = None
     ines_header: bytes = b""
     mapper_id: int = 0
     anchor_project: Path | None = None
@@ -718,7 +723,9 @@ class Checkpoint:
                 cb()
             except Exception:
                 pass
-        self.work_dir.cleanup()
+        if self.work_dir is not None:
+            self.work_dir.cleanup()
+            self.work_dir = None
 
 
 class _ManagedPoolLease(_PooledWorkerLease):
@@ -770,6 +777,8 @@ class ChimeraAdapter:
         self._pool_order: list[tuple[str, str]] = []
         self._pool_leases: dict[int, int] = {}
         self._retired_pools: dict[int, Any] = {}
+        self._native_shared_key: tuple[str, str] = ("native:shared", str(self.game))
+        self._native_open_ckpts: set[int] = set()
         self._pool_lock = threading.Lock()
         self._finalizer = weakref.finalize(self, _close_pools_finalizer, self._pools)
 
@@ -801,6 +810,10 @@ class ChimeraAdapter:
     def close(self) -> None:
         """Close all cached worker pools owned by this adapter."""
         with self._pool_lock:
+            self._pools.pop(self._native_shared_key, None)
+            if self._native_shared_key in self._pool_order:
+                self._pool_order.remove(self._native_shared_key)
+            self._native_open_ckpts.clear()
             to_close = list(self._pools.values())
             self._pools.clear()
             self._pool_order.clear()
@@ -812,6 +825,21 @@ class ChimeraAdapter:
             p.close()
         if self._native_adapter is not None:
             self._native_adapter.close()
+
+    def _register_native_ckpt(self, ckpt: Checkpoint) -> None:
+        cid = id(ckpt)
+        with self._pool_lock:
+            self._native_open_ckpts.add(cid)
+
+        def _on_close() -> None:
+            with self._pool_lock:
+                self._native_open_ckpts.discard(cid)
+                if not self._native_open_ckpts:
+                    self._pools.pop(self._native_shared_key, None)
+                    if self._native_shared_key in self._pool_order:
+                        self._pool_order.remove(self._native_shared_key)
+
+        ckpt._close_callbacks.append(_on_close)
 
     def _ckpt_key(self, project: Path, state_file: Path | None) -> tuple[str, str]:
         return (str(project.resolve()), str(state_file.resolve()) if state_file is not None else "")
@@ -924,9 +952,8 @@ class ChimeraAdapter:
         header = [l for l in movie_lines if not l.startswith("|")]
         rows = [l for l in movie_lines if l.startswith("|")]
         if nat is not None and diskless:
-            ckpt = nat.create_checkpoint(movie_lines, frame)
-            key = (f"native:{id(ckpt)}", f"f{frame}")
-            ckpt._close_callbacks.append(lambda: self._evict_pool_key(key))
+            ckpt = nat.create_checkpoint(movie_lines, frame, diskless=True)
+            self._register_native_ckpt(ckpt)
             return ckpt
 
         workdir = TemporaryDirectory(prefix="retrotas-ckpt-")
@@ -964,14 +991,14 @@ class ChimeraAdapter:
                 input_key = hl.split("LogKey:", 1)[1].strip()
                 break
         if nat is not None:
-            nat_ckpt = nat.create_checkpoint(movie_lines, frame)
+            nat_ckpt = nat.create_checkpoint(movie_lines, frame, diskless=True)
             try:
                 ram = nat_ckpt.ram
                 prg_rom = nat_ckpt.prg_rom
                 regs = nat_ckpt.registers
                 native_state = nat_ckpt.native_state
             finally:
-                nat_ckpt.work_dir.cleanup()
+                nat_ckpt.close()
         else:
             with ChimeraPipeClient(
                 self.runner,
@@ -1006,12 +1033,15 @@ class ChimeraAdapter:
             mapper_id=mapper_id,
             native_state=native_state,
         )
-        key = self._ckpt_key(proj, state_file)
+        if nat is not None:
+            self._register_native_ckpt(ckpt)
+        else:
+            key = self._ckpt_key(proj, state_file)
 
-        def _cleanup_ckpt() -> None:
-            self._evict_pool_key(key)
+            def _cleanup_ckpt() -> None:
+                self._evict_pool_key(key)
 
-        ckpt._close_callbacks.append(_cleanup_ckpt)
+            ckpt._close_callbacks.append(_cleanup_ckpt)
         return ckpt
 
     def advance_checkpoint(self, checkpoint: Checkpoint, entries: list[str], *, diskless: bool = False) -> Checkpoint:
@@ -1021,15 +1051,14 @@ class ChimeraAdapter:
             return self.create_checkpoint(checkpoint.movie_prefix, checkpoint.frame, diskless=diskless)
         nat = self._get_native()
         if nat is not None and (diskless or checkpoint.state_file is None):
-            adv = nat.advance_checkpoint(checkpoint, entries)
+            adv = nat.advance_checkpoint(checkpoint, entries, diskless=True)
             anchor_proj = checkpoint.anchor_project if checkpoint.anchor_project is not None else checkpoint.project
             anchor_state = checkpoint.anchor_state_file if checkpoint.anchor_project is not None else checkpoint.state_file
             anchor_prefix = checkpoint.anchor_prefix + tuple(entries)
             adv.anchor_project = anchor_proj
             adv.anchor_state_file = anchor_state
             adv.anchor_prefix = anchor_prefix
-            key = (f"native:{id(adv)}", f"f{adv.frame}")
-            adv._close_callbacks.append(lambda: self._evict_pool_key(key))
+            self._register_native_ckpt(adv)
             return adv
 
         workdir = TemporaryDirectory(prefix="retrotas-adv-")
@@ -1059,13 +1088,13 @@ class ChimeraAdapter:
         self.run_cli(cli_args, cwd=wpath)
         native_state: bytes | None = None
         if nat is not None:
-            nat_adv = nat.advance_checkpoint(checkpoint, entries)
+            nat_adv = nat.advance_checkpoint(checkpoint, entries, diskless=True)
             try:
                 ram = nat_adv.ram
                 regs = nat_adv.registers
                 native_state = nat_adv.native_state
             finally:
-                nat_adv.work_dir.cleanup()
+                nat_adv.close()
         else:
             with ChimeraPipeClient(
                 self.runner,
@@ -1098,12 +1127,15 @@ class ChimeraAdapter:
             anchor_prefix=anchor_prefix,
             native_state=native_state,
         )
-        key = self._ckpt_key(proj, next_state)
+        if nat is not None:
+            self._register_native_ckpt(ckpt)
+        else:
+            key = self._ckpt_key(proj, next_state)
 
-        def _cleanup_adv() -> None:
-            self._evict_pool_key(key)
+            def _cleanup_adv() -> None:
+                self._evict_pool_key(key)
 
-        ckpt._close_callbacks.append(_cleanup_adv)
+            ckpt._close_callbacks.append(_cleanup_adv)
         return ckpt
 
     def capture_full_ram_timeline(
@@ -1396,6 +1428,39 @@ class ChimeraAdapter:
                         out[dname] = client.read_memory(dname, 0, by_name[dname].size)
                 return out, client.registers(), dom_list
 
+    def run_pc_probe(
+        self,
+        checkpoint: Checkpoint,
+        entries: Sequence[str],
+        *,
+        watch_pcs: Sequence[int] = (),
+        max_hits: int = 64,
+    ) -> tuple[bytes, list[PcWatchSnapshot], int, bool]:
+        """Collect 64 KB PC-visited bitmap across ALL frames of `entries` + optional watched-PC snapshots."""
+        nat = self._get_native()
+        if nat is not None:
+            return nat.run_pc_probe(checkpoint, entries, watch_pcs=watch_pcs, max_hits=max_hits)
+        seq = list(entries)
+        _, steps, _ = self.inspect_sequence(checkpoint, seq, trace_frames=len(seq))
+        bmap = bytearray(8192)
+        for s in steps:
+            if 0 <= s.pc <= 0xFFFF:
+                bmap[s.pc >> 3] |= 1 << (s.pc & 7)
+        return bytes(bmap), [], 0, any(s.pc < 0x8000 for s in steps)
+
+    def capture_frame_trace(
+        self,
+        checkpoint: Checkpoint,
+        entries: Sequence[str],
+        *,
+        max_steps: int = 250000,
+    ) -> FrameTraceCapture | None:
+        """Capture full sequential dynamic trace of `entries` when native libquickerNES is available."""
+        nat = self._get_native()
+        if nat is not None:
+            return nat.capture_frame_trace(checkpoint, entries, max_steps=max_steps)
+        return None
+
     def spawn_pool(
         self,
         checkpoint: Checkpoint,
@@ -1404,9 +1469,26 @@ class ChimeraAdapter:
         expected_trials: int | None = None,
         persistent: bool = True,
     ) -> Any:
-        """Obtain a warm worker pool for `checkpoint`, using native libquickerNES when available."""
+        """Obtain a warm worker pool for `checkpoint`, sharing one native C++ pool across checkpoints when available."""
         nat = self._get_native()
-        from retrotas.adapters.quickernes_native import QuickerNesWorkerPool
+        if nat is not None:
+            if not persistent:
+                return nat.spawn_pool(
+                    checkpoint,
+                    workers=workers,
+                    expected_trials=expected_trials,
+                    persistent=False,
+                )
+            shared_pool, lease = nat.acquire_shared_lease(
+                checkpoint,
+                workers=workers,
+                expected_trials=expected_trials,
+            )
+            with self._pool_lock:
+                self._pools[self._native_shared_key] = shared_pool
+                if self._native_shared_key not in self._pool_order:
+                    self._pool_order.append(self._native_shared_key)
+            return lease
 
         eff_workers = (
             1
@@ -1415,9 +1497,6 @@ class ChimeraAdapter:
         )
 
         def _make_pool(w_count: int) -> Any:
-            if nat is not None:
-                st = nat._need_state(checkpoint)
-                return QuickerNesWorkerPool(nat._rom_bytes, st, workers=w_count)
             return ChimeraWorkerPool(
                 self.runner,
                 self.core,
@@ -1432,11 +1511,7 @@ class ChimeraAdapter:
         if not persistent:
             return _make_pool(eff_workers)
 
-        key = (
-            self._ckpt_key(checkpoint.project, checkpoint.state_file)
-            if checkpoint.state_file is not None or nat is None
-            else (f"native:{id(checkpoint)}", f"f{checkpoint.frame}")
-        )
+        key = self._ckpt_key(checkpoint.project, checkpoint.state_file)
         pool_to_use: Any = None
         prefix_to_use: list[str] = []
         evicted: list[Any] = []

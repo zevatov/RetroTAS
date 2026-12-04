@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Callable
+import ctypes
 from dataclasses import asdict, dataclass, field
 from hashlib import sha256
 import json
@@ -23,6 +24,12 @@ from retrotas.adapters.chimera_client import (
     read_nes_address_safe,
 )
 from retrotas.adapters.fm2 import nes_entries_to_fm2
+from retrotas.adapters.quickernes_native import (
+    QuickerNesClient,
+    QuickerNesHandle,
+    _parse_nes_line_bits,
+    encode_watches,
+)
 from retrotas.analysis.ram_tracker import NesRamMap, auto_discover_nes_ram
 from retrotas.fuzz.mutators import (
     NES_BUTTON_CHARS,
@@ -348,6 +355,12 @@ class ControllerApi:
         self._wram_size = self._dom_sizes.get("WRAM", 0)
 
         self._watches, self._meta = self._build_watches()
+        self._live_handle: QuickerNesHandle | None = (
+            self._client._need_handle() if isinstance(self._client, QuickerNesClient) else None
+        )
+        self._c_watches, self._kept_watches = encode_watches(self._watches)
+        self._n_kept_watches = len(self._kept_watches)
+        self._watch_i64_buf = (ctypes.c_int64 * max(1, self._n_kept_watches))()
         self._local_entries: list[str] = []
         self._committed_entries: list[str] = []
         self._snapshot_key: tuple[int, int] | None = None
@@ -502,13 +515,25 @@ class ControllerApi:
             ram, wram, oam, ciram = self._snapshot_cache
             if (not include_ciram) or len(ciram) > 0:
                 return self._snapshot_cache
+        ciram_sz = self._dom_sizes.get("CIRAM (nametables)", 0)
+        if self._live_handle is not None:
+            ram = self._live_handle.ram_bytes()
+            wram = self._live_handle.read_domain("WRAM", 0, self._wram_size) if self._wram_size > 0 else b""
+            oam = self._live_handle.read_domain("OAM", 0, 256)
+            ciram = (
+                self._live_handle.read_domain("CIRAM (nametables)", 0, ciram_sz)
+                if (include_ciram and ciram_sz > 0)
+                else b""
+            )
+            self._snapshot_key = key
+            self._snapshot_cache = (ram, wram, oam, ciram)
+            return self._snapshot_cache
         if not self._local_entries:
             ram = self._cur_ckpt.ram
         else:
             ram = _read_u32_domain_snapshot(self._client, "RAM", 2048, self._local_entries)
         wram = _read_u32_domain_snapshot(self._client, "WRAM", self._wram_size, self._local_entries) if self._wram_size > 0 else b""
         oam = _read_u32_domain_snapshot(self._client, "OAM", 256, self._local_entries)
-        ciram_sz = self._dom_sizes.get("CIRAM (nametables)", 0)
         ciram = _read_u32_domain_snapshot(self._client, "CIRAM (nametables)", ciram_sz, self._local_entries) if (include_ciram and ciram_sz > 0) else b""
         self._snapshot_key = key
         self._snapshot_cache = (ram, wram, oam, ciram)
@@ -575,6 +600,105 @@ class ControllerApi:
         self.events.append({"frame": self.frame, "reason": reason, **details})
         raise _WakeSignal(reason, details)
 
+    def _process_watch_row(
+        self,
+        row: dict[str, int],
+        *,
+        local_k: int,
+        rel_f: int,
+        core_stopped: Any = None,
+    ) -> str | None:
+        self._last_watch_row = row
+
+        # 1. Goal reached check
+        goal_key = self._meta["goal"]
+        cur_room = tuple(row.get(n, 0) for n in self._meta["rooms"])
+        if goal_key is not None and row.get(goal_key) == self._cfg.goal_ram_val:
+            return self._trigger_wake(
+                "goal",
+                {"goal_addr": f"0x{self._cfg.goal_ram_addr:04X}", "value": self._cfg.goal_ram_val},
+                local_k,
+            )
+        if self._cfg.goal_rooms and cur_room in self._cfg.goal_rooms:
+            return self._trigger_wake("goal", {"room": list(cur_room)}, local_k)
+
+        # 2. Track progress/OAM activity + Reset check
+        cur_sig = self._progress_signature(row)
+        init_sig = self._progress_signature(self._init_row)
+        if cur_sig != init_sig:
+            self._prog_ever_changed = True
+        vis_now = self._is_oam0_visible(row)
+        if vis_now:
+            self._oam_ever_visible = True
+
+        rst_names: list[str] = self._meta["resets"]
+        rst_changed_back = bool(
+            rst_names
+            and self._prog_ever_changed
+            and all(row.get(n) == self._init_row.get(n) for n in rst_names)
+        )
+        oam_wiped_to_init = bool(
+            self._oam_ever_visible
+            and not vis_now
+            and cur_sig == init_sig
+            and rel_f > 4
+        )
+        if core_stopped or rst_changed_back or oam_wiped_to_init:
+            return self._trigger_wake(
+                "reset",
+                {
+                    "core_stopped": core_stopped,
+                    "reset_ram_reverted": rst_changed_back,
+                    "oam_wiped_to_init": oam_wiped_to_init,
+                },
+                local_k,
+            )
+
+        # 3. Scene change check (room_addrs, CIRAM nametable shift, PALRAM shift)
+        if self._cfg.detect_scene_change:
+            cd = sum(1 for n in self._meta["ciram"] if row.get(n) != self._prev_row.get(n))
+            pd = sum(1 for n in self._meta["pal"] if row.get(n) != self._prev_row.get(n))
+            prev_room = tuple(self._prev_row.get(n, 0) for n in self._meta["rooms"])
+            room_flipped = bool(cur_room and cur_room != prev_room)
+            is_burst = room_flipped or cd >= self._cfg.scene_ciram_threshold or pd >= self._cfg.scene_palram_threshold
+            if is_burst:
+                det = {"ciram_diffs": cd, "palram_diffs": pd, "room": list(cur_room)}
+                if self._cfg.scene_stabilize_frames <= 0:
+                    self._prev_row = row
+                    return self._trigger_wake("scene_change", det, local_k)
+                self._pending_scene = (rel_f, det, local_k)
+                self._pending_quiet_run = 0
+            elif self._pending_scene is not None:
+                if cd <= 1 and pd == 0:
+                    self._pending_quiet_run += 1
+                    if self._pending_quiet_run >= self._cfg.scene_stabilize_frames:
+                        tf, det, _ = self._pending_scene
+                        self._pending_scene = None
+                        self._prev_row = row
+                        return self._trigger_wake(
+                            "scene_change",
+                            {**det, "transition_frame": tf, "settled_frame": rel_f},
+                            local_k,
+                        )
+                else:
+                    self._pending_quiet_run = 0
+
+        # 4. Stagnation check
+        if cur_sig == self._last_sig:
+            self._stagnant_run += 1
+        else:
+            self._stagnant_run = 0
+            self._last_sig = cur_sig
+        if self._stagnant_run >= self._cfg.stagnation_frames:
+            return self._trigger_wake(
+                "stagnation",
+                {"stagnant_frames": self._stagnant_run, "signature": list(cur_sig)},
+                local_k,
+            )
+
+        self._prev_row = row
+        return None
+
     def act(
         self,
         buttons: int | str | list[str] | tuple[str, ...] = 0,
@@ -594,6 +718,30 @@ class ControllerApi:
         )
         if had_socd and self._cfg.allow_socd:
             self.socd_used = True
+
+        # Fast O(N) incremental in-process path on live QuickerNesHandle
+        if self._live_handle is not None:
+            pad_byte = _parse_nes_line_bits(line)
+            kept = self._kept_watches
+            nw = self._n_kept_watches
+            i64_buf = self._watch_i64_buf
+            for _ in range(rem):
+                self._live_handle.step_watches_raw(pad_byte, self._c_watches, nw, i64_buf)
+                self._committed_entries.append(line)
+                self._snapshot_key = None
+                self._snapshot_cache = None
+                row = {kept[wi].name: int(i64_buf[wi]) for wi in range(nw)}
+                woke = self._process_watch_row(
+                    row,
+                    local_k=0,
+                    rel_f=len(self._committed_entries),
+                    core_stopped=None,
+                )
+                if woke is not None:
+                    return woke
+                if self.frame >= self._cfg.max_frames:
+                    return self._trigger_wake("max_frames", {"limit": self._cfg.max_frames}, 0)
+            return None
 
         while rem > 0:
             chunk = min(rem, max(1, self._cfg.reanchor_every - len(self._local_entries)))
@@ -615,95 +763,14 @@ class ControllerApi:
             for offset, row in enumerate(new_rows, start=1):
                 local_k = prev_local_len + offset
                 rel_f = len(self._committed_entries) + local_k
-                self._last_watch_row = row
-
-                # 1. Goal reached check
-                goal_key = self._meta["goal"]
-                cur_room = tuple(row.get(n, 0) for n in self._meta["rooms"])
-                if goal_key is not None and row.get(goal_key) == self._cfg.goal_ram_val:
-                    return self._trigger_wake(
-                        "goal",
-                        {"goal_addr": f"0x{self._cfg.goal_ram_addr:04X}", "value": self._cfg.goal_ram_val},
-                        local_k,
-                    )
-                if self._cfg.goal_rooms and cur_room in self._cfg.goal_rooms:
-                    return self._trigger_wake("goal", {"room": list(cur_room)}, local_k)
-
-                # 2. Track progress/OAM activity + Reset check
-                cur_sig = self._progress_signature(row)
-                init_sig = self._progress_signature(self._init_row)
-                if cur_sig != init_sig:
-                    self._prog_ever_changed = True
-                vis_now = self._is_oam0_visible(row)
-                if vis_now:
-                    self._oam_ever_visible = True
-
-                rst_names: list[str] = self._meta["resets"]
-                rst_changed_back = bool(
-                    rst_names
-                    and self._prog_ever_changed
-                    and all(row.get(n) == self._init_row.get(n) for n in rst_names)
+                woke = self._process_watch_row(
+                    row,
+                    local_k=local_k,
+                    rel_f=rel_f,
+                    core_stopped=core_stopped,
                 )
-                oam_wiped_to_init = bool(
-                    self._oam_ever_visible
-                    and not vis_now
-                    and cur_sig == init_sig
-                    and rel_f > 4
-                )
-                if core_stopped or rst_changed_back or oam_wiped_to_init:
-                    return self._trigger_wake(
-                        "reset",
-                        {
-                            "core_stopped": core_stopped,
-                            "reset_ram_reverted": rst_changed_back,
-                            "oam_wiped_to_init": oam_wiped_to_init,
-                        },
-                        local_k,
-                    )
-
-                # 3. Scene change check (room_addrs, CIRAM nametable shift, PALRAM shift)
-                if self._cfg.detect_scene_change:
-                    cd = sum(1 for n in self._meta["ciram"] if row.get(n) != self._prev_row.get(n))
-                    pd = sum(1 for n in self._meta["pal"] if row.get(n) != self._prev_row.get(n))
-                    prev_room = tuple(self._prev_row.get(n, 0) for n in self._meta["rooms"])
-                    room_flipped = bool(cur_room and cur_room != prev_room)
-                    is_burst = room_flipped or cd >= self._cfg.scene_ciram_threshold or pd >= self._cfg.scene_palram_threshold
-                    if is_burst:
-                        det = {"ciram_diffs": cd, "palram_diffs": pd, "room": list(cur_room)}
-                        if self._cfg.scene_stabilize_frames <= 0:
-                            self._prev_row = row
-                            return self._trigger_wake("scene_change", det, local_k)
-                        self._pending_scene = (rel_f, det, local_k)
-                        self._pending_quiet_run = 0
-                    elif self._pending_scene is not None:
-                        if cd <= 1 and pd == 0:
-                            self._pending_quiet_run += 1
-                            if self._pending_quiet_run >= self._cfg.scene_stabilize_frames:
-                                tf, det, _ = self._pending_scene
-                                self._pending_scene = None
-                                self._prev_row = row
-                                return self._trigger_wake(
-                                    "scene_change",
-                                    {**det, "transition_frame": tf, "settled_frame": rel_f},
-                                    local_k,
-                                )
-                        else:
-                            self._pending_quiet_run = 0
-
-                # 4. Stagnation check
-                if cur_sig == self._last_sig:
-                    self._stagnant_run += 1
-                else:
-                    self._stagnant_run = 0
-                    self._last_sig = cur_sig
-                if self._stagnant_run >= self._cfg.stagnation_frames:
-                    return self._trigger_wake(
-                        "stagnation",
-                        {"stagnant_frames": self._stagnant_run, "signature": list(cur_sig)},
-                        local_k,
-                    )
-
-                self._prev_row = row
+                if woke is not None:
+                    return woke
 
             rem -= chunk
             if self.frame >= self._cfg.max_frames:
