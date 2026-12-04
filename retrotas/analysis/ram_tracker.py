@@ -433,7 +433,7 @@ def _infer_subpixel_addr(
             continue
         vals = [buf[addr] for buf in frames_ram]
         span = max(vals) - min(vals)
-        if span < 96:
+        if span < 96 or len(set(vals)) < 6:
             continue
         mov_changes = sum(1 for i in moving_frames if vals[i] != vals[i - 1])
         mov_ratio = mov_changes / max(1, len(moving_frames))
@@ -443,8 +443,8 @@ def _infer_subpixel_addr(
         if wraps < 2:
             continue
         still_changes = sum(1 for i in still_frames if vals[i] != vals[i - 1])
-        still_ratio = still_changes / max(1, len(still_frames)) if len(still_frames) >= 6 else 0.0
-        if still_ratio > 0.55:
+        still_ratio = still_changes / max(1, len(still_frames)) if len(still_frames) >= 3 else 0.0
+        if still_ratio > 0.35:
             continue
         adj_bonus = 28.0 if abs(addr - pixel_addr) == 1 else (16.0 if abs(addr - pixel_addr) <= 3 else 0.0)
         zp_bonus = 10.0 if addr < 0x100 else 0.0
@@ -609,10 +609,59 @@ def auto_reach_gameplay_with_status(
 
     ck_zero = adapter.create_checkpoint([header] + ["|........|"] * 16, 0, diskless=True)
     all_transitions: list[int] = []
+    from retrotas.adapters.quickernes_native import (
+        QuickerNesHandle as _QHandle,
+        entries_to_pad_bytes as _to_pads,
+        quickernes_native_available as _qn_avail,
+    )
+
+    h_probe: _QHandle | None = _QHandle(adapter.game.read_bytes()) if _qn_avail() else None
     try:
+        base_state0 = h_probe.save_state() if h_probe is not None else b""
+        state_cache: dict[bytes, bytes] = {b"": base_state0}
+        state_order: list[bytes] = []
+        snap_cache: dict[bytes, tuple[bytes, bytes]] = {}
+        snap_order: list[bytes] = []
+
+        def _exec_cached(seq: list[str]) -> tuple[bytes, bytes]:
+            assert h_probe is not None
+            pb = _to_pads(seq)
+            hit = snap_cache.get(pb)
+            if hit is not None:
+                return hit
+            if pb in state_cache:
+                h_probe.load_state(state_cache[pb])
+                res_pair = (h_probe.ram_bytes(), h_probe.read_domain("OAM"))
+            else:
+                best_pfx = b""
+                for cand_pfx in state_cache:
+                    if len(cand_pfx) > len(best_pfx) and pb.startswith(cand_pfx):
+                        best_pfx = cand_pfx
+                h_probe.load_state(state_cache[best_pfx])
+                rem = pb[len(best_pfx) :]
+                if rem:
+                    h_probe.step_many(rem, render=False)
+                is_probe_tail = any(len(pb) > k and pb[:-k] in state_cache for k in (12, 16, 24, 32))
+                if not is_probe_tail and len(pb) > 0:
+                    state_cache[pb] = h_probe.save_state()
+                    state_order.append(pb)
+                    if len(state_order) > 80:
+                        ev = state_order.pop(0)
+                        if ev != b"":
+                            state_cache.pop(ev, None)
+                res_pair = (h_probe.ram_bytes(), h_probe.read_domain("OAM"))
+            snap_cache[pb] = res_pair
+            snap_order.append(pb)
+            if len(snap_order) > 192:
+                snap_cache.pop(snap_order.pop(0), None)
+            return res_pair
+
         with adapter.open_client(ck_zero, frames=0, allow_changes=True) as client:
 
             def _read_oam(seq: list[str]) -> dict[int, dict[str, Any]]:
+                if h_probe is not None:
+                    _, raw_oam = _exec_cached(seq)
+                    return {int(s["slot"]): s for s in decode_oam(raw_oam, only_visible=True)}
                 if not seq:
                     raw_oam = client.read_memory("OAM", 0, 256)
                 else:
@@ -627,6 +676,8 @@ def auto_reach_gameplay_with_status(
                 return {int(s["slot"]): s for s in decode_oam(raw_oam, only_visible=True)}
 
             def _read_zp(seq: list[str]) -> bytes:
+                if h_probe is not None:
+                    return _exec_cached(seq)[0][:256]
                 if not seq:
                     return client.read_memory("RAM", 0, 256)
                 buf = bytearray(256)
@@ -639,6 +690,8 @@ def auto_reach_gameplay_with_status(
                 return bytes(buf)
 
             def _read_ram_2kb(seq: list[str]) -> bytes:
+                if h_probe is not None:
+                    return _exec_cached(seq)[0]
                 if not seq:
                     return client.read_ram(2048)
                 if len(seq) > 120:
@@ -957,6 +1010,8 @@ def auto_reach_gameplay_with_status(
                 if best_fallback is not None:
                     return best_fallback
     finally:
+        if h_probe is not None:
+            h_probe.close()
         ck_zero.close()
 
     fallback_body = [("|...S....|" if i in (8, 9) else "|........|") for i in range(40)]
@@ -1013,8 +1068,13 @@ def _infer_room_addrs(
     #    - Offline fallback: non-OAM RAM room-load bursts (>= 48 bytes above 90th percentile).
     coord_wrap_frames: set[int] = set()
     for i in range(1, n):
-        for ca in (x_addr, y_addr):
-            if ca is not None and ca < len(frames_ram[i]) and abs(frames_ram[i][ca] - frames_ram[i - 1][ca]) >= 80:
+        if x_addr is not None and x_addr < len(frames_ram[i]):
+            dx_raw = abs(frames_ram[i][x_addr] - frames_ram[i - 1][x_addr])
+            if min(dx_raw, 256 - dx_raw) >= 72:
+                coord_wrap_frames.add(i)
+        if y_addr is not None and y_addr < len(frames_ram[i]):
+            dy_raw = abs(frames_ram[i][y_addr] - frames_ram[i - 1][y_addr])
+            if min(dy_raw, 256 - dy_raw) >= 96:
                 coord_wrap_frames.add(i)
 
     transition_frames: set[int] = set(coord_wrap_frames)
@@ -1503,9 +1563,10 @@ def auto_discover_nes_ram(
                             x_vel_addr = cand_v
                             break
 
-        # Refine player_y_addr against timeline smoothness & continuous pixel span (reject discrete 4-value mode flags).
+        # Refine player_y_addr against timeline smoothness & continuous pixel span (reject discrete/velocity bytes).
         if len(y_cands) >= 2:
             refined_y: list[tuple[float, int]] = []
+            y_vel_cands: list[int] = []
             for rank_i, ya in enumerate(y_cands):
                 vals_y = [tl[i][ya] for i in range(sample_n)]
                 uniq_y = len(set(vals_y))
@@ -1514,14 +1575,26 @@ def auto_discover_nes_ram(
                     for i in range(1, sample_n)
                     if abs(vals_y[i] - vals_y[i - 1]) in range(25, 190)
                 )
+                max_1f_y = max((abs(vals_y[i] - vals_y[i - 1]) for i in range(1, sample_n)), default=0)
+                zero_frac_y = sum(1 for v in vals_y[min(12, sample_n // 4) :] if v == 0) / max(1, sample_n - min(12, sample_n // 4))
+                idle_y_s = _signed_byte_delta(0, idle_ram[ya])
+                is_y_vel = abs(idle_y_s) <= 2 and (
+                    any(vals_y[i - 1] <= 4 and 128 <= vals_y[i] <= 232 for i in range(1, sample_n))
+                    or (zero_frac_y >= 0.40 and max_1f_y >= 32)
+                )
+                if is_y_vel:
+                    y_vel_cands.append(ya)
+                vel_pen_y = 95.0 if is_y_vel else 0.0
                 in_bounds = sum(1 for v in vals_y if 1 <= v <= 239) / sample_n
                 span_bonus = min(uniq_y, 60) * 1.2 if uniq_y >= 15 else -50.0
                 zp_b = 40.0 if ya < 0x100 else 0.0
                 pair_b = 20.0 if (player_x_addr is not None and abs(ya - player_x_addr) == 1) else 0.0
-                refined_y.append((zp_b + pair_b + span_bonus + in_bounds * 20.0 - jumps * 1.5 - rank_i * 0.5, ya))
+                refined_y.append((zp_b + pair_b + span_bonus + in_bounds * 20.0 - vel_pen_y - jumps * 1.5 - rank_i * 0.5, ya))
             refined_y.sort(key=lambda item: (-item[0], item[1]))
             y_cands = tuple(addr for _, addr in refined_y[:8])
             player_y_addr = y_cands[0]
+            if y_vel_addr is None and y_vel_cands:
+                y_vel_addr = next((cand_v for cand_v in y_vel_cands if cand_v != player_y_addr), None)
 
         excl = {a for a in (controller_addr, player_x_addr, player_y_addr, x_vel_addr, y_vel_addr) if a is not None}
         excl.update(x_cands[:3])

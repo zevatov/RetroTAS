@@ -7,7 +7,7 @@ from pathlib import Path
 import random
 import re
 import time
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 from retrotas.adapters.base import ProbeWatch
 from retrotas.adapters.chimera_client import Checkpoint, ChimeraAdapter, ChimeraPipeClient, normalize_nes_watch
@@ -181,6 +181,17 @@ def _pick_flaws(
     if cfg.flaw_id:
         match = [f for f in all_flaws if f.flaw_id == cfg.flaw_id]
         if not match:
+            expanded = scan_static_flaws(
+                all_banks,
+                oracle_filter="all",
+                filter_noise=True,
+                use_z3=False,
+                max_findings=5000,
+                known_vars=known_vars,
+                visited_pc_bitmap=visited_pc_bitmap,
+            )
+            match = [f for f in expanded if f.flaw_id == cfg.flaw_id]
+        if not match:
             raise ValueError(f"flaw_id not found: {cfg.flaw_id}")
         return match
     return all_flaws[: max(1, cfg.auto_top_k)]
@@ -197,6 +208,7 @@ def hunt_nes_flaws(
     baseline_entries: list[str] | None = None,
     cfg: HuntConfig | None = None,
     ram_map: NesRamMap | None = None,
+    precomputed_flaws: Sequence[StaticFlaw] | None = None,
 ) -> dict[str, Any]:
     """Run closed-loop v3 autonomous discovery on NES starting from static flaws + Seam Frontier."""
     t0 = time.perf_counter()
@@ -240,13 +252,19 @@ def hunt_nes_flaws(
             ines_header=checkpoint.ines_header or None,
         )
 
-    base_pc_bmap, _, _, _ = adapter.run_pc_probe(checkpoint, base_seq[: min(len(base_seq), 60)])
-    selected_flaws = _pick_flaws(
-        all_banks,
-        hcfg,
-        known_vars=_ram_map_to_known_vars(ram_map),
-        visited_pc_bitmap=base_pc_bmap,
-    )
+    if precomputed_flaws is not None:
+        if hcfg.flaw_id:
+            selected_flaws = [f for f in precomputed_flaws if f.flaw_id == hcfg.flaw_id] or list(precomputed_flaws[: max(1, hcfg.auto_top_k)])
+        else:
+            selected_flaws = list(precomputed_flaws[: max(1, hcfg.auto_top_k)])
+    else:
+        base_pc_bmap, _, _, _ = adapter.run_pc_probe(checkpoint, base_seq[: min(len(base_seq), 60)])
+        selected_flaws = _pick_flaws(
+            all_banks,
+            hcfg,
+            known_vars=_ram_map_to_known_vars(ram_map),
+            visited_pc_bitmap=base_pc_bmap,
+        )
     taint_flows = analyze_taint_flows(all_banks, known_vars=_ram_map_to_known_vars(ram_map), max_flows=40)
     doms, _, _ = adapter.read_domains_at(checkpoint, None, domains=("OAM", "CIRAM (nametables)"))
     px = checkpoint.ram[effective_x] if (effective_x is not None and effective_x < len(checkpoint.ram)) else None
@@ -1629,7 +1647,7 @@ class AutonomousHuntConfig:
     flaw_trials: int = 32
     top_flaws_per_wave: int = 1
     allow_socd: bool = False
-    allowed_buttons: int = 0xFB
+    allowed_buttons: int = 0xF3
     workers: int = 4
     seed: int = 1337
     verify_runs: int = 10
@@ -2193,6 +2211,7 @@ def hunt_autonomous_nes(
                             all_banks=all_banks,
                             baseline_entries=["|.......R|"] * 24,
                             ram_map=ram_map,
+                            precomputed_flaws=[rf],
                             cfg=HuntConfig(
                                 flaw_id=rf.flaw_id,
                                 auto_top_k=1,

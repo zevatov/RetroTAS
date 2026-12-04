@@ -380,6 +380,7 @@ class ControllerApi:
         self._stagnant_run = 0
         self._prog_ever_changed = False
         self._oam_ever_visible = self._is_oam0_visible(self._init_row)
+        self._oam_missing_streak = 0 if self._oam_ever_visible else 1
         self._pending_scene: tuple[int, dict[str, Any], int] | None = None
         self._pending_quiet_run = 0
         self._last_watch_row = dict(self._init_row)
@@ -631,6 +632,9 @@ class ControllerApi:
         vis_now = self._is_oam0_visible(row)
         if vis_now:
             self._oam_ever_visible = True
+            self._oam_missing_streak = 0
+        else:
+            self._oam_missing_streak += 1
 
         rst_names: list[str] = self._meta["resets"]
         rst_changed_back = bool(
@@ -640,9 +644,9 @@ class ControllerApi:
         )
         oam_wiped_to_init = bool(
             self._oam_ever_visible
-            and not vis_now
+            and self._oam_missing_streak >= 10
             and cur_sig == init_sig
-            and rel_f > 4
+            and rel_f > 12
         )
         if core_stopped or rst_changed_back or oam_wiped_to_init:
             return self._trigger_wake(
@@ -1433,11 +1437,17 @@ def run_full_level_autopilot(
     last_wake_reason = "max_frames"
     any_socd = False
     max_segments = 48
+    rapid_scene_streak = 0
+    cooldown_no_scene_segs = 0
 
     try:
         while len(collected) < horizon_budget and segments_run < max_segments:
             remaining = horizon_budget - len(collected)
             seg_budget = min(max(32, int(segment_max_frames)), remaining)
+            use_scene_watch = cooldown_no_scene_segs <= 0
+            if cooldown_no_scene_segs > 0:
+                seg_budget = min(seg_budget, 240)
+                cooldown_no_scene_segs -= 1
             code = build_universal_explorer_code(
                 ram_map,
                 reverse_bias=reverse_next,
@@ -1455,7 +1465,9 @@ def run_full_level_autopilot(
                     goal_ram_addr=goal_ram_addr,
                     goal_ram_val=goal_ram_val,
                     goal_rooms=goal_rooms,
-                    detect_scene_change=True,
+                    detect_scene_change=use_scene_watch,
+                    scene_ciram_threshold=8,
+                    scene_palram_threshold=5,
                 ),
                 ram_map=ram_map,
             )
@@ -1506,7 +1518,16 @@ def run_full_level_autopilot(
             if ctrl.wake_reason == "scene_change":
                 scene_changes += 1
                 consecutive_unbridged = 0
+                c_diffs = int(ctrl.wake_details.get("ciram_diffs", 0))
+                if len(seg_entries) <= 12 and c_diffs < 4:
+                    rapid_scene_streak += 1
+                    if rapid_scene_streak >= 3:
+                        cooldown_no_scene_segs = 1
+                        rapid_scene_streak = 0
+                else:
+                    rapid_scene_streak = 0
                 continue
+            rapid_scene_streak = 0
 
             if ctrl.wake_reason == "stagnation":
                 stalls_encountered += 1

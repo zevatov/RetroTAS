@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import gc
 import math
 import random
 from typing import Any, Callable, Sequence
@@ -552,7 +553,6 @@ def _classify_explore_discovery(
         rm_end != cell.room
         or max_abs_dx > dx_gate
         or max_abs_dy > dy_gate
-        or saved_frames >= 4
         or barrier_cross
     )
     if worth_clip_scan and tlen >= 1:
@@ -592,7 +592,16 @@ def _classify_explore_discovery(
                 for e in cevs[:4]
             ]
             return top.kind, details
-        if lag_frames >= 3:
+        if (
+            base_kind == "timesave"
+            and saved_frames >= 4
+            and lag_frames >= 3
+            and rm_end == cell.room
+            and max_abs_dx < 48
+            and max_abs_dy < 48
+            and len(ciram_sigs) >= 2
+            and ciram_sigs[-1] == ciram_sigs[0]
+        ):
             lag_evs = detect_lag_frame_trigger(tl, min_streak=2)
             if lag_evs:
                 details["lag_events"] = [e.details for e in lag_evs[:3]]
@@ -753,7 +762,9 @@ def run_go_explore_nes(
     total_l1 = 0
     total_l2 = 0
     concolic_used = 0
+    concolic_sec = 0.0
     concolic_tried_cells: set[CellKey] = set()
+    gc.collect()
     t_start = time.perf_counter()
 
     def _count_novel_pcs_row(row_off: int, tlen: int, c_frames: Any) -> int:
@@ -807,6 +818,7 @@ def run_go_explore_nes(
                 ):
                     concolic_tried_cells.add(chosen_cells[ci].cell_key)
                     concolic_used += 1
+                    t_c0 = time.perf_counter()
                     try:
                         from dataclasses import replace as _dc_replace
 
@@ -841,10 +853,14 @@ def run_go_explore_nes(
                             trial_cell_idx.append(ci)
                     except Exception:
                         pass
+                    finally:
+                        concolic_sec += time.perf_counter() - t_c0
+                exploit_mod = 5 if tpc <= 48 else 8
+                mut_mod = 8 if tpc <= 48 else 16
                 for ti in range(tpc):
                     if ti < len(macro_pad_bytes):
                         pseq = macro_pad_bytes[ti]
-                    elif ti % 5 == 0 and exploit_strats:
+                    elif ti % exploit_mod == 0 and exploit_strats:
                         seed_s = list(rng.choice(macros))
                         _st_name, mseq = targeted_hunt_mutations(
                             seed_s,
@@ -856,7 +872,7 @@ def run_go_explore_nes(
                         pseq = entries_to_pad_bytes(mseq)
                         if not c.allow_socd:
                             pseq = bytes(SOCD_CLEAN_PAD_TABLE[b] for b in pseq)
-                    elif ti % 8 == 0:
+                    elif ti % mut_mod == (0 if mut_mod == 8 else 4):
                         seed_s = list(rng.choice(macros))
                         mseq = mutate_nes_entries(
                             seed_s,
@@ -904,6 +920,7 @@ def run_go_explore_nes(
             # Collect mid-horizon novel/faster cell candidates that need parallel state serialization
             mid_candidates: dict[CellKey, tuple[int, int, bytes, CellKey, tuple[int, ...], int, int, bool, int, int, int, int]] = {}
             missing_end_reqs: list[tuple[int, int, bytes, CellKey, tuple[int, ...], int, int, int, bool, tuple[int, int], bytes, int, int, int]] = []
+            cells_map = archive.cells
 
             for idx, (ci, pseq) in enumerate(wave_trials):
                 tlen = lengths[idx]
@@ -923,7 +940,13 @@ def run_go_explore_nes(
                 for f_idx in range(max(0, tlen - 1)):
                     fr = c_frames[row_off + f_idx]
                     f_abs = cell.min_frame + f_idx + 1
-                    rm_mid = _unpack_room_tuple(int(fr.room_packed), n_rooms)
+                    rm_raw = int(fr.room_packed)
+                    if n_rooms == 0:
+                        rm_mid: tuple[int, ...] = ()
+                    elif n_rooms == 1:
+                        rm_mid = (rm_raw & 0xFF,)
+                    else:
+                        rm_mid = _unpack_room_tuple(rm_raw, n_rooms)
                     wx_mid = int(fr.world_x)
                     py_mid = int(fr.world_y)
                     ck_mid: CellKey = (
@@ -933,7 +956,8 @@ def run_go_explore_nes(
                         int(fr.vis_sprites) // 4,
                         int(fr.flags_hash),
                     )
-                    if not archive.has_better_or_equal(ck_mid, f_abs):
+                    ex_m = cells_map.get(ck_mid)
+                    if ex_m is None or f_abs < ex_m.min_frame:
                         prev_best = mid_candidates.get(ck_mid)
                         if prev_best is None or f_abs < prev_best[0]:
                             f_bad = bool(int(fr.frame_flags) & EXPLORE_FRAME_BAD_ACCESS)
@@ -1245,7 +1269,8 @@ def run_go_explore_nes(
         total_l2 = pool.dedup_l2_hits
 
     elapsed = max(1e-6, time.perf_counter() - t_start)
-    fps = total_frames / elapsed
+    pure_emu_elapsed = max(1e-6, elapsed - concolic_sec)
+    fps = total_frames / pure_emu_elapsed
 
     # Cold verify highest-leverage discoveries through reference chimera-run
     verify_targets = sorted(

@@ -1,0 +1,2306 @@
+[
+  {
+    "key": "nova",
+    "title": "Nova the Squirrel v1.0.6a",
+    "rom_file": "nova.nes",
+    "mapper": 1,
+    "prg_kb": 256,
+    "chr_kb": 0,
+    "status": "completed",
+    "elapsed_sec": 20.492,
+    "intro": {
+      "frames_skipped": 337,
+      "fallback": false,
+      "pattern": "periodic_start_a"
+    },
+    "ram_map_initial": {
+      "controller_addr": 21,
+      "player_oam_slot": 6,
+      "player_x_addr": 35,
+      "player_y_addr": 536,
+      "x_vel_addr": 42,
+      "y_vel_addr": 44,
+      "room_addrs": [],
+      "normal_max_dx": 16,
+      "normal_max_dy": 5,
+      "player_x_hi_addr": 36,
+      "player_y_hi_addr": null,
+      "x_subpixel_addr": null,
+      "y_subpixel_addr": 40,
+      "ppu_stack_pcs": [],
+      "x_candidates": [
+        35,
+        961,
+        962,
+        539,
+        543,
+        547,
+        551,
+        555
+      ],
+      "y_candidates": [
+        536,
+        540,
+        544,
+        548,
+        552,
+        556,
+        39,
+        65
+      ],
+      "detail": {
+        "oam_dx_R": 11,
+        "oam_dx_L": -4,
+        "oam_dy_A": -41,
+        "timeline_frames": 64
+      },
+      "controller_hex": "0x0015",
+      "player_x_hex": "0x0023",
+      "player_x_hi_hex": "0x0024",
+      "player_y_hex": "0x0218",
+      "player_y_hi_hex": null,
+      "x_subpixel_hex": null,
+      "y_subpixel_hex": "0x0028",
+      "room_addrs_hex": [],
+      "ppu_stack_pcs_count": 0
+    },
+    "ram_map_refined": {
+      "controller_addr": 21,
+      "player_oam_slot": 6,
+      "player_x_addr": 35,
+      "player_y_addr": 536,
+      "x_vel_addr": 42,
+      "y_vel_addr": 44,
+      "room_addrs": [],
+      "normal_max_dx": 16,
+      "normal_max_dy": 5,
+      "player_x_hi_addr": 36,
+      "player_y_hi_addr": null,
+      "x_subpixel_addr": null,
+      "y_subpixel_addr": 40,
+      "ppu_stack_pcs": [],
+      "x_candidates": [
+        35,
+        961,
+        962,
+        539,
+        543,
+        547,
+        551,
+        555
+      ],
+      "y_candidates": [
+        536,
+        540,
+        544,
+        548,
+        552,
+        556,
+        39,
+        65
+      ],
+      "detail": {
+        "oam_dx_R": 11,
+        "oam_dx_L": -4,
+        "oam_dy_A": -41,
+        "timeline_frames": 64
+      },
+      "controller_hex": "0x0015",
+      "player_x_hex": "0x0023",
+      "player_x_hi_hex": "0x0024",
+      "player_y_hex": "0x0218",
+      "player_y_hi_hex": null,
+      "x_subpixel_hex": null,
+      "y_subpixel_hex": "0x0028",
+      "room_addrs_hex": [],
+      "ppu_stack_pcs_count": 0
+    },
+    "static_scan": {
+      "flaws_total": 60,
+      "flaws_by_kind": {
+        "gate_flag_bypass": 4,
+        "slot_use_after_despawn": 3,
+        "signed_unsigned_branch_confusion": 1,
+        "unclamped_coord_or_speed_math": 18,
+        "subpixel_zipping_candidate": 4,
+        "unbounded_indexed_write": 30
+      },
+      "dpcm_false_positives": 0
+    },
+    "autopilot": {
+      "total_frames": 2400,
+      "abs_frame": 2737,
+      "segments_run": 6,
+      "scene_changes": 0,
+      "stalls_encountered": 0,
+      "stalls_bridged": 0,
+      "rooms_visited": [],
+      "checkpoints_saved": 6,
+      "chimera_entries_count": 2400,
+      "socd_used": false,
+      "wake_reason": "max_frames",
+      "events": [
+        {
+          "segment": 1,
+          "frame": 400,
+          "wake_reason": "max_frames",
+          "room": [],
+          "world_x": 25376,
+          "details": {
+            "limit": 400
+          }
+        },
+        {
+          "segment": 2,
+          "frame": 800,
+          "wake_reason": "max_frames",
+          "room": [],
+          "world_x": 25392,
+          "details": {
+            "limit": 400
+          }
+        },
+        {
+          "segment": 3,
+          "frame": 1200,
+          "wake_reason": "max_frames",
+          "room": [],
+          "world_x": 25424,
+          "details": {
+            "limit": 400
+          }
+        },
+        {
+          "segment": 4,
+          "frame": 1600,
+          "wake_reason": "max_frames",
+          "room": [],
+          "world_x": 25376,
+          "details": {
+            "limit": 400
+          }
+        },
+        {
+          "segment": 5,
+          "frame": 2000,
+          "wake_reason": "max_frames",
+          "room": [],
+          "world_x": 25424,
+          "details": {
+            "limit": 400
+          }
+        },
+        {
+          "segment": 6,
+          "frame": 2400,
+          "wake_reason": "max_frames",
+          "room": [],
+          "world_x": 25376,
+          "details": {
+            "limit": 400
+          }
+        }
+      ],
+      "seed_entries_offsets": [
+        0,
+        400,
+        800,
+        1200,
+        1600,
+        2000,
+        2400
+      ]
+    },
+    "wall_barriers_found": [],
+    "go_explore": {
+      "cells_discovered": 864,
+      "rooms_seen": [
+        []
+      ],
+      "unique_states_hashed": 2006,
+      "total_frames_emulated": 267449,
+      "emu_fps": 146253.7,
+      "dedup_l1_hits": 298,
+      "dedup_l2_hits": 3035,
+      "furthest_cell": {
+        "room": [],
+        "world_x": 25712,
+        "player_y": 59,
+        "min_frame": 718
+      },
+      "local_cell_shortcuts_count": 571,
+      "frontier_transitions_count": 0,
+      "verified_anomalies_count": 17,
+      "verified_anomalies": [
+        {
+          "source": "go_explore",
+          "classification": "coord_wrap_or_teleport",
+          "kind": "timesave",
+          "frame": 1609,
+          "timesave_frames": 1,
+          "world_x": 25376,
+          "room": [],
+          "entries_count": 1609,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=960e593c2f76)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 320,
+            "max_abs_dy": 6,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "coord_wrap_or_teleport",
+                "frame": 4,
+                "desc": "Same-room X jumped 25360->25680 (delta=320 > limit=60)",
+                "details": {
+                  "axis": "x",
+                  "prev": 25360,
+                  "after": 25680,
+                  "delta": 320,
+                  "limit": 60
+                }
+              }
+            ]
+          }
+        },
+        {
+          "source": "go_explore",
+          "classification": "coord_wrap_or_teleport",
+          "kind": "timesave",
+          "frame": 1612,
+          "timesave_frames": 2,
+          "world_x": 25376,
+          "room": [],
+          "entries_count": 1612,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=9b105b120565)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 320,
+            "max_abs_dy": 6,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "coord_wrap_or_teleport",
+                "frame": 4,
+                "desc": "Same-room X jumped 25360->25680 (delta=320 > limit=60)",
+                "details": {
+                  "axis": "x",
+                  "prev": 25360,
+                  "after": 25680,
+                  "delta": 320,
+                  "limit": 60
+                }
+              }
+            ]
+          }
+        },
+        {
+          "source": "go_explore",
+          "classification": "coord_wrap_or_teleport",
+          "kind": "timesave",
+          "frame": 1613,
+          "timesave_frames": 1,
+          "world_x": 25376,
+          "room": [],
+          "entries_count": 1613,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=078d7b6215fd)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 320,
+            "max_abs_dy": 5,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "coord_wrap_or_teleport",
+                "frame": 18,
+                "desc": "Same-room X jumped 25696->25376 (delta=320 > limit=60)",
+                "details": {
+                  "axis": "x",
+                  "prev": 25696,
+                  "after": 25376,
+                  "delta": 320,
+                  "limit": 60
+                }
+              }
+            ]
+          }
+        },
+        {
+          "source": "go_explore",
+          "classification": "velocity_or_coord_jump",
+          "kind": "timesave",
+          "frame": 648,
+          "timesave_frames": 2,
+          "world_x": 25344,
+          "room": [],
+          "entries_count": 648,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=9f2c355217d8)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 48,
+            "max_abs_dy": 18,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "velocity_or_coord_jump",
+                "frame": 2,
+                "desc": "Same-room Y jumped 112->94 (delta=18 > limit=13)",
+                "details": {
+                  "axis": "y",
+                  "prev": 112,
+                  "after": 94,
+                  "delta": 18,
+                  "limit": 13
+                }
+              }
+            ]
+          }
+        },
+        {
+          "source": "go_explore",
+          "classification": "velocity_or_coord_jump",
+          "kind": "timesave",
+          "frame": 652,
+          "timesave_frames": 1,
+          "world_x": 25392,
+          "room": [],
+          "entries_count": 652,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=aa986bee233e)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 48,
+            "max_abs_dy": 18,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "velocity_or_coord_jump",
+                "frame": 2,
+                "desc": "Same-room Y jumped 112->94 (delta=18 > limit=13)",
+                "details": {
+                  "axis": "y",
+                  "prev": 112,
+                  "after": 94,
+                  "delta": 18,
+                  "limit": 13
+                }
+              }
+            ]
+          }
+        },
+        {
+          "source": "go_explore",
+          "classification": "velocity_or_coord_jump",
+          "kind": "timesave",
+          "frame": 648,
+          "timesave_frames": 2,
+          "world_x": 25344,
+          "room": [],
+          "entries_count": 648,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=a2e11f9212f9)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 16,
+            "max_abs_dy": 18,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "velocity_or_coord_jump",
+                "frame": 2,
+                "desc": "Same-room Y jumped 112->94 (delta=18 > limit=13)",
+                "details": {
+                  "axis": "y",
+                  "prev": 112,
+                  "after": 94,
+                  "delta": 18,
+                  "limit": 13
+                }
+              }
+            ]
+          }
+        },
+        {
+          "source": "go_explore",
+          "classification": "coord_wrap_or_teleport",
+          "kind": "timesave",
+          "frame": 770,
+          "timesave_frames": 1,
+          "world_x": 25344,
+          "room": [],
+          "entries_count": 770,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=91bfd6f4a94d)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 320,
+            "max_abs_dy": 5,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "coord_wrap_or_teleport",
+                "frame": 12,
+                "desc": "Same-room X jumped 25344->25664 (delta=320 > limit=60)",
+                "details": {
+                  "axis": "x",
+                  "prev": 25344,
+                  "after": 25664,
+                  "delta": 320,
+                  "limit": 60
+                }
+              }
+            ]
+          }
+        },
+        {
+          "source": "go_explore",
+          "classification": "coord_wrap_or_teleport",
+          "kind": "timesave",
+          "frame": 1374,
+          "timesave_frames": 428,
+          "world_x": 25408,
+          "room": [],
+          "entries_count": 1374,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=3253a8754078)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 288,
+            "max_abs_dy": 5,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "coord_wrap_or_teleport",
+                "frame": 7,
+                "desc": "Same-room X jumped 25440->25696 (delta=256 > limit=60)",
+                "details": {
+                  "axis": "x",
+                  "prev": 25440,
+                  "after": 25696,
+                  "delta": 256,
+                  "limit": 60
+                }
+              }
+            ]
+          }
+        },
+        {
+          "source": "go_explore",
+          "classification": "coord_wrap_or_teleport",
+          "kind": "timesave",
+          "frame": 1363,
+          "timesave_frames": 11,
+          "world_x": 25408,
+          "room": [],
+          "entries_count": 1363,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=e4283b3c3c54)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 288,
+            "max_abs_dy": 5,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "coord_wrap_or_teleport",
+                "frame": 7,
+                "desc": "Same-room X jumped 25440->25696 (delta=256 > limit=60)",
+                "details": {
+                  "axis": "x",
+                  "prev": 25440,
+                  "after": 25696,
+                  "delta": 256,
+                  "limit": 60
+                }
+              }
+            ]
+          }
+        },
+        {
+          "source": "go_explore",
+          "classification": "coord_wrap_or_teleport",
+          "kind": "timesave",
+          "frame": 1365,
+          "timesave_frames": 5,
+          "world_x": 25392,
+          "room": [],
+          "entries_count": 1365,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=c8a8e48217e3)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 288,
+            "max_abs_dy": 3,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "coord_wrap_or_teleport",
+                "frame": 7,
+                "desc": "Same-room X jumped 25440->25696 (delta=256 > limit=60)",
+                "details": {
+                  "axis": "x",
+                  "prev": 25440,
+                  "after": 25696,
+                  "delta": 256,
+                  "limit": 60
+                }
+              }
+            ]
+          }
+        },
+        {
+          "source": "go_explore",
+          "classification": "velocity_or_coord_jump",
+          "kind": "timesave",
+          "frame": 472,
+          "timesave_frames": 2,
+          "world_x": 24976,
+          "room": [],
+          "entries_count": 472,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=150921b61254)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 16,
+            "max_abs_dy": 80,
+            "lag_frames": 4,
+            "clip_events": [
+              {
+                "kind": "velocity_or_coord_jump",
+                "frame": 2,
+                "desc": "Same-room Y jumped 168->198 (delta=30 > limit=13)",
+                "details": {
+                  "axis": "y",
+                  "prev": 168,
+                  "after": 198,
+                  "delta": 30,
+                  "limit": 13
+                }
+              }
+            ]
+          }
+        },
+        {
+          "source": "go_explore",
+          "classification": "velocity_or_coord_jump",
+          "kind": "timesave",
+          "frame": 462,
+          "timesave_frames": 47,
+          "world_x": 24992,
+          "room": [],
+          "entries_count": 462,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=6ff5176eb3c7)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 16,
+            "max_abs_dy": 58,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "velocity_or_coord_jump",
+                "frame": 2,
+                "desc": "Same-room Y jumped 168->198 (delta=30 > limit=13)",
+                "details": {
+                  "axis": "y",
+                  "prev": 168,
+                  "after": 198,
+                  "delta": 30,
+                  "limit": 13
+                }
+              }
+            ]
+          }
+        },
+        {
+          "source": "go_explore",
+          "classification": "subpixel_zip_anomaly",
+          "kind": "timesave",
+          "frame": 562,
+          "timesave_frames": 1048,
+          "world_x": 25376,
+          "room": [],
+          "entries_count": 562,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=9c420f3e4cce)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 352,
+            "max_abs_dy": 64,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "subpixel_zip_anomaly",
+                "frame": 15,
+                "desc": "Subpixel/speed zip on Y at f15: step=-13 -> +64 (cap=60, sub_wrap=False)",
+                "details": {
+                  "axis": "y",
+                  "list_index": 15,
+                  "prev_step": -13,
+                  "step": 64,
+                  "speed_cap": 60,
+                  "subpixel_wrap": false
+                }
+              },
+              {
+                "kind": "velocity_or_coord_jump",
+                "frame": 2,
+                "desc": "Same-room Y jumped 184->160 (delta=24 > limit=13)",
+                "details": {
+                  "axis": "y",
+                  "prev": 184,
+                  "after": 160,
+                  "delta": 24,
+                  "limit": 13
+                }
+              }
+            ]
+          }
+        },
+        {
+          "source": "go_explore",
+          "classification": "subpixel_zip_anomaly",
+          "kind": "timesave",
+          "frame": 619,
+          "timesave_frames": 777,
+          "world_x": 25360,
+          "room": [],
+          "entries_count": 619,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=5cc9f375f074)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 368,
+            "max_abs_dy": 72,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "subpixel_zip_anomaly",
+                "frame": 2,
+                "desc": "Subpixel/speed zip on Y at f2: step=+72 -> -72 (cap=60, sub_wrap=False)",
+                "details": {
+                  "axis": "y",
+                  "list_index": 2,
+                  "prev_step": 72,
+                  "step": -72,
+                  "speed_cap": 60,
+                  "subpixel_wrap": false
+                }
+              },
+              {
+                "kind": "coord_wrap_or_teleport",
+                "frame": 2,
+                "desc": "Same-room X jumped 25392->25040 (delta=352 > limit=60)",
+                "details": {
+                  "axis": "x",
+                  "prev": 25392,
+                  "after": 25040,
+                  "delta": 352,
+                  "limit": 60
+                }
+              },
+              {
+                "kind": "velocity_or_coord_jump",
+                "frame": 2,
+                "desc": "Same-room Y jumped 112->184 (delta=72 > limit=13)",
+                "details": {
+                  "axis": "y",
+                  "prev": 112,
+                  "after": 184,
+                  "delta": 72,
+                  "limit": 13
+                }
+              }
+            ]
+          }
+        },
+        {
+          "source": "go_explore",
+          "classification": "subpixel_zip_anomaly",
+          "kind": "timesave",
+          "frame": 619,
+          "timesave_frames": 779,
+          "world_x": 25360,
+          "room": [],
+          "entries_count": 619,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=a88d825aeb71)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 368,
+            "max_abs_dy": 72,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "subpixel_zip_anomaly",
+                "frame": 2,
+                "desc": "Subpixel/speed zip on Y at f2: step=+72 -> -72 (cap=60, sub_wrap=False)",
+                "details": {
+                  "axis": "y",
+                  "list_index": 2,
+                  "prev_step": 72,
+                  "step": -72,
+                  "speed_cap": 60,
+                  "subpixel_wrap": false
+                }
+              },
+              {
+                "kind": "coord_wrap_or_teleport",
+                "frame": 2,
+                "desc": "Same-room X jumped 25392->25040 (delta=352 > limit=60)",
+                "details": {
+                  "axis": "x",
+                  "prev": 25392,
+                  "after": 25040,
+                  "delta": 352,
+                  "limit": 60
+                }
+              },
+              {
+                "kind": "velocity_or_coord_jump",
+                "frame": 2,
+                "desc": "Same-room Y jumped 112->184 (delta=72 > limit=13)",
+                "details": {
+                  "axis": "y",
+                  "prev": 112,
+                  "after": 184,
+                  "delta": 72,
+                  "limit": 13
+                }
+              }
+            ]
+          }
+        },
+        {
+          "source": "go_explore",
+          "classification": "subpixel_zip_anomaly",
+          "kind": "timesave",
+          "frame": 623,
+          "timesave_frames": 773,
+          "world_x": 25360,
+          "room": [],
+          "entries_count": 623,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=836c269aeffe)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 368,
+            "max_abs_dy": 74,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "subpixel_zip_anomaly",
+                "frame": 5,
+                "desc": "Subpixel/speed zip on Y at f5: step=-32 -> +31 (cap=60, sub_wrap=True)",
+                "details": {
+                  "axis": "y",
+                  "list_index": 5,
+                  "prev_step": -32,
+                  "step": 31,
+                  "speed_cap": 60,
+                  "subpixel_wrap": true
+                }
+              },
+              {
+                "kind": "coord_wrap_or_teleport",
+                "frame": 13,
+                "desc": "Same-room X jumped 25024->25392 (delta=368 > limit=60)",
+                "details": {
+                  "axis": "x",
+                  "prev": 25024,
+                  "after": 25392,
+                  "delta": 368,
+                  "limit": 60
+                }
+              },
+              {
+                "kind": "velocity_or_coord_jump",
+                "frame": 2,
+                "desc": "Same-room Y jumped 98->147 (delta=49 > limit=13)",
+                "details": {
+                  "axis": "y",
+                  "prev": 98,
+                  "after": 147,
+                  "delta": 49,
+                  "limit": 13
+                }
+              }
+            ]
+          }
+        },
+        {
+          "source": "go_explore",
+          "classification": "subpixel_zip_anomaly",
+          "kind": "timesave",
+          "frame": 629,
+          "timesave_frames": 807,
+          "world_x": 25360,
+          "room": [],
+          "entries_count": 629,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=ea723185115e)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 32,
+            "max_abs_dy": 55,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "subpixel_zip_anomaly",
+                "frame": 4,
+                "desc": "Subpixel/speed zip on Y at f4: step=+28 -> -35 (cap=60, sub_wrap=True)",
+                "details": {
+                  "axis": "y",
+                  "list_index": 4,
+                  "prev_step": 28,
+                  "step": -35,
+                  "speed_cap": 60,
+                  "subpixel_wrap": true
+                }
+              },
+              {
+                "kind": "velocity_or_coord_jump",
+                "frame": 2,
+                "desc": "Same-room Y jumped 91->112 (delta=21 > limit=13)",
+                "details": {
+                  "axis": "y",
+                  "prev": 91,
+                  "after": 112,
+                  "delta": 21,
+                  "limit": 13
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "concolic_v2": [
+      {
+        "anchor": "gameplay_start",
+        "anchor_frame": 337,
+        "solved": true,
+        "branch_pc": "0x9070",
+        "alt_pc": "0x9072",
+        "target_pc": null,
+        "branch_flipped_in_emu": true,
+        "taint_branches_seen": 64,
+        "frames_solved": 2,
+        "cold_verified": true,
+        "cold_detail": "10/10 cold runs identical (sha256=7e4ed3872a1a)",
+        "socd_used": false
+      },
+      {
+        "anchor": "frontier_mid",
+        "anchor_frame": 1169,
+        "solved": false,
+        "branch_pc": "0x8FCD",
+        "alt_pc": "0x8FE3",
+        "target_pc": null,
+        "branch_flipped_in_emu": false,
+        "taint_branches_seen": 197,
+        "frames_solved": 0,
+        "cold_verified": null,
+        "cold_detail": "",
+        "socd_used": false
+      }
+    ],
+    "autoresearch": {
+      "segments_evaluated": 1,
+      "kept_segments": 0,
+      "discarded_segments": 1,
+      "total_timesave_frames": 0,
+      "socd_used": false
+    }
+  },
+  {
+    "key": "sbp",
+    "title": "Super Bat Puncher Demo",
+    "rom_file": "Super Bat Puncher Demo.nes",
+    "mapper": 1,
+    "prg_kb": 128,
+    "chr_kb": 0,
+    "status": "completed",
+    "elapsed_sec": 10.396,
+    "intro": {
+      "frames_skipped": 1284,
+      "fallback": false,
+      "pattern": "adaptive_dwell_burst_a"
+    },
+    "ram_map_initial": {
+      "controller_addr": 34,
+      "player_oam_slot": 31,
+      "player_x_addr": 201,
+      "player_y_addr": 203,
+      "x_vel_addr": null,
+      "y_vel_addr": 163,
+      "room_addrs": [],
+      "normal_max_dx": 10,
+      "normal_max_dy": 4,
+      "player_x_hi_addr": 202,
+      "player_y_hi_addr": null,
+      "x_subpixel_addr": null,
+      "y_subpixel_addr": null,
+      "ppu_stack_pcs": [],
+      "x_candidates": [
+        201,
+        205,
+        24,
+        1144,
+        1294
+      ],
+      "y_candidates": [
+        203,
+        26,
+        207,
+        44,
+        177,
+        162,
+        1219,
+        22
+      ],
+      "detail": {
+        "oam_dx_R": 0,
+        "oam_dx_L": -32,
+        "oam_dy_A": -26,
+        "timeline_frames": 64
+      },
+      "controller_hex": "0x0022",
+      "player_x_hex": "0x00C9",
+      "player_x_hi_hex": "0x00CA",
+      "player_y_hex": "0x00CB",
+      "player_y_hi_hex": null,
+      "x_subpixel_hex": null,
+      "y_subpixel_hex": null,
+      "room_addrs_hex": [],
+      "ppu_stack_pcs_count": 0
+    },
+    "ram_map_refined": {
+      "controller_addr": 34,
+      "player_oam_slot": 31,
+      "player_x_addr": 201,
+      "player_y_addr": 203,
+      "x_vel_addr": null,
+      "y_vel_addr": 163,
+      "room_addrs": [],
+      "normal_max_dx": 10,
+      "normal_max_dy": 4,
+      "player_x_hi_addr": 202,
+      "player_y_hi_addr": null,
+      "x_subpixel_addr": 24,
+      "y_subpixel_addr": null,
+      "ppu_stack_pcs": [],
+      "x_candidates": [
+        201,
+        205,
+        24,
+        1144,
+        1294
+      ],
+      "y_candidates": [
+        203,
+        26,
+        207,
+        44,
+        177,
+        162,
+        1219,
+        22
+      ],
+      "detail": {
+        "oam_dx_R": 0,
+        "oam_dx_L": -32,
+        "oam_dy_A": -26,
+        "timeline_frames": 64
+      },
+      "controller_hex": "0x0022",
+      "player_x_hex": "0x00C9",
+      "player_x_hi_hex": "0x00CA",
+      "player_y_hex": "0x00CB",
+      "player_y_hi_hex": null,
+      "x_subpixel_hex": "0x0018",
+      "y_subpixel_hex": null,
+      "room_addrs_hex": [],
+      "ppu_stack_pcs_count": 0
+    },
+    "static_scan": {
+      "flaws_total": 60,
+      "flaws_by_kind": {
+        "slot_use_after_despawn": 5,
+        "signed_unsigned_branch_confusion": 1,
+        "subpixel_zipping_candidate": 14,
+        "unclamped_coord_or_speed_math": 10,
+        "oam_or_stack_risk": 4,
+        "unbounded_indexed_write": 26
+      },
+      "dpcm_false_positives": 0
+    },
+    "autopilot": {
+      "total_frames": 2400,
+      "abs_frame": 3684,
+      "segments_run": 6,
+      "scene_changes": 0,
+      "stalls_encountered": 0,
+      "stalls_bridged": 0,
+      "rooms_visited": [],
+      "checkpoints_saved": 6,
+      "chimera_entries_count": 2400,
+      "socd_used": false,
+      "wake_reason": "max_frames",
+      "events": [
+        {
+          "segment": 1,
+          "frame": 400,
+          "wake_reason": "max_frames",
+          "room": [],
+          "world_x": 322,
+          "details": {
+            "limit": 400
+          }
+        },
+        {
+          "segment": 2,
+          "frame": 800,
+          "wake_reason": "max_frames",
+          "room": [],
+          "world_x": 419,
+          "details": {
+            "limit": 400
+          }
+        },
+        {
+          "segment": 3,
+          "frame": 1200,
+          "wake_reason": "max_frames",
+          "room": [],
+          "world_x": 419,
+          "details": {
+            "limit": 400
+          }
+        },
+        {
+          "segment": 4,
+          "frame": 1600,
+          "wake_reason": "max_frames",
+          "room": [],
+          "world_x": 581,
+          "details": {
+            "limit": 400
+          }
+        },
+        {
+          "segment": 5,
+          "frame": 2000,
+          "wake_reason": "max_frames",
+          "room": [],
+          "world_x": 942,
+          "details": {
+            "limit": 400
+          }
+        },
+        {
+          "segment": 6,
+          "frame": 2400,
+          "wake_reason": "max_frames",
+          "room": [],
+          "world_x": 942,
+          "details": {
+            "limit": 400
+          }
+        }
+      ],
+      "seed_entries_offsets": [
+        0,
+        400,
+        800,
+        1200,
+        1600,
+        2000,
+        2400
+      ]
+    },
+    "wall_barriers_found": [],
+    "go_explore": {
+      "cells_discovered": 944,
+      "rooms_seen": [
+        []
+      ],
+      "unique_states_hashed": 2810,
+      "total_frames_emulated": 267478,
+      "emu_fps": 150183.1,
+      "dedup_l1_hits": 310,
+      "dedup_l2_hits": 2950,
+      "furthest_cell": {
+        "room": [],
+        "world_x": 609,
+        "player_y": 159,
+        "min_frame": 2756
+      },
+      "local_cell_shortcuts_count": 1846,
+      "frontier_transitions_count": 0,
+      "verified_anomalies_count": 4,
+      "verified_anomalies": [
+        {
+          "source": "go_explore",
+          "classification": "subpixel_zip_anomaly",
+          "kind": "timesave",
+          "frame": 1346,
+          "timesave_frames": 2,
+          "world_x": 372,
+          "room": [],
+          "entries_count": 1346,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=30d7455be10f)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 38,
+            "max_abs_dy": 3,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "subpixel_zip_anomaly",
+                "frame": 4,
+                "desc": "Subpixel/speed zip on X at f4: step=-6 -> +38 (cap=38, sub_wrap=False)",
+                "details": {
+                  "axis": "x",
+                  "list_index": 4,
+                  "prev_step": -6,
+                  "step": 38,
+                  "speed_cap": 38,
+                  "subpixel_wrap": false
+                }
+              }
+            ]
+          }
+        },
+        {
+          "source": "go_explore",
+          "classification": "subpixel_zip_anomaly",
+          "kind": "timesave",
+          "frame": 1353,
+          "timesave_frames": 1,
+          "world_x": 387,
+          "room": [],
+          "entries_count": 1353,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=fa80456d78ce)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 38,
+            "max_abs_dy": 3,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "subpixel_zip_anomaly",
+                "frame": 4,
+                "desc": "Subpixel/speed zip on X at f4: step=-6 -> +38 (cap=38, sub_wrap=False)",
+                "details": {
+                  "axis": "x",
+                  "list_index": 4,
+                  "prev_step": -6,
+                  "step": 38,
+                  "speed_cap": 38,
+                  "subpixel_wrap": false
+                }
+              }
+            ]
+          }
+        },
+        {
+          "source": "go_explore",
+          "classification": "subpixel_zip_anomaly",
+          "kind": "timesave",
+          "frame": 1360,
+          "timesave_frames": 1,
+          "world_x": 400,
+          "room": [],
+          "entries_count": 1360,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=7f134d91bebc)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 38,
+            "max_abs_dy": 3,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "subpixel_zip_anomaly",
+                "frame": 4,
+                "desc": "Subpixel/speed zip on X at f4: step=-6 -> +38 (cap=38, sub_wrap=False)",
+                "details": {
+                  "axis": "x",
+                  "list_index": 4,
+                  "prev_step": -6,
+                  "step": 38,
+                  "speed_cap": 38,
+                  "subpixel_wrap": false
+                }
+              }
+            ]
+          }
+        },
+        {
+          "source": "go_explore",
+          "classification": "subpixel_zip_anomaly",
+          "kind": "timesave",
+          "frame": 1717,
+          "timesave_frames": 33,
+          "world_x": 332,
+          "room": [],
+          "entries_count": 1717,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=70f86ac40fcf)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 41,
+            "max_abs_dy": 3,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "subpixel_zip_anomaly",
+                "frame": 2,
+                "desc": "Subpixel/speed zip on X at f2: step=+2 -> -41 (cap=38, sub_wrap=False)",
+                "details": {
+                  "axis": "x",
+                  "list_index": 2,
+                  "prev_step": 2,
+                  "step": -41,
+                  "speed_cap": 38,
+                  "subpixel_wrap": false
+                }
+              },
+              {
+                "kind": "velocity_or_coord_jump",
+                "frame": 3,
+                "desc": "Same-room X jumped 407->366 (delta=41 > limit=38)",
+                "details": {
+                  "axis": "x",
+                  "prev": 407,
+                  "after": 366,
+                  "delta": 41,
+                  "limit": 38
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "concolic_v2": [
+      {
+        "anchor": "gameplay_start",
+        "anchor_frame": 1284,
+        "solved": true,
+        "branch_pc": "0xC40D",
+        "alt_pc": "0xC40F",
+        "target_pc": null,
+        "branch_flipped_in_emu": true,
+        "taint_branches_seen": 12,
+        "frames_solved": 2,
+        "cold_verified": true,
+        "cold_detail": "10/10 cold runs identical (sha256=a78d578a556a)",
+        "socd_used": false
+      },
+      {
+        "anchor": "frontier_mid",
+        "anchor_frame": 2034,
+        "solved": true,
+        "branch_pc": "0xC40D",
+        "alt_pc": "0xC40F",
+        "target_pc": null,
+        "branch_flipped_in_emu": true,
+        "taint_branches_seen": 1,
+        "frames_solved": 2,
+        "cold_verified": true,
+        "cold_detail": "10/10 cold runs identical (sha256=2169f112db69)",
+        "socd_used": false
+      }
+    ],
+    "autoresearch": {
+      "segments_evaluated": 1,
+      "kept_segments": 0,
+      "discarded_segments": 1,
+      "total_timesave_frames": 0,
+      "socd_used": false
+    }
+  },
+  {
+    "key": "bobl",
+    "title": "Bobl 1.1",
+    "rom_file": "b\u00f6bl-1.1.nes",
+    "mapper": 2,
+    "prg_kb": 64,
+    "chr_kb": 0,
+    "status": "completed",
+    "elapsed_sec": 9.031,
+    "intro": {
+      "frames_skipped": 144,
+      "fallback": false,
+      "pattern": "single_start"
+    },
+    "ram_map_initial": {
+      "controller_addr": 12,
+      "player_oam_slot": 60,
+      "player_x_addr": 7,
+      "player_y_addr": 8,
+      "x_vel_addr": null,
+      "y_vel_addr": null,
+      "room_addrs": [],
+      "normal_max_dx": 4,
+      "normal_max_dy": 4,
+      "player_x_hi_addr": null,
+      "player_y_hi_addr": null,
+      "x_subpixel_addr": 112,
+      "y_subpixel_addr": 69,
+      "ppu_stack_pcs": [
+        49657,
+        49659,
+        49661,
+        49663,
+        49665,
+        49668,
+        49670,
+        49671,
+        49674,
+        49676,
+        49677,
+        49680,
+        49682,
+        49683,
+        49686,
+        49688,
+        49689,
+        49692,
+        49694,
+        49695,
+        49698,
+        49700,
+        49701,
+        49704,
+        49706,
+        49707,
+        49710,
+        49712,
+        49713,
+        49714,
+        49716,
+        49718,
+        49720,
+        49722,
+        49723,
+        49724,
+        49726,
+        49728,
+        49730,
+        49731,
+        49733,
+        49735,
+        49736,
+        49738,
+        49739,
+        49741,
+        49743,
+        49745,
+        49746,
+        49747,
+        49749,
+        49751,
+        54852,
+        54854,
+        54855,
+        54857,
+        54858,
+        54860,
+        54861,
+        54862,
+        54864,
+        54866,
+        54867,
+        54868,
+        54869,
+        54870,
+        54872,
+        54874,
+        54875,
+        54877,
+        54888,
+        54891,
+        54892,
+        54894,
+        54896,
+        54899,
+        54900,
+        54903,
+        54904,
+        54907,
+        54908,
+        54911,
+        54912,
+        54915,
+        54916,
+        54919,
+        54920,
+        54923,
+        54924,
+        54927,
+        54928,
+        54931,
+        54932,
+        54935,
+        54936,
+        54939,
+        54940,
+        54943,
+        54944,
+        54947,
+        54948,
+        54951,
+        54952,
+        54955,
+        54956,
+        54959,
+        54960,
+        54963,
+        54964,
+        54967,
+        54970,
+        54971,
+        54973,
+        54976,
+        54977,
+        54980,
+        54981,
+        54984,
+        54985,
+        54988,
+        54989,
+        54992,
+        54993,
+        54996,
+        54997,
+        55000,
+        55001,
+        55004,
+        55005,
+        55008,
+        55009,
+        55012
+      ],
+      "x_candidates": [
+        7,
+        127,
+        2035,
+        2039,
+        2043,
+        1799,
+        2047,
+        1803
+      ],
+      "y_candidates": [
+        8,
+        128,
+        63,
+        803,
+        1127,
+        82,
+        19,
+        91
+      ],
+      "detail": {
+        "oam_dx_R": 3,
+        "oam_dx_L": -4,
+        "oam_dy_A": 9,
+        "timeline_frames": 64
+      },
+      "controller_hex": "0x000C",
+      "player_x_hex": "0x0007",
+      "player_x_hi_hex": null,
+      "player_y_hex": "0x0008",
+      "player_y_hi_hex": null,
+      "x_subpixel_hex": "0x0070",
+      "y_subpixel_hex": "0x0045",
+      "room_addrs_hex": [],
+      "ppu_stack_pcs_count": 132
+    },
+    "ram_map_refined": {
+      "controller_addr": 12,
+      "player_oam_slot": 60,
+      "player_x_addr": 7,
+      "player_y_addr": 8,
+      "x_vel_addr": null,
+      "y_vel_addr": null,
+      "room_addrs": [],
+      "normal_max_dx": 4,
+      "normal_max_dy": 4,
+      "player_x_hi_addr": null,
+      "player_y_hi_addr": null,
+      "x_subpixel_addr": 112,
+      "y_subpixel_addr": 69,
+      "ppu_stack_pcs": [
+        49657,
+        49659,
+        49661,
+        49663,
+        49665,
+        49668,
+        49670,
+        49671,
+        49674,
+        49676,
+        49677,
+        49680,
+        49682,
+        49683,
+        49686,
+        49688,
+        49689,
+        49692,
+        49694,
+        49695,
+        49698,
+        49700,
+        49701,
+        49704,
+        49706,
+        49707,
+        49710,
+        49712,
+        49713,
+        49714,
+        49716,
+        49718,
+        49720,
+        49722,
+        49723,
+        49724,
+        49726,
+        49728,
+        49730,
+        49731,
+        49733,
+        49735,
+        49736,
+        49738,
+        49739,
+        49741,
+        49743,
+        49745,
+        49746,
+        49747,
+        49749,
+        49751,
+        54852,
+        54854,
+        54855,
+        54857,
+        54858,
+        54860,
+        54861,
+        54862,
+        54864,
+        54866,
+        54867,
+        54868,
+        54869,
+        54870,
+        54872,
+        54874,
+        54875,
+        54877,
+        54888,
+        54891,
+        54892,
+        54894,
+        54896,
+        54899,
+        54900,
+        54903,
+        54904,
+        54907,
+        54908,
+        54911,
+        54912,
+        54915,
+        54916,
+        54919,
+        54920,
+        54923,
+        54924,
+        54927,
+        54928,
+        54931,
+        54932,
+        54935,
+        54936,
+        54939,
+        54940,
+        54943,
+        54944,
+        54947,
+        54948,
+        54951,
+        54952,
+        54955,
+        54956,
+        54959,
+        54960,
+        54963,
+        54964,
+        54967,
+        54970,
+        54971,
+        54973,
+        54976,
+        54977,
+        54980,
+        54981,
+        54984,
+        54985,
+        54988,
+        54989,
+        54992,
+        54993,
+        54996,
+        54997,
+        55000,
+        55001,
+        55004,
+        55005,
+        55008,
+        55009,
+        55012
+      ],
+      "x_candidates": [
+        7,
+        127,
+        2035,
+        2039,
+        2043,
+        1799,
+        2047,
+        1803
+      ],
+      "y_candidates": [
+        8,
+        128,
+        63,
+        803,
+        1127,
+        82,
+        19,
+        91
+      ],
+      "detail": {
+        "oam_dx_R": 3,
+        "oam_dx_L": -4,
+        "oam_dy_A": 9,
+        "timeline_frames": 64
+      },
+      "controller_hex": "0x000C",
+      "player_x_hex": "0x0007",
+      "player_x_hi_hex": null,
+      "player_y_hex": "0x0008",
+      "player_y_hi_hex": null,
+      "x_subpixel_hex": "0x0070",
+      "y_subpixel_hex": "0x0045",
+      "room_addrs_hex": [],
+      "ppu_stack_pcs_count": 132
+    },
+    "static_scan": {
+      "flaws_total": 60,
+      "flaws_by_kind": {
+        "gate_flag_bypass": 5,
+        "unclamped_coord_or_speed_math": 17,
+        "slot_use_after_despawn": 5,
+        "signed_unsigned_branch_confusion": 1,
+        "subpixel_zipping_candidate": 2,
+        "unbounded_indexed_write": 21,
+        "oam_or_stack_risk": 9
+      },
+      "dpcm_false_positives": 0
+    },
+    "autopilot": {
+      "total_frames": 2400,
+      "abs_frame": 2544,
+      "segments_run": 6,
+      "scene_changes": 0,
+      "stalls_encountered": 0,
+      "stalls_bridged": 0,
+      "rooms_visited": [],
+      "checkpoints_saved": 6,
+      "chimera_entries_count": 2400,
+      "socd_used": false,
+      "wake_reason": "max_frames",
+      "events": [
+        {
+          "segment": 1,
+          "frame": 400,
+          "wake_reason": "max_frames",
+          "room": [],
+          "world_x": 112,
+          "details": {
+            "limit": 400
+          }
+        },
+        {
+          "segment": 2,
+          "frame": 800,
+          "wake_reason": "max_frames",
+          "room": [],
+          "world_x": 48,
+          "details": {
+            "limit": 400
+          }
+        },
+        {
+          "segment": 3,
+          "frame": 1200,
+          "wake_reason": "max_frames",
+          "room": [],
+          "world_x": 111,
+          "details": {
+            "limit": 400
+          }
+        },
+        {
+          "segment": 4,
+          "frame": 1600,
+          "wake_reason": "max_frames",
+          "room": [],
+          "world_x": 53,
+          "details": {
+            "limit": 400
+          }
+        },
+        {
+          "segment": 5,
+          "frame": 2000,
+          "wake_reason": "max_frames",
+          "room": [],
+          "world_x": 67,
+          "details": {
+            "limit": 400
+          }
+        },
+        {
+          "segment": 6,
+          "frame": 2400,
+          "wake_reason": "max_frames",
+          "room": [],
+          "world_x": 103,
+          "details": {
+            "limit": 400
+          }
+        }
+      ],
+      "seed_entries_offsets": [
+        0,
+        400,
+        800,
+        1200,
+        1600,
+        2000,
+        2400
+      ]
+    },
+    "wall_barriers_found": [],
+    "go_explore": {
+      "cells_discovered": 129,
+      "rooms_seen": [
+        []
+      ],
+      "unique_states_hashed": 329,
+      "total_frames_emulated": 266857,
+      "emu_fps": 184097.4,
+      "dedup_l1_hits": 370,
+      "dedup_l2_hits": 5959,
+      "furthest_cell": {
+        "room": [],
+        "world_x": 240,
+        "player_y": 144,
+        "min_frame": 289
+      },
+      "local_cell_shortcuts_count": 163,
+      "frontier_transitions_count": 0,
+      "verified_anomalies_count": 10,
+      "verified_anomalies": [
+        {
+          "source": "go_explore",
+          "classification": "velocity_or_coord_jump",
+          "kind": "timesave",
+          "frame": 292,
+          "timesave_frames": 4,
+          "world_x": 8,
+          "room": [],
+          "entries_count": 292,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=5c946661a588)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 20,
+            "max_abs_dy": 12,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "velocity_or_coord_jump",
+                "frame": 14,
+                "desc": "Same-room X jumped 27->7 (delta=20 > limit=10)",
+                "details": {
+                  "axis": "x",
+                  "prev": 27,
+                  "after": 7,
+                  "delta": 20,
+                  "limit": 10
+                }
+              }
+            ]
+          }
+        },
+        {
+          "source": "go_explore",
+          "classification": "subpixel_zip_anomaly",
+          "kind": "timesave",
+          "frame": 295,
+          "timesave_frames": 4,
+          "world_x": 7,
+          "room": [],
+          "entries_count": 295,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=d70b5975c662)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 5,
+            "max_abs_dy": 12,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "subpixel_zip_anomaly",
+                "frame": 15,
+                "desc": "Subpixel/speed zip on Y at f15: step=+0 -> +12 (cap=12, sub_wrap=True)",
+                "details": {
+                  "axis": "y",
+                  "list_index": 15,
+                  "prev_step": 0,
+                  "step": 12,
+                  "speed_cap": 12,
+                  "subpixel_wrap": true
+                }
+              }
+            ]
+          }
+        },
+        {
+          "source": "go_explore",
+          "classification": "velocity_or_coord_jump",
+          "kind": "timesave",
+          "frame": 290,
+          "timesave_frames": 2,
+          "world_x": 9,
+          "room": [],
+          "entries_count": 290,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=824a3842fded)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 20,
+            "max_abs_dy": 12,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "velocity_or_coord_jump",
+                "frame": 14,
+                "desc": "Same-room X jumped 27->7 (delta=20 > limit=10)",
+                "details": {
+                  "axis": "x",
+                  "prev": 27,
+                  "after": 7,
+                  "delta": 20,
+                  "limit": 10
+                }
+              }
+            ]
+          }
+        },
+        {
+          "source": "go_explore",
+          "classification": "subpixel_zip_anomaly",
+          "kind": "timesave",
+          "frame": 310,
+          "timesave_frames": 4,
+          "world_x": 25,
+          "room": [],
+          "entries_count": 310,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=1480ae98ecd9)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 19,
+            "max_abs_dy": 6,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "subpixel_zip_anomaly",
+                "frame": 11,
+                "desc": "Subpixel/speed zip on X at f11: step=-1 -> +19 (cap=12, sub_wrap=False)",
+                "details": {
+                  "axis": "x",
+                  "list_index": 11,
+                  "prev_step": -1,
+                  "step": 19,
+                  "speed_cap": 12,
+                  "subpixel_wrap": false
+                }
+              },
+              {
+                "kind": "velocity_or_coord_jump",
+                "frame": 12,
+                "desc": "Same-room X jumped 4->23 (delta=19 > limit=10)",
+                "details": {
+                  "axis": "x",
+                  "prev": 4,
+                  "after": 23,
+                  "delta": 19,
+                  "limit": 10
+                }
+              }
+            ]
+          }
+        },
+        {
+          "source": "go_explore",
+          "classification": "subpixel_zip_anomaly",
+          "kind": "timesave",
+          "frame": 295,
+          "timesave_frames": 4,
+          "world_x": 7,
+          "room": [],
+          "entries_count": 295,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=082ff2897db4)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 5,
+            "max_abs_dy": 12,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "subpixel_zip_anomaly",
+                "frame": 15,
+                "desc": "Subpixel/speed zip on Y at f15: step=+0 -> +12 (cap=12, sub_wrap=True)",
+                "details": {
+                  "axis": "y",
+                  "list_index": 15,
+                  "prev_step": 0,
+                  "step": 12,
+                  "speed_cap": 12,
+                  "subpixel_wrap": true
+                }
+              }
+            ]
+          }
+        },
+        {
+          "source": "go_explore",
+          "classification": "subpixel_zip_anomaly",
+          "kind": "timesave",
+          "frame": 310,
+          "timesave_frames": 4,
+          "world_x": 25,
+          "room": [],
+          "entries_count": 310,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=3067c45cacfb)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 19,
+            "max_abs_dy": 6,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "subpixel_zip_anomaly",
+                "frame": 11,
+                "desc": "Subpixel/speed zip on X at f11: step=-1 -> +19 (cap=12, sub_wrap=False)",
+                "details": {
+                  "axis": "x",
+                  "list_index": 11,
+                  "prev_step": -1,
+                  "step": 19,
+                  "speed_cap": 12,
+                  "subpixel_wrap": false
+                }
+              },
+              {
+                "kind": "velocity_or_coord_jump",
+                "frame": 12,
+                "desc": "Same-room X jumped 4->23 (delta=19 > limit=10)",
+                "details": {
+                  "axis": "x",
+                  "prev": 4,
+                  "after": 23,
+                  "delta": 19,
+                  "limit": 10
+                }
+              }
+            ]
+          }
+        },
+        {
+          "source": "go_explore",
+          "classification": "coord_wrap_or_teleport",
+          "kind": "timesave",
+          "frame": 360,
+          "timesave_frames": 442,
+          "world_x": 0,
+          "room": [],
+          "entries_count": 360,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=1f7ad1456fa3)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 48,
+            "max_abs_dy": 131,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "coord_wrap_or_teleport",
+                "frame": 21,
+                "desc": "Same-room Y jumped 120->251 (delta=125 > limit=12)",
+                "details": {
+                  "axis": "y",
+                  "prev": 120,
+                  "after": 251,
+                  "delta": 125,
+                  "limit": 12
+                }
+              },
+              {
+                "kind": "velocity_or_coord_jump",
+                "frame": 21,
+                "desc": "Same-room X jumped 48->0 (delta=48 > limit=10)",
+                "details": {
+                  "axis": "x",
+                  "prev": 48,
+                  "after": 0,
+                  "delta": 48,
+                  "limit": 10
+                }
+              }
+            ]
+          }
+        },
+        {
+          "source": "go_explore",
+          "classification": "velocity_or_coord_jump",
+          "kind": "timesave",
+          "frame": 275,
+          "timesave_frames": 9,
+          "world_x": 136,
+          "room": [],
+          "entries_count": 275,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=77082a821b1b)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 18,
+            "max_abs_dy": 25,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "velocity_or_coord_jump",
+                "frame": 19,
+                "desc": "Same-room X jumped 159->141 (delta=18 > limit=10)",
+                "details": {
+                  "axis": "x",
+                  "prev": 159,
+                  "after": 141,
+                  "delta": 18,
+                  "limit": 10
+                }
+              }
+            ]
+          }
+        },
+        {
+          "source": "go_explore",
+          "classification": "subpixel_zip_anomaly",
+          "kind": "timesave",
+          "frame": 275,
+          "timesave_frames": 9,
+          "world_x": 136,
+          "room": [],
+          "entries_count": 275,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=db8df4febffc)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 14,
+            "max_abs_dy": 8,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "subpixel_zip_anomaly",
+                "frame": 12,
+                "desc": "Subpixel/speed zip on X at f12: step=+12 -> -14 (cap=12, sub_wrap=False)",
+                "details": {
+                  "axis": "x",
+                  "list_index": 12,
+                  "prev_step": 12,
+                  "step": -14,
+                  "speed_cap": 12,
+                  "subpixel_wrap": false
+                }
+              },
+              {
+                "kind": "velocity_or_coord_jump",
+                "frame": 12,
+                "desc": "Same-room X jumped 147->159 (delta=12 > limit=10)",
+                "details": {
+                  "axis": "x",
+                  "prev": 147,
+                  "after": 159,
+                  "delta": 12,
+                  "limit": 10
+                }
+              }
+            ]
+          }
+        },
+        {
+          "source": "go_explore",
+          "classification": "velocity_or_coord_jump",
+          "kind": "timesave",
+          "frame": 266,
+          "timesave_frames": 9,
+          "world_x": 143,
+          "room": [],
+          "entries_count": 266,
+          "cold_verified": true,
+          "cold_detail": "10/10 cold runs identical (sha256=fae1f7273f87)",
+          "socd_used": false,
+          "requires_cycle_accurate_emu": false,
+          "details": {
+            "base_kind": "timesave",
+            "max_abs_dx": 14,
+            "max_abs_dy": 8,
+            "lag_frames": 0,
+            "clip_events": [
+              {
+                "kind": "velocity_or_coord_jump",
+                "frame": 12,
+                "desc": "Same-room X jumped 147->159 (delta=12 > limit=10)",
+                "details": {
+                  "axis": "x",
+                  "prev": 147,
+                  "after": 159,
+                  "delta": 12,
+                  "limit": 10
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "concolic_v2": [
+      {
+        "anchor": "gameplay_start",
+        "anchor_frame": 144,
+        "solved": false,
+        "branch_pc": "0xCF31",
+        "alt_pc": "0xCF33",
+        "target_pc": null,
+        "branch_flipped_in_emu": false,
+        "taint_branches_seen": 15,
+        "frames_solved": 0,
+        "cold_verified": null,
+        "cold_detail": "",
+        "socd_used": false
+      },
+      {
+        "anchor": "frontier_mid",
+        "anchor_frame": 944,
+        "solved": false,
+        "branch_pc": "0xF4A1",
+        "alt_pc": "0xF4A3",
+        "target_pc": null,
+        "branch_flipped_in_emu": false,
+        "taint_branches_seen": 6,
+        "frames_solved": 0,
+        "cold_verified": null,
+        "cold_detail": "",
+        "socd_used": false
+      }
+    ],
+    "autoresearch": {
+      "segments_evaluated": 2,
+      "kept_segments": 0,
+      "discarded_segments": 2,
+      "total_timesave_frames": 0,
+      "socd_used": false
+    }
+  }
+]

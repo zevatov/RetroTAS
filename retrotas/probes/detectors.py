@@ -184,9 +184,16 @@ class DetectorSuite:
         # Check object-table stride corruption: trailing table members suddenly touched.
         # Ignore tables confined strictly to NES stack ($0100-$01FF), OAM ($0200-$02FF),
         # or C/BSS object/audio pools ($0300-$07FF) unless overflowing across region boundaries.
+        const_changed = sum(
+            1
+            for a in ram_profile.constant_addresses
+            if a < len(candidate_ram) and a < len(baseline_ram) and candidate_ram[a] != baseline_ram[a]
+        )
         for stride, base, members in ram_profile.object_table_strides:
             tail = base + members * stride
             if 0x0100 <= base <= 0x07FF and 0x0100 <= tail <= 0x07FF:
+                continue
+            if 0x0000 <= base <= 0x00FF and 0x0000 <= tail <= 0x00FF and const_changed > 8:
                 continue
             if tail < len(candidate_ram) and tail < len(baseline_ram):
                 if candidate_ram[tail] != baseline_ram[tail]:
@@ -418,8 +425,33 @@ def detect_nes_physics_clip_or_skip(
     nt0 = ciram_bytes[:960] if len(ciram_bytes) >= 960 else b""
     solid_enter_frames: list[tuple[int, int, int, int]] = []
 
-    dx_limit = max(normal_max_dx + 6, int(normal_max_dx * 1.6))
+    dx_limit = max(
+        normal_max_dx + 6,
+        int(normal_max_dx * 3.8) if normal_max_dx >= 8 else int(normal_max_dx * 1.6),
+    )
     dy_limit = max(normal_max_dy + 8, int(normal_max_dy * 1.8), 12)
+
+    def _is_transient_zero_glitch(p: int, axis_k: str | None, tol: int) -> bool:
+        if axis_k is None or not (1 <= p < len(cand_timeline)):
+            return False
+        cur_v = cand_timeline[p].get(axis_k, 0)
+        prev_v = cand_timeline[p - 1].get(axis_k, 0)
+        if cur_v == 0 and prev_v > 8 and p + 1 < len(cand_timeline):
+            nxt_v = cand_timeline[p + 1].get(axis_k, 0)
+            if nxt_v > 8 and min(abs(nxt_v - prev_v), 256 - abs(nxt_v - prev_v)) <= max(10, tol):
+                return True
+        if prev_v == 0 and p >= 2 and cur_v > 8:
+            pre2 = cand_timeline[p - 2].get(axis_k, 0)
+            if pre2 > 8 and min(abs(cur_v - pre2), 256 - abs(cur_v - pre2)) <= max(10, tol):
+                return True
+        return False
+
+    def _room_changed_near(p: int) -> bool:
+        if not room_keys:
+            return False
+        lo = max(1, p - 2)
+        hi = min(len(cand_timeline) - 1, p + 2)
+        return any(_room(cand_timeline[k]) != _room(cand_timeline[k - 1]) for k in range(lo, hi + 1))
 
     prev = cand_timeline[0]
     prev_room = _room(prev)
@@ -427,6 +459,7 @@ def detect_nes_physics_clip_or_skip(
         f_idx = pos + 1
         cur_room = _room(row)
         same_room = (not room_keys) or (cur_room == prev_room)
+        near_room_transition = _room_changed_near(pos)
 
         px = row.get(x_key, 0) if x_key else None
         wx = _world_x(row)
@@ -500,11 +533,11 @@ def detect_nes_physics_clip_or_skip(
         )
         at_screen_edge = edge_x or edge_y
 
-        if same_room and not_hidden and not respawn_freeze and not pit_respawn and not at_screen_edge:
+        if same_room and not near_room_transition and not_hidden and not respawn_freeze and not pit_respawn and not at_screen_edge:
             if wx is not None and pwx is not None and px is not None and ppx is not None:
                 raw_dx = abs(wx - pwx)
                 dx = raw_dx if x_hi_key is not None else min(raw_dx, 256 - raw_dx)
-                if dx > dx_limit:
+                if dx > dx_limit and not _is_transient_zero_glitch(pos, x_key, dx_limit):
                     ev_kind = "coord_wrap_or_teleport" if (x_hi_key is None and raw_dx >= 128) or (x_hi_key is not None and dx >= 48) else "velocity_or_coord_jump"
                     if ev_kind not in seen_kinds:
                         seen_kinds.add(ev_kind)
@@ -519,7 +552,7 @@ def detect_nes_physics_clip_or_skip(
             if py is not None and ppy is not None:
                 raw_dy = abs(py - ppy)
                 dy = min(raw_dy, 256 - raw_dy)
-                if dy > dy_limit:
+                if dy > dy_limit and not _is_transient_zero_glitch(pos, y_key, dy_limit):
                     ev_kind = "coord_wrap_or_teleport" if raw_dy >= 128 else "velocity_or_coord_jump"
                     if ev_kind not in seen_kinds:
                         seen_kinds.add(ev_kind)
@@ -595,21 +628,75 @@ def detect_nes_physics_clip_or_skip(
             subpixel_keys=subpixel_keys,
             room_keys=room_keys,
             baseline_timeline=baseline_timeline,
-            max_safe_speed=max(normal_max_dx * 2 + 2, normal_max_dy * 2 + 2, 8),
+            max_safe_speed=max(dx_limit, dy_limit, 8),
         )
         for sev in sub_evs:
-            s_pos = max(0, min(len(cand_timeline) - 1, (sev.frame or 1) - 1))
-            if not _is_respawn_freeze(cand_timeline, s_pos, x_key, y_key):
-                seen_kinds.add("subpixel_zip_anomaly")
-                events.append(
-                    ClipOrZipEvent(
-                        kind="subpixel_zip_anomaly",
-                        frame=sev.frame or 1,
-                        description=sev.description,
-                        details=dict(sev.details),
-                    )
+            if not sev.details.get("subpixel_wrap"):
+                p_st = int(sev.details.get("prev_step", 0))
+                c_st = int(sev.details.get("step", 0))
+                if p_st * c_st >= 0:
+                    continue
+            s_pos = max(
+                1,
+                min(
+                    len(cand_timeline) - 1,
+                    int(sev.details.get("list_index", (sev.frame or 1) - 1)),
+                ),
+            )
+            s_axis_k = x_key if sev.details.get("axis") == "x" else y_key
+            s_tol = dx_limit if sev.details.get("axis") == "x" else dy_limit
+            if _is_transient_zero_glitch(s_pos, s_axis_k, s_tol):
+                continue
+            if _room_changed_near(s_pos):
+                continue
+            if _is_respawn_freeze(cand_timeline, s_pos, x_key, y_key):
+                continue
+            s_row = cand_timeline[s_pos]
+            s_prev = cand_timeline[s_pos - 1]
+            s_px = s_row.get(x_key, 0) if x_key else None
+            s_ppx = s_prev.get(x_key, 0) if x_key else None
+            s_py = s_row.get(y_key, 0) if y_key else None
+            s_ppy = s_prev.get(y_key, 0) if y_key else None
+            if (s_px == 0 and s_py == 0) or (s_ppx == 0 and s_ppy == 0):
+                continue
+            s_wx = _world_x(s_row)
+            s_pwx = _world_x(s_prev)
+            if (
+                s_py is not None
+                and s_ppy is not None
+                and s_ppy >= 144
+                and s_py <= s_ppy - 48
+                and abs((s_wx or 0) - (s_pwx or 0)) >= 32
+            ):
+                continue
+            s_ciram_same = (
+                ciram_sigs is not None
+                and s_pos < len(ciram_sigs)
+                and ciram_sigs[s_pos] == ciram_sigs[s_pos - 1]
+            )
+            if not s_ciram_same:
+                if s_px is not None and s_ppx is not None:
+                    if x_hi_key is None:
+                        if s_ppx <= 16 or s_ppx >= 240 or s_px <= 16 or s_px >= 240:
+                            continue
+                    else:
+                        sh0, sh1 = s_prev.get(x_hi_key, 0), s_row.get(x_hi_key, 0)
+                        if (sh0 != sh1 and ((sh0 == 0 and s_ppx <= 16) or (sh1 == 0 and s_px <= 16))) or (
+                            sh0 == sh1 == 0 and (s_ppx <= 2 or s_px <= 2)
+                        ):
+                            continue
+                if s_py is not None and s_ppy is not None and (s_ppy <= 16 or s_ppy >= 224 or s_py <= 16 or s_py >= 224):
+                    continue
+            seen_kinds.add("subpixel_zip_anomaly")
+            events.append(
+                ClipOrZipEvent(
+                    kind="subpixel_zip_anomaly",
+                    frame=sev.frame or 1,
+                    description=sev.description,
+                    details=dict(sev.details),
                 )
-                break
+            )
+            break
 
     if baseline_timeline and events:
         base_events = detect_nes_physics_clip_or_skip(
@@ -672,6 +759,11 @@ def detect_nes_physics_clip_or_skip(
                     e_after = int(ev.details.get("after", -999))
                     for b_axis, b_frame, b_after in raw_base_jumps:
                         if e_axis == b_axis and (abs(e_after - b_after) <= 8 and abs(ev.frame - b_frame) <= 4):
+                            return True
+                elif ev.kind == "subpixel_zip_anomaly":
+                    e_axis = ev.details.get("axis")
+                    for b_axis, b_frame, _b_after in raw_base_jumps:
+                        if e_axis == b_axis and abs(ev.frame - b_frame) <= 4:
                             return True
                 return False
 
@@ -874,6 +966,7 @@ def detect_subpixel_zip(
                         ),
                         details={
                             "axis": axis_name,
+                            "list_index": idx,
                             "prev_step": step_prev,
                             "step": step_cur,
                             "speed_cap": speed_cap,

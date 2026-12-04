@@ -49,6 +49,7 @@ class CoverageTracker:
         per_frame: dict[int, int] = {}
 
         sp_floor = min(0x40, self.min_baseline_sp)
+        ppu_ok_cache: dict[int, bool] = {}
         for s in steps:
             cand_pcs.add(s.pc)
             per_frame[s.frame] = per_frame.get(s.frame, 0) + 1
@@ -57,11 +58,16 @@ class CoverageTracker:
             elif s.pc not in self.visited_pcs:
                 new_prg.add(s.pc)
             # Flag suspicious stack pointer drops OUTSIDE known baseline NMI/PPU stack-copy PCs.
-            in_known_ppu = s.pc in self.known_ppu_stack_pcs or (
-                self.known_ppu_stack_pcs and any(abs(s.pc - kpc) <= 0x40 for kpc in self.known_ppu_stack_pcs)
-            )
-            if s.sp < sp_floor and s.sp != 0x00 and not in_known_ppu:
-                sp_anomalies.append((s.frame, s.sp))
+            if s.sp < sp_floor and s.sp != 0x00 and len(sp_anomalies) < 32:
+                in_known_ppu = ppu_ok_cache.get(s.pc)
+                if in_known_ppu is None:
+                    in_known_ppu = s.pc in self.known_ppu_stack_pcs or (
+                        bool(self.known_ppu_stack_pcs)
+                        and any(abs(s.pc - kpc) <= 0x40 for kpc in self.known_ppu_stack_pcs)
+                    )
+                    ppu_ok_cache[s.pc] = in_known_ppu
+                if not in_known_ppu:
+                    sp_anomalies.append((s.frame, s.sp))
 
         return CoverageReport(
             baseline_pcs=len(self.visited_pcs),
