@@ -92,10 +92,11 @@ flowchart LR
 - **常驻原生线程池与周期级接口（`v0.7.0–v0.8.0`）：** `RtQuickerNesPool` 常驻线程池、`WRAM`+`OAM` MetroHash128、全窗 `ROM PC` 探针、`O(1)` 增量 `ControllerApi.act()`，并新增可选 `Mesen2` 校验接口（`verify_nes_with_mesen2`、`--mesen-bin`；未安装时诚实报告 `mesen2_not_installed`）。
 - **9 款 ROM 盲测零误报（`v0.7.0–v0.8.0`）：** 严格区分 `$4014 OAM_DMA` 与 `$4010-$4013` DMC、过滤数据表与判定盒抖动，达成 **`9/9` 进入实机游玩（`intro_fallback=false`，`0` 崩溃，`0/9` 误报）**（`15.8s–47.6s`/款）。
 
-### 后续演进方向（基于实测瓶颈）
-- **无 `room_addrs` 场景的 `CIRAM` 异常过滤（`v0.8.x`）：** 在百轮 `Go-Explore` 中增加帧级 `CIRAM` 切屏校验，过滤 *Nova*/*Böbl* 的换屏与重生跳变。
-- **通关终点自动识别与真机 TAS 对比（`v0.8.x`）：** 识别 `stage_clear`/`boss_hp` 终点并在 `Mesen2` 实机上复核。
-- **多主机统一架构（`v1.0.0`，待用户确认启动）：** 抽象 `ConsoleProfile` 并接入 **SNES (65816)**、**GB/GBC (LR35902)**、**GBA (ARM7TDMI)** 与 **Genesis (M68K)**。
+### 后续演进：阶段 4F（`v0.9.0`，算法垂直打磨至极致——暂不扩展多主机）
+- **`CIRAM` 过滤与两阶段 `room_addrs` 发现（`P0–P1`）：** 在百轮 `Go-Explore` 中使用去 HUD 的 `CIRAM` 帧差消除 *Nova*/*Böbl* 切屏与重生误报，并在 `AutoPILOT` 运行 `300–600f` 后自动补全 `5/9` 缺失的 `room_addrs`。
+- **通关终点检测、多帧 `Concolic Z3 v2.5` 与实机 `Mesen2`（`P2–P4`）：** 自动识别 `stage_clear`/`boss_hp`、将 6502 Z3 切片展开至 `4–12` 帧求解亚像素/惯性穿墙，并在真实 `Mesen2` 上验证 `$4010-$4013` DPCM。
+- **MCP 扩展与可视化速通报告（`P5`）：** 在 `retrotas-mcp` 暴露 `run_campaign_nes` 与 `verify_with_mesen2`（共 `34` 工具）并生成含 `before/trigger/after` PNG 的速通报告。
+- **多主机统一架构（`v1.0.0`，阶段 4F 完工前冻结）：** 抽象 `ConsoleProfile` 并接入 **SNES (65816)**、**GB/GBC (LR35902)**、**GBA (ARM7TDMI)** 与 **Genesis (M68K)**。
 
 ---
 
@@ -106,7 +107,8 @@ flowchart LR
 - [x] **`v0.6.0` — 阶段 4C（6502 勘误、DPCM/亚像素/卡顿模块与 Concolic Z3）：** `67/67` 测试全数通过。
 - [x] **`v0.7.0` — 阶段 4D（常驻原生池、Concolic Z3 v2、热启动 `Go-Explore` 与 `0/9` 误报校准）：** 修复审计全量瓶颈（`94/94` 测试无 `ResourceWarning`、`69` 文件 `mypy --strict`、`146k–184k emu-fps` 实机深挖）。
 - [x] **`v0.8.0` — 阶段 4E（闭环发现直通 `AutoResearch`、航点分段、`Mesen2` 接口、`8/8` 榜单与开源 CI 加固）：** `run_phase4e_campaign`（`--phase4e`）、`WaypointSegment`、`target_pcs` Concolic Z3 v2、`verify_nes_with_mesen2`、**`8/8` NES 原型**、**`8/8` Celeste**、`4/4` 真实 ROM `10/10` 冷验证、`99/99` 测试与 `72` 文件 `mypy --strict`。
-- [ ] **`v1.0.0` — 多主机架构：** `ConsoleProfile` + **SNES / GB / GBA / Genesis**。
+- [ ] **`v0.9.0` — 阶段 4F（核心算法垂直打磨至极致）：** 去 HUD `CIRAM` 过滤、`AutoPILOT` 两阶段 `room_addrs`、通关/Boss 终点检测、多帧 `Concolic Z3 v2.5`、实机 `Mesen2` DPCM 复核与 `34` MCP 工具 + 可视化报告。
+- [ ] **`v1.0.0` — 多主机架构 *(阶段 4F 完工后启动)*：** `ConsoleProfile` + **SNES / GB / GBA / Genesis**。
 
 详细计划：[`docs/ROADMAP.md`](docs/ROADMAP.md) · [`docs/HANDOFF.md`](docs/HANDOFF.md)。
 

@@ -89,10 +89,11 @@ Details: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 - **Persistent Native Pool & Cycle-Accurate Boundary (`v0.7.0–v0.8.0`):** Continuous C++ threadpool (`RtQuickerNesPool`), `WRAM`+`OAM` MetroHash128, lossless `ROM PC` tracing, `O(1)` `ControllerApi.act()`, plus optional `Mesen2` (`--mesen-bin` / `verify_nes_with_mesen2`, honestly reporting `mesen2_not_installed` when absent) for `$4010-$4013` DPCM verification.
 - **Blind Zero-FP Calibration (`v0.7.0–v0.8.0`):** Separated `$4014 OAM_DMA` vs `$4010-$4013` DMC, RMW/init filtering, transient-zero/hitbox guards, and **`9/9` blind NES gameplay (`intro_fallback=false`, `0` crashes, `0/9` FPs)** in `15.8s–47.6s` per ROM.
 
-### Next Up (Visible from Live Benchmarks)
-- **`CIRAM`-Gated `Go-Explore` Anomaly Filtering (`v0.8.x`):** When `room_addrs=[]` (e.g., *Nova*, *Böbl*), long `100+`-wave `Go-Explore` still flags some screen-scroll/respawn teleports as `verified_anomalies`; add frame-level `CIRAM` nametable-change filtering inside `go_explore.py`.
-- **Goal-Oriented Full-Level Routing & Human TAS Baselines (`v0.8.x`):** Auto-detect stage-clear / boss-HP end states so `AutoResearch` optimizes against real speedrun/TAS routes rather than only trimming `AutoPILOT` loops, plus live verification with an installed `Mesen2` binary.
-- **Multi-Console (`v1.0.0`, deferred until user go-ahead):** Generalize `ConsoleProfile` for **SNES (`128 KB` WRAM)**, **GB/GBC**, **GBA**, and **Genesis**.
+### Next Up: Phase 4F (`v0.9.0`, Vertical Algorithm Perfection — Multi-Console Deferred)
+- **`CIRAM`-Gated `Go-Explore` & Post-`AutoPILOT` `room_addrs` (`P0–P1`):** Eliminate unmapped screen-scroll/respawn anomalies when `room_addrs=[]` (*Nova*, *Böbl*) via HUD-masked `CIRAM` diffing and recover `room_addrs` automatically after `300–600f` of `AutoPILOT` traversal (`5/9` ROMs currently lack startup `room_addrs`).
+- **Stage-Clear Detection, Multi-Frame `Concolic Z3 v2.5` & Live `Mesen2` (`P2–P4`):** Detect real level-clear / boss-HP goals, unroll 6502 Z3 slices across `4–12` frames for momentum/subpixel clips, and validate live `$4010-$4013` DPCM on headless `Mesen2`.
+- **MCP Campaign Tools & Visual Reports (`P5`):** Expose `run_campaign_nes` and `verify_with_mesen2` in `retrotas-mcp` (`34` tools) with `before/trigger/after` PNG reports.
+- **Multi-Console (`v1.0.0`, strictly frozen until Phase 4F completes):** Generalize `ConsoleProfile` for **SNES (`128 KB` WRAM)**, **GB/GBC**, **GBA**, and **Genesis**.
 
 ---
 
@@ -103,7 +104,8 @@ Details: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 - [x] **`v0.6.0` — Phase 4C (Exploit Detectors & Concolic Z3 Bridge):** `JMP ($xxFF)`/ZP wrap/DPCM/subpixel/lag-pause scanners, legal mutators, and live `solve_concolic_inputs` Z3 synthesis (`67/67` unit tests pass).
 - [x] **`v0.7.0` — Phase 4D (Persistent Native Pool, Concolic Z3 v2, Warm-Start Go-Explore & `0/9` FP Deep Suite):** Fixed all `v0.6.0` audit bottlenecks (`94/94` tests pass, `69` `mypy --strict` files, `0/9` blind FPs, `146k–184k emu-fps` full-loop live hunts).
 - [x] **`v0.8.0` — Phase 4E (Closed-Loop Discovery->`AutoResearch`, Waypoints, `Mesen2` Hook & Known Glitch Scoreboard):** Unified `run_phase4e_campaign` (`--phase4e`), modular `WaypointSegment` optimization, `target_pcs` Concolic Z3 v2, `verify_nes_with_mesen2`, **`8/8` NES archetypes**, **`8/8` Celeste skips**, `4/4` closed-loop homebrew `10/10` cold, clean-CI hardening, `99/99` tests & `72` `mypy --strict` files.
-- [ ] **`v1.0.0` — Multi-Console Architecture:** Generalize `ConsoleProfile` + `libretro` / Chimera cores for **SNES (65816)**, **GB/GBC (LR35902)**, **GBA (ARM7TDMI)**, and **Genesis (M68K)**.
+- [ ] **`v0.9.0` — Phase 4F (Vertical Algorithm Perfection):** `CIRAM`-gated long `Go-Explore`, post-`AutoPILOT` `room_addrs`, stage-clear/boss detection, multi-frame `Concolic Z3 v2.5` (`4–12f`), live `Mesen2` DPCM verification, and `34` MCP tools + visual reports.
+- [ ] **`v1.0.0` — Multi-Console Architecture *(deferred until Phase 4F completes)*:** Generalize `ConsoleProfile` + `libretro` / Chimera cores for **SNES (65816)**, **GB/GBC (LR35902)**, **GBA (ARM7TDMI)**, and **Genesis (M68K)**.
 
 Full roadmap & engineering handoff: [`docs/ROADMAP.md`](docs/ROADMAP.md) · [`docs/HANDOFF.md`](docs/HANDOFF.md).
 

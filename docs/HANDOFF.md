@@ -25,12 +25,29 @@ This document captures the verified state at `v0.8.0` (after completing **Phase 
 
 ---
 
-## 2. Next Engineering Priorities (`v0.8.x -> v1.0.0`, derived from live tests)
+## 2. Next Engineering Priorities: Phase 4F (`v0.8.0 -> v0.9.0`, Vertical Algorithm Perfection)
 
-1. **`CIRAM`-Gated `Go-Explore` Anomaly Filtering**: Filter unmapped screen scrolls/respawns when `room_addrs=[]` (*Nova*, *Böbl*) by checking `CIRAM` nametable diff on the exact anomaly frame inside `go_explore.py`.
-2. **Goal-Oriented Level Completion & Human TAS Baselines**: Detect `stage_clear` / `boss_hp` endpoints automatically and benchmark `AutoResearch` on real speedrun `.fm2` routes (rather than only trimming blind `AutoPILOT` paths).
-3. **Multi-Frame Concolic Chaining + Live `Mesen2` Run**: Chain multi-frame Z3 triggers for real physics clips and validate `$4010-$4013` DPCM exploits once `Mesen2` is installed locally (`--mesen-bin`).
-4. **Phase 5 (`v1.0.0`) — Multi-Console Architecture *(paused until requested)***: Extract shared `ConsoleProfile` protocols for SNES (`65816`), GB/GBC, GBA, and Genesis.
+> **Explicit Scope Rule:** Do **NOT** start multi-console Phase 5 (`SNES`/`GB`/`GBA`/`Genesis`) until all vertical NES/C algorithmic bottlenecks below (`P0–P5`) are solved and verified.
+
+1. **P0 — `CIRAM`-Gated Long-Horizon `Go-Explore` Precision (`retrotas/probes/detectors.py:509-555`, `retrotas/fuzz/go_explore.py:558-612, 1045-1255`)**:
+   - *Root cause seen in `results/v7-deep-hunt/deep_hunt_summary.json`:* When `room_keys == ()` (*Nova*, *Böbl*, *SBP*), `detect_nes_physics_clip_or_skip` uses `ciram_sigs` only to disable `edge_x`/`edge_y`, never to suppress genuine full-screen scrolls/respawns when `ciram_sigs[pos] != ciram_sigs[pos - 1]` (or `prev_hi != 0` in `detectors.py:524-525`), and `go_explore.py` always passes frame-0 `ciram0`.
+   - *Fix:* Compute HUD-masked `CIRAM` nametable diff on jump frames, downgrade true screen-scroll/respawn transitions to `frontier_room_transition` instead of `coord_wrap_or_teleport`, and track per-cell `ciram_bytes`.
+2. **P1 — Two-Phase Post-`AutoPILOT` `room_addrs` Discovery (`retrotas/analysis/ram_tracker.py:1204`, `retrotas/fuzz/autopilot.py:1895`)**:
+   - *Observed gap:* `5/9` ROMs in `results/blind-9rom-v4e/cross_game_summary.json` (*Böbl*, *Nova*, *SBP*, *Alter Ego*, *Owlia*) still have `room_addrs_hex = []` because startup windows never cross a room boundary.
+   - *Fix:* After `300–600f` of `AutoPILOT`, correlate stable RAM/WRAM bytes strictly with observed `CIRAM` `scene_transitions` to recover genuine room IDs without hardcoding.
+3. **P2 — Automatic Stage-Clear / Boss-HP Detection & Real TAS Baselines (`retrotas/fuzz/autopilot.py`, `retrotas/probes/oracles.py`)**:
+   - *Observed gap:* Current `AutoResearch` wins (*Böbl* `+1120f`, *Miedow* `+162f`, *Nova* `+71f`) optimize blind `AutoPILOT` paths rather than verified level clears or human/TAS `.fm2` routes.
+   - *Fix:* Detect generic stage-clear / boss-defeat states, report `autopilot_loop_trim_frames` separately from `level_route_timesave_frames`, and benchmark against full-level baseline routes.
+4. **P3 — Multi-Frame `Concolic Z3 v2.5` Unrolling (`retrotas/analysis/concolic_z3.py:1711`, `retrotas/fuzz/hunter.py`)**:
+   - *Observed gap:* `Concolic Z3 v2` solves 1–2 frame flips (*Nova* `0x9070`, *SBP* `0xC40D`) but misses multi-frame momentum/subpixel triggers (*Böbl* `0xCF31`/`0xF4A1` `0/2`).
+   - *Fix:* Unroll active 6502 main-loop slices across `K=4..12` frames carrying symbolic RAM state (`x`, `x_sub`, `vx`, timers) and feed synthesized multi-frame macros into `Go-Explore` and `AutoResearch`.
+5. **P4 — Real Headless `Mesen2` Parity & Live DPCM Proof (`retrotas/verify/mesen_cross_check.py:94`)**:
+   - *Observed gap:* `verify_nes_with_mesen2` is unit-tested via a mock CLI, while `Mesen2` is not installed (`mesen2_not_installed`) and `dpcm_dma_controller_hazard_static` remains static-only (`cold_verified=None`).
+   - *Fix:* Add `scripts/setup_mesen2.sh` / auto-discovery, verify 3-way RAM parity (`libquickerNES == chimera-run == Mesen2`), and run a live `$4010/$4012/$4013` DPCM test on `Mesen2`.
+6. **P5 — MCP Exposure (`34` Tools) & Speedrunner Visual Reports (`retrotas/mcp_server.py`, `retrotas/cli.py`)**:
+   - *Observed gap:* `run_phase4e_campaign` and `verify_nes_with_mesen2` are CLI/Python-only (`0` hooks in `mcp_server.py`), and JSON reports lack human-friendly `before/trigger/after` PNG snapshots.
+   - *Fix:* Expose `run_campaign_nes` and `verify_with_mesen2` in `retrotas-mcp` and add a Markdown + PNG finding report generator.
+7. **Phase 5 (`v1.0.0`) — Multi-Console Architecture *(Strictly Frozen Until Phase 4F Completes)***: Extract shared `ConsoleProfile` protocols for SNES (`65816`), GB/GBC, GBA, and Genesis.
 
 ---
 
