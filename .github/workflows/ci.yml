@@ -61,3 +61,14 @@ jobs:
 
       - name: Unit & MCP tests
         run: python3 -W error::ResourceWarning -m unittest discover -s tests -v
+
+      - name: Non-editable install & standalone CLI smoke check
+        run: |
+          python3 -m venv /tmp/retrotas_wheel_venv
+          /tmp/retrotas_wheel_venv/bin/pip install --no-deps --no-build-isolation .
+          /tmp/retrotas_wheel_venv/bin/pip install "mcp>=1.0,<2.0" "z3-solver>=4.12"
+          /tmp/retrotas_wheel_venv/bin/retrotas --version
+          /tmp/retrotas_wheel_venv/bin/retrotas doctor --json
+          /tmp/retrotas_wheel_venv/bin/retrotas scan --game results/timing-race/timing-race.nes --oracle all --z3
+          /tmp/retrotas_wheel_venv/bin/retrotas disasm --game results/timing-race/timing-race.nes --all-banks
+          rm -rf /tmp/retrotas_wheel_venv

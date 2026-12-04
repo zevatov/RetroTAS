@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -68,12 +69,14 @@ from retrotas.probes.oracles import (
     evaluate_wr_celeste as _evaluate_wr_celeste,
     evaluate_wr_nes as _evaluate_wr_nes,
 )
+from retrotas.paths import resolve_retrotas_root
 from retrotas.timing.scenario import ScenarioConfig, run_scenario
 from retrotas.verify.mesen_cross_check import verify_nes_with_mesen2
 from retrotas.verify.report import tga_to_png, write_speedrunner_report
 from retrotas.verify.verifier import verify_celeste_cold, verify_chimera_cold
 
-ROOT = Path(__file__).resolve().parents[1]
+PACKAGE_ROOT = Path(__file__).resolve().parents[1]
+ROOT = resolve_retrotas_root()
 PROBE_DIR = ROOT / "results/probes"
 
 
@@ -155,9 +158,20 @@ def _button_mask_from_chars(chars: str) -> int:
 
 def _resolve_workspace_or_allowed(path_str: str) -> Path:
     p = Path(path_str).expanduser().resolve()
-    allowed_roots = [ROOT.resolve(), (Path.home() / "Downloads").resolve()]
+    allowed_roots = [
+        PACKAGE_ROOT.resolve(),
+        resolve_retrotas_root().resolve(),
+        Path.cwd().resolve(),
+        (Path.home() / "Downloads").resolve(),
+    ]
+    extra_raw = os.environ.get("RETROTAS_MCP_ALLOWED_ROOTS", "").strip()
+    if extra_raw:
+        for part in extra_raw.split(os.pathsep):
+            part_clean = part.strip()
+            if part_clean:
+                allowed_roots.append(Path(part_clean).expanduser().resolve())
     if not any(p == root or root in p.parents for root in allowed_roots):
-        raise ValueError(f"path outside allowed sandbox roots ({ROOT}, ~/Downloads): {p}")
+        raise ValueError(f"path outside allowed sandbox roots ({allowed_roots[1]}, ~/Downloads): {p}")
     return p
 
 

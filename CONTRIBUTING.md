@@ -33,6 +33,12 @@ pip install -e ".[analysis]"
 
 # Optional: build in-process libquickerNES native library (>250k emu-fps)
 ./scripts/build_quickernes.sh
+
+# Optional: install headless Mesen 2.1.1 for cycle-accurate parity & DPCM verification
+./scripts/setup_mesen2.sh
+
+# Verify local setup and paths
+retrotas doctor
 ```
 
 ## Verification Gate
@@ -43,13 +49,16 @@ Run all checks after every code change:
 # 1. Strict static type checking across source, benchmarks, and tests
 mypy --strict retrotas timing_sweep.py benchmarks tests
 
-# 2. Full unit & integration test suite
+# 2. Full unit & integration test suite (fails on leaked descriptors)
 #    (Chimera integration tests skip gracefully when .build/local/ is absent)
-python3 -m unittest discover -s tests -v
+python3 -W error::ResourceWarning -m unittest discover -s tests -v
 
 # 3. End-to-end synthetic timing sweep & first-byte marker regression check
 #    (requires .build/local/chimera-run and core)
 bash demo/check.sh
+
+# 4. Standalone pure-static CLI check (works without .build/ binaries)
+retrotas scan --game results/timing-race/timing-race.nes --oracle all
 ```
 
 ## Opening Issues & Pull Requests

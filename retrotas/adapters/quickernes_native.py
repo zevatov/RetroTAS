@@ -20,6 +20,12 @@ from retrotas.adapters.chimera_client import (
     Checkpoint,
     ChimeraError,
 )
+from retrotas.paths import (
+    resolve_default_core,
+    resolve_default_runner,
+    resolve_quickernes_lib,
+    resolve_retrotas_root,
+)
 
 EXPLORE_FRAME_LAG = 1 << 0
 EXPLORE_FRAME_BAD_ACCESS = 1 << 1
@@ -87,7 +93,7 @@ def _parse_ines_rom(rom_bytes: bytes) -> tuple[bytes, bytes, int]:
     return hdr, prg, mapper
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = resolve_retrotas_root()
 DEFAULT_QUICKERNES_LIB_DARWIN = ROOT / ".build/local/libquickerNES.dylib"
 DEFAULT_QUICKERNES_LIB_LINUX = ROOT / ".build/local/libquickerNES.so"
 
@@ -338,15 +344,7 @@ def find_quickernes_lib(lib_path: Path | None = None) -> Path | None:
     """Locate compiled native libquickerNES shared library if available."""
     if lib_path is not None:
         return lib_path if lib_path.is_file() else None
-    env_path = os.environ.get("RETROTAS_QUICKERNES_LIB", "").strip()
-    if env_path:
-        p = Path(env_path)
-        if p.is_file():
-            return p
-    for cand in (DEFAULT_QUICKERNES_LIB_DARWIN, DEFAULT_QUICKERNES_LIB_LINUX):
-        if cand.is_file():
-            return cand
-    return None
+    return resolve_quickernes_lib()
 
 
 def quickernes_native_available(lib_path: Path | None = None) -> bool:
@@ -2030,14 +2028,14 @@ class QuickerNesAdapter:
         self,
         game: Path,
         *,
-        runner: Path = DEFAULT_RUNNER,
-        core: Path = DEFAULT_CORE,
+        runner: Path | None = None,
+        core: Path | None = None,
         lib_path: Path | None = None,
         flat_code_map: bool = False,
     ) -> None:
         self.game = game.resolve()
-        self.runner = runner.resolve()
-        self.core = core.resolve()
+        self.runner = (runner if runner is not None else resolve_default_runner()).resolve()
+        self.core = (core if core is not None else resolve_default_core()).resolve()
         self._lib_path = lib_path
         self._flat_code_map = flat_code_map
         self._rom_bytes = self.game.read_bytes()

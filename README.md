@@ -64,8 +64,8 @@ Details: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 | Check | Scope | Result |
 |---|---|---|
-| `mypy --strict retrotas timing_sweep.py benchmarks tests` | All `79` Python source, benchmark, and test files | **Pass (`0` errors)** |
-| `python3 -W error::ResourceWarning -m unittest discover -s tests -v` | Full local suite (unit, 6502, `Concolic Z3 v2.5` 6f+, `libquickerNES`, `CIRAM`-gated `Go-Explore`, 2-phase `room_addrs`, `LevelClear`, live `Mesen 2.1.1` DPCM, 34-tool MCP & reports) | **`120/120` passed (0 ResourceWarning)** |
+| `mypy --strict retrotas timing_sweep.py benchmarks tests` | All `81` Python source, benchmark, and test files | **Pass (`0` errors)** |
+| `python3 -W error::ResourceWarning -m unittest discover -s tests -v` | Full local suite (unit, 6502, `Concolic Z3 v2.5` 6f+, `libquickerNES`, `CIRAM`-gated `Go-Explore`, 2-phase `room_addrs`, `LevelClear`, live `Mesen 2.1.1` DPCM, 34-tool MCP, PNG reports & OSS portability) | **`123/123` passed (0 ResourceWarning)** |
 | `bash demo/check.sh` | Synthetic `timing-race.nes` sweep + `--first-byte` marker checks | **Pass** |
 
 ### Benchmarks ([`docs/BENCHMARKS.md`](docs/BENCHMARKS.md))
@@ -89,8 +89,9 @@ Details: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 - **Stage-Clear Oracle & Multi-Frame `Concolic Z3 v2.5` (`P2–P3`):** `detect_level_clear` detects level completion (*SBP* `f443`, *Miedow* `f1218`), strictly separates `autopilot_loop_trim_frames` vs `level_route_timesave_frames` (`--baseline-fm2`), and unrolls active 6502 main-loop traces across `K=4..12` frames (`unroll_schedule`), solving 6+ frame momentum/subpixel clips `10/10` cold and boosting live campaign branch flips (*Böbl* `2`, *SBP* `2`, *Nova* `2`).
 - **Live `Mesen 2.1.1` Parity & `34` MCP Tools + Visual Reports (`P4–P5`):** `scripts/setup_mesen2.sh` configures headless `Mesen 2.1.1` (`--testRunner`), proving 3-way determinism on `clip-bounds.nes`, live `$4016` DPCM glitch reproduction (`corrupted_reads=2`, `mismatch_pad=0x03`), **`8/8 (100%)`** NES archetypes (`8/8` `cold_verified=True`), **`8/8`** Celeste skips, **`34`** MCP tools (`run_campaign_nes`, `verify_with_mesen2`), and `--report-dir` Markdown + PNG (`before`/`trigger`/`after`) speedrunner reports.
 
-### Next Up: Phase 5 (`v1.0.0`, Multi-Console Architecture — Starts on Explicit Authorization)
-- **`ConsoleProfile` & `libretro` Multi-Console Support (`v1.0.0`):** Generalize memory snapshot diffs, controller abstractions, and `capstone` disassembly beyond NES (`2 KB`) to **SNES (`65C816`, `128 KB` WRAM)**, **Game Boy / GBC (`LR35902`)**, **GBA (`ARM7TDMI`)**, and **Sega Genesis (`M68K`)**.
+### Next Up: Targeted NES/OSS Improvements & Phase 5 (`v1.0.0`)
+- **OSS Portability & Vertical Polish (`v0.9.x`):** Test outputs already highlight crisp engineering growth areas: running compiled `libquickerNES.so` in Linux CI (where clean-clone CI skips external-binary tests), aligning `Mesen2` power-on RAM fill (`0xFF` vs `AllZeros`) and cycle-accurate frame drift (*Miedow* `97.56%`), discovering `room_addrs` earlier in short 3-wave blind runs, and exporting emulator `.wch`/Lua HUD watch overlays for speedrunners.
+- **`ConsoleProfile` & `libretro` Multi-Console Support (`v1.0.0`, Starts on Explicit Authorization):** Generalize memory snapshot diffs, controller abstractions, and `capstone` disassembly beyond NES (`2 KB`) to **SNES (`65C816`, `128 KB` WRAM)**, **Game Boy / GBC (`LR35902`)**, **GBA (`ARM7TDMI`)**, and **Sega Genesis (`M68K`)**.
 
 ---
 
@@ -101,7 +102,7 @@ Details: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 - [x] **`v0.6.0` — Phase 4C (Exploit Detectors & Concolic Z3 Bridge):** `JMP ($xxFF)`/ZP wrap/DPCM/subpixel/lag-pause scanners, legal mutators, and live `solve_concolic_inputs` Z3 synthesis (`67/67` unit tests pass).
 - [x] **`v0.7.0` — Phase 4D (Persistent Native Pool, Concolic Z3 v2, Warm-Start Go-Explore & `0/9` FP Deep Suite):** Fixed all `v0.6.0` audit bottlenecks (`94/94` tests pass, `69` `mypy --strict` files, `0/9` blind FPs, `146k–184k emu-fps` full-loop live hunts).
 - [x] **`v0.8.0` — Phase 4E (Closed-Loop Discovery->`AutoResearch`, Waypoints, `Mesen2` Hook & Known Glitch Scoreboard):** Unified `run_phase4e_campaign` (`--phase4e`), modular `WaypointSegment` optimization, `target_pcs` Concolic Z3 v2, `verify_nes_with_mesen2`, **`8/8` NES archetypes**, **`8/8` Celeste skips**, `4/4` closed-loop homebrew `10/10` cold, `99/99` tests & `72` `mypy --strict` files.
-- [x] **`v0.9.0` — Phase 4F (`P0–P5`, Vertical Core Perfected):** `CIRAM`-gated `Go-Explore` (`0` false anomalies across `4/4` homebrew & `0/9` blind FPs), post-`AutoPILOT` `room_addrs` & extended OAM shadow filter, `LevelClear` oracle + `--baseline-fm2`, multi-frame `Concolic Z3 v2.5` (`K=4..12`), live `Mesen 2.1.1` 3-way parity + DPCM `$4016` proof (`8/8` NES `cold_verified=True`), **`34`** MCP tools + visual PNG reports (`120/120` tests, `79` `mypy --strict` files).
+- [x] **`v0.9.0` — Phase 4F (`P0–P5`, Vertical Core Perfected & OSS Ready):** `CIRAM`-gated `Go-Explore` (`0` false anomalies across `4/4` homebrew & `0/9` blind FPs), post-`AutoPILOT` `room_addrs` & extended OAM shadow filter, `LevelClear` oracle + `--baseline-fm2`, multi-frame `Concolic Z3 v2.5` (`K=4..12`), live `Mesen 2.1.1` 3-way parity + DPCM `$4016` proof (`8/8` NES `cold_verified=True`), **`34`** MCP tools + visual PNG reports, plus `retrotas doctor`, pure-static `scan`/`disasm` fallback, and portable Linux/wheel path resolution (`123/123` tests, `81` `mypy --strict` files).
 - [ ] **`v1.0.0` — Multi-Console Architecture:** Generalize `ConsoleProfile` + `libretro` / Chimera cores for **SNES (65C816)**, **GB/GBC (LR35902)**, **GBA (ARM7TDMI)**, and **Genesis (M68K)**.
 
 Full roadmap & engineering handoff: [`docs/ROADMAP.md`](docs/ROADMAP.md) · [`docs/HANDOFF.md`](docs/HANDOFF.md).
@@ -115,9 +116,12 @@ Full roadmap & engineering handoff: [`docs/ROADMAP.md`](docs/ROADMAP.md) · [`do
 ```bash
 git clone https://github.com/zevatov/RetroTAS.git
 cd RetroTAS
-pip install -e .
-pip install -e ".[analysis,dev]"   # optional: z3-solver, r2pipe, capstone, mypy
+pip install -e .                  # or non-editable: pip install .
+pip install -e ".[analysis,dev]"  # optional: z3-solver, r2pipe, capstone, mypy
+retrotas doctor                   # verify dependencies, binaries, and next steps
 ```
+
+Pure static 6502 disassembly & flaw scanning (`retrotas disasm`, `retrotas scan`) works immediately out of the box without native binaries; set `RETROTAS_HOME` if running wheel installs outside your repo checkout (and optionally `RETROTAS_RUNNER`, `RETROTAS_CORE`, `RETROTAS_QUICKERNES_LIB`, `RETROTAS_MESEN_BIN`, `RETROTAS_MCP_ALLOWED_ROOTS`).
 
 ### 2. Stage Chimera Runner, Optional Native Core & Headless Mesen2 *(required for live NES execution)*
 

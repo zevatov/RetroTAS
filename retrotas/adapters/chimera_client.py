@@ -23,6 +23,8 @@ import uuid
 import weakref
 import zipfile
 
+from retrotas.paths import resolve_default_core, resolve_default_runner, resolve_retrotas_root
+
 from .base import CpuStep, MemoryDomain, ProbeWatch, ReplayVerification, TrialOutcome
 
 if TYPE_CHECKING:
@@ -33,9 +35,9 @@ if TYPE_CHECKING:
         QuickerNesClient,
     )
 
-ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_RUNNER = ROOT / ".build/local/chimera-run"
-DEFAULT_CORE = ROOT / ".build/local/quickernes-aarch64.chimeraCore"
+ROOT = resolve_retrotas_root()
+DEFAULT_RUNNER = resolve_default_runner()
+DEFAULT_CORE = resolve_default_core()
 DEFAULT_CLOCK_START = "946684800"
 _SMALL_BATCH_WORKER_THRESHOLD = 48
 _MAX_WARM_POOLS = 4
@@ -47,7 +49,9 @@ def chimera_available(
     core: Path | None = None,
 ) -> bool:
     """Return True when the local Chimera headless runner and core exist."""
-    return (runner or DEFAULT_RUNNER).exists() and (core or DEFAULT_CORE).exists()
+    r = runner if runner is not None else resolve_default_runner()
+    c = core if core is not None else resolve_default_core()
+    return r.exists() and c.exists()
 
 _TRACE_LINE_RE = re.compile(
     r"PC:([0-9A-Fa-f]+)\s+OP:([0-9A-Fa-f]+)\s+A:([0-9A-Fa-f]+)\s+X:([0-9A-Fa-f]+)\s+Y:([0-9A-Fa-f]+)\s+SP:([0-9A-Fa-f]+)\s+P:([0-9A-Fa-f]+)"
@@ -761,13 +765,13 @@ class ChimeraAdapter:
         self,
         game: Path,
         *,
-        runner: Path = DEFAULT_RUNNER,
-        core: Path = DEFAULT_CORE,
+        runner: Path | None = None,
+        core: Path | None = None,
         timeout: float = 30.0,
         use_native: bool | None = None,
     ) -> None:
-        self.runner = runner.resolve()
-        self.core = core.resolve()
+        self.runner = (runner if runner is not None else resolve_default_runner()).resolve()
+        self.core = (core if core is not None else resolve_default_core()).resolve()
         self.game = game.resolve()
         self.timeout = timeout
         self._use_native = use_native
@@ -897,6 +901,11 @@ class ChimeraAdapter:
         return out_proj
 
     def run_cli(self, args: list[str | Path], cwd: Path) -> subprocess.CompletedProcess[str]:
+        if not self.runner.exists() or not self.core.exists():
+            raise ChimeraError(
+                f"Chimera runner/core missing (runner={self.runner}, core={self.core}). "
+                "Run './scripts/setup_chimera.sh' (or 'retrotas doctor' to diagnose)."
+            )
         res = subprocess.run(
             [str(self.runner), *(str(a) for a in args)],
             cwd=cwd,

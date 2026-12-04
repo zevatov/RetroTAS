@@ -10,8 +10,10 @@ import subprocess
 import sys
 from typing import TypedDict
 
-ROOT = Path(__file__).resolve().parents[1]
-LIB = ROOT / ".build/celeste/game.dylib"
+from retrotas.paths import resolve_ccleste_paths, resolve_celeste_host_c, resolve_retrotas_root
+
+ROOT = resolve_retrotas_root()
+_, LIB = resolve_ccleste_paths(ROOT)
 PIN = "261d96f15af430b8111abc7a5250229246654f52"
 STARTUP, SETTLE, HORIZON = 289, 40, 30
 RIGHT, JUMP = 2, 16
@@ -104,8 +106,9 @@ def verify_build(source: Path) -> None:
     if dirty:
         raise ValueError("ccleste tracked files differ from the pinned revision")
     LIB.parent.mkdir(parents=True, exist_ok=True)
+    shared_flags = ["-dynamiclib"] if sys.platform == "darwin" else ["-shared", "-fPIC"]
     subprocess.run(["cc", "-O2", "-std=c99", "-Wall", "-Wextra", "-Wno-unused-parameter",
-                    "-I", source, "-dynamiclib", "-o", LIB, ROOT / "demo/celeste_host.c", "-lm"], check=True)
+                    "-I", source, *shared_flags, "-o", LIB, resolve_celeste_host_c(ROOT), "-lm"], check=True)
 
 
 def main() -> None:

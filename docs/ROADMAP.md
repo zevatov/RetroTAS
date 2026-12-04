@@ -32,6 +32,16 @@
   - **P3 (`6ee0b3f`, `c884edd`)**: Multi-frame `Concolic Z3 v2.5` (`K=4..12` unrolling, `unroll_schedule`, reconvergence relaxation, bounded side-DAG merges), solving 6+ frame momentum/subpixel wall-clips `10/10` cold and boosting live flips across *Böbl*, *SBP*, *Miedow*, and *Nova*.
   - **P4 (`7631c88`)**: Cross-platform `scripts/setup_mesen2.sh` + real `Mesen 2.1.1` `--testRunner [lua] [rom]` parity (`libquickerNES == chimera-run == Mesen2` on `clip-bounds`, active parity on 3/4 homebrew routes, live DPCM `$4016` double-clock proof `corrupted_reads=2`).
   - **P5 (`8b829a6`)**: Exported `run_campaign_nes` and `verify_with_mesen2` in `retrotas-mcp` (**34 MCP tools**), cross-platform stdlib `tga_to_png`, and `write_speedrunner_report` (`--report-dir`: Markdown + `before`/`trigger`/`after` PNG + `.fm2`).
+  - **OSS Release Hardening (`paths.py`, `cli.py`, `tests/test_oss_release_readiness.py`, `.github/workflows/ci.yml`)**: Synced `retrotas.__version__ == "0.9.0"`, added `retrotas doctor [--json]` and `--version`, pure-Python static fallback for `disasm`/`scan` (`frame=0` without `.build/`), non-editable wheel/`RETROTAS_HOME` resolution, Linux `-shared -fPIC` + `x86_64` core resolution, and CI wheel smoke check (`81` `mypy --strict` files, `123/123` local unit tests).
+
+## Where to Grow Next (Signals From Tests & Benchmarks, `v0.9.x`)
+
+Concrete engineering gaps observed directly in `v0.9.0` test and benchmark outputs:
+
+1. **Linux CI Native Engine Coverage**: In clean-clone CI without `.build/`, `68/123` live emulator/ROM tests skip; compiling `libquickerNES.so` via `scripts/build_quickernes.sh` on `ubuntu-latest` (or staging a cached binary artifact) will unlock in-process C ABI, `Go-Explore`, and synthetic 6f Concolic Z3 execution on every PR.
+2. **`Mesen2` Power-On RAM & Hardware Drift (`clip-bounds` `0.54%`, *Miedow* `97.56%`)**: Comparing full dumps shows `quickerNES` initializes uninitialized RAM to `0xFF`/`0xF7`/`0xEF`/`0xDF`/`0xBF` while `Mesen2` defaults to `AllZeros` (`0x00`), explaining the `2037/2048` uninitialized byte diff on `clip-bounds.nes`, whereas *Miedow* (`addrs_ok=False`) exposes real cycle-accurate NMI/PPU + `ppu.frameCount=2` poll timing drift. Next: optional `RamPowerOnState` alignment preset & uninitialized-RAM masking during parity checks.
+3. **From Blind Loops to Multi-Room Goal Discovery (*Böbl*, *Nova*, `blind-9rom-v4f`)**: Short 3-wave blind runs (`15s–47s`) still finish before switching screens on `5/9` ROMs (`room_addrs_hex=[]`), while 1600f homebrew runs optimize *Böbl*'s blind loop (`+12f`, `level_clear=False`) and stall on *Nova* (`verified_anomalies=1`, `AR 0/2`). Next: room-graph frontier planning chained with deeper multi-room switch/key Z3 constraints (`>12f`).
+4. **Community Speedrunner Export & Commercial Validation**: Add live `.wch` / Mesen Lua HUD watch overlays (`RAM X/Y`, room IDs, trigger frame countdown) next to `.fm2` + PNG triplets, and benchmark `--baseline-fm2` against legal public TAS/speedrun baselines and MMC3 scanline IRQ / complex camera titles.
 
 ## Next Up: Phase 5 (`v1.0.0`) — Multi-Console Architecture *(Ready When Authorized by User)*
 

@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 from pathlib import Path
 from typing import Any
 
+from retrotas import __version__
+from retrotas.adapters.base import CpuStep
 from retrotas.adapters.ccleste_adapter import CelesteAdapter
-from retrotas.adapters.chimera_client import ChimeraAdapter
+from retrotas.adapters.chimera_client import ChimeraAdapter, chimera_available
 from retrotas.adapters.fm2 import load_nes_movie_lines
+from retrotas.adapters.quickernes_native import _parse_ines_rom, find_quickernes_lib, quickernes_native_available
 from retrotas.analysis.coverage import CoverageTracker
 from retrotas.analysis.disasm6502 import disassemble_all_banks, disassemble_prg
 from retrotas.analysis.ram_tracker import profile_ram_timeline
@@ -39,8 +43,16 @@ from retrotas.fuzz.navigator import (
     reach_nes_target,
 )
 from retrotas.mcp_server import main as run_mcp_server
+from retrotas.paths import (
+    normalized_host_arch,
+    resolve_ccleste_paths,
+    resolve_default_core,
+    resolve_default_runner,
+    resolve_retrotas_root,
+)
 from retrotas.probes.detectors import DetectorConfig, DetectorSuite
 from retrotas.timing.scenario import ScenarioConfig, run_scenario
+from retrotas.verify.mesen_cross_check import find_mesen2_binary
 from retrotas.verify.report import write_speedrunner_report
 from retrotas.verify.verifier import verify_celeste_cold, verify_chimera_cold
 
@@ -74,48 +86,158 @@ def _write_json_or_print(payload: dict[str, Any], out: Path | None) -> None:
     print(text)
 
 
+def _load_nes_prg_with_optional_trace(
+    game: Path,
+    movie: Path | None,
+    frame: int,
+) -> tuple[bytes, bytes, int, list[CpuStep], bool]:
+    """Load PRG/mapper cleanly in pure Python when static, adding live Chimera CPU traces when staged."""
+    if not game.is_file():
+        raise SystemExit(f"ROM file not found: {game}")
+    if chimera_available():
+        lines = _load_movie_lines(movie)
+        adapter = ChimeraAdapter(game)
+        ckpt = adapter.create_checkpoint(lines, frame)
+        try:
+            _, trace, _ = adapter.inspect_sequence(ckpt, ["|........|"] * 5, trace_frames=5)
+            return ckpt.prg_rom, ckpt.ines_header, ckpt.mapper_id, trace, True
+        finally:
+            ckpt.close()
+            adapter.close()
+    if movie is not None or frame != 0:
+        raise SystemExit(
+            "Runtime checkpointing (--movie / --frame != 0) requires chimera-run and quickerNES core. "
+            "Run './scripts/setup_chimera.sh' or 'retrotas doctor' to diagnose."
+        )
+    hdr, prg_rom, mapper_id = _parse_ines_rom(game.read_bytes())
+    return prg_rom, hdr, mapper_id, [], False
+
+
+def _cmd_doctor(args: argparse.Namespace) -> None:
+    import platform
+
+    root = resolve_retrotas_root()
+    runner = resolve_default_runner(root)
+    core = resolve_default_core(root)
+    qlib = find_quickernes_lib()
+    mesen_bin = find_mesen2_binary()
+    celeste_src, celeste_lib = resolve_ccleste_paths(root)
+    fixture_rom = root / "results/timing-race/timing-race.nes"
+    pkgs = {pkg: (importlib.util.find_spec(pkg) is not None) for pkg in ("mcp", "z3", "capstone", "r2pipe", "mypy")}
+
+    chimera_ok = runner.exists() and core.exists()
+    qnative_ok = qlib is not None
+    mesen_ok = mesen_bin is not None
+    celeste_src_ok = (celeste_src / "celeste.c").is_file()
+
+    hints: list[str] = []
+    if not pkgs["z3"] or not pkgs["capstone"]:
+        hints.append('pip install -e ".[analysis]"   # enables Concolic Z3 & capstone')
+    if not chimera_ok:
+        hints.append("./scripts/setup_chimera.sh     # stages chimera-run (required for 10/10 cold proofs)")
+    if not qnative_ok:
+        hints.append("./scripts/build_quickernes.sh  # optional in-process libquickerNES (>250k emu-fps)")
+    if not mesen_ok:
+        hints.append("./scripts/setup_mesen2.sh      # optional cycle-accurate Mesen 2.1.1 cross-checks")
+
+    report: dict[str, Any] = {
+        "retrotas_version": __version__,
+        "python_version": platform.python_version(),
+        "platform": platform.platform(),
+        "host_arch": normalized_host_arch(),
+        "workspace_root": str(root),
+        "packages": pkgs,
+        "backends": {
+            "chimera_runner": {"path": str(runner), "exists": runner.exists()},
+            "chimera_core": {"path": str(core), "exists": core.exists()},
+            "libquickernes": {"path": str(qlib) if qlib else None, "available": qnative_ok},
+            "mesen2": {"path": str(mesen_bin) if mesen_bin else None, "available": mesen_ok},
+            "ccleste": {
+                "source_dir": str(celeste_src),
+                "source_exists": celeste_src_ok,
+                "shared_lib": str(celeste_lib),
+                "shared_lib_exists": celeste_lib.is_file(),
+            },
+            "fixture_rom": {"path": str(fixture_rom), "exists": fixture_rom.is_file()},
+        },
+        "capabilities": {
+            "static_nes_scan_and_disasm": True,
+            "concolic_z3": pkgs["z3"],
+            "live_nes_fuzz_and_10x_cold_proof": chimera_ok,
+            "high_speed_go_explore_native": qnative_ok,
+            "cycle_accurate_mesen2_parity": mesen_ok,
+            "celeste_research": celeste_src_ok,
+        },
+        "recommended_setup_commands": hints,
+    }
+    if getattr(args, "json", False):
+        print(json.dumps(report, indent=2))
+        return
+
+    print(f"RetroTAS {__version__} ({report['python_version']}, {report['host_arch']})")
+    print(f"Workspace root: {root}")
+    print(
+        "Optional Python packages: "
+        + ", ".join(f"{k}={'yes' if v else 'no'}" for k, v in pkgs.items())
+    )
+    print(f"  chimera-run    : {'OK' if runner.exists() else 'MISSING'} ({runner})")
+    print(f"  chimeraCore    : {'OK' if core.exists() else 'MISSING'} ({core})")
+    print(f"  libquickerNES  : {'OK' if qnative_ok else 'missing'} ({qlib or 'not built'})")
+    print(f"  Mesen 2.1.1    : {'OK' if mesen_ok else 'missing'} ({mesen_bin or 'not installed'})")
+    print(f"  ccleste C host : {'OK' if celeste_src_ok else 'missing'} ({celeste_src})")
+    print(f"  timing fixture : {'OK' if fixture_rom.is_file() else 'missing'} ({fixture_rom})")
+    if hints:
+        print("\nNext optional setup steps:")
+        for h in hints:
+            print(f"  {h}")
+
+
 def _cmd_disasm(args: argparse.Namespace) -> None:
-    lines = _load_movie_lines(args.movie)
-    adapter = ChimeraAdapter(args.game)
-    ckpt = adapter.create_checkpoint(lines, args.frame)
-    try:
-        _, trace, _ = adapter.inspect_sequence(ckpt, ["|........|"] * 5, trace_frames=5)
-        cov = CoverageTracker()
+    prg_rom, ines_hdr, mapper_id, trace, live_trace = _load_nes_prg_with_optional_trace(
+        args.game, args.movie, args.frame
+    )
+    cov = CoverageTracker()
+    if trace:
         cov.ingest_baseline(trace)
-        if args.all_banks:
-            ab = disassemble_all_banks(
-                ckpt.prg_rom,
-                visited_steps=trace,
-                mapper_id=ckpt.mapper_id,
-                ines_header=ckpt.ines_header or None,
+    if args.all_banks:
+        ab = disassemble_all_banks(
+            prg_rom,
+            visited_steps=trace,
+            mapper_id=mapper_id,
+            ines_header=ines_hdr or None,
+        )
+        summary = {
+            "mapper_id": ab.mapper_id,
+            "runtime_trace_available": live_trace,
+            "total_prg_bytes": ab.total_prg_bytes,
+            "bank_size": ab.bank_size,
+            "num_banks": ab.num_banks,
+            "mapping_note": ab.mapping_note,
+            "pointer_tables": [t.to_dict() for t in ab.pointer_tables],
+            "vectors": {k: f"0x{v:04X}" for k, v in ab.vectors.items()},
+            "banks": [
+                {
+                    "bank": b.bank_index,
+                    "cpu_base": f"0x{b.cpu_base:04X}",
+                    "instructions": len(b.instructions),
+                    "cfg_count": b.cfg_count,
+                    "island_count": b.island_count,
+                }
+                for b in ab.banks
+            ],
+        }
+        print(json.dumps(summary, indent=2))
+        if args.bank is not None and 0 <= args.bank < ab.num_banks:
+            print(
+                "\n"
+                + "\n".join(
+                    i.format_line(visited=(i.address in cov.visited_pcs))
+                    for i in ab.banks[args.bank].instructions[: args.limit]
+                )
             )
-            summary = {
-                "mapper_id": ab.mapper_id,
-                "total_prg_bytes": ab.total_prg_bytes,
-                "bank_size": ab.bank_size,
-                "num_banks": ab.num_banks,
-                "mapping_note": ab.mapping_note,
-                "pointer_tables": [t.to_dict() for t in ab.pointer_tables],
-                "vectors": {k: f"0x{v:04X}" for k, v in ab.vectors.items()},
-                "banks": [
-                    {
-                        "bank": b.bank_index,
-                        "cpu_base": f"0x{b.cpu_base:04X}",
-                        "instructions": len(b.instructions),
-                        "cfg_count": b.cfg_count,
-                        "island_count": b.island_count,
-                    }
-                    for b in ab.banks
-                ],
-            }
-            print(json.dumps(summary, indent=2))
-            if args.bank is not None and 0 <= args.bank < ab.num_banks:
-                print("\n" + "\n".join(i.format_line(visited=(i.address in cov.visited_pcs)) for i in ab.banks[args.bank].instructions[: args.limit]))
-        else:
-            rep = disassemble_prg(ckpt.prg_rom, visited_steps=trace)
-            print(rep.format_text(visited_pcs=cov.visited_pcs, limit=args.limit))
-    finally:
-        ckpt.close()
+    else:
+        rep = disassemble_prg(prg_rom, visited_steps=trace)
+        print(rep.format_text(visited_pcs=cov.visited_pcs, limit=args.limit))
 
 
 def _cmd_scan(args: argparse.Namespace) -> None:
@@ -130,61 +252,59 @@ def _cmd_scan(args: argparse.Namespace) -> None:
     if args.game is None:
         raise SystemExit("scan requires either --game <rom.nes> or --celeste-src <celeste.c>")
 
-    lines = _load_movie_lines(args.movie)
-    adapter = ChimeraAdapter(args.game)
-    ckpt = adapter.create_checkpoint(lines, args.frame)
-    try:
-        _, trace, _ = adapter.inspect_sequence(ckpt, ["|........|"] * 5, trace_frames=5)
-        ab = disassemble_all_banks(
-            ckpt.prg_rom,
-            visited_steps=trace,
-            mapper_id=ckpt.mapper_id,
-            ines_header=ckpt.ines_header or None,
-        )
-        if args.ram_addr is not None:
-            addr = _parse_int(args.ram_addr)
-            refs = find_code_for_ram(ab, addr, bank_index=args.bank, limit=args.limit)
-            payload: dict[str, Any] = {
-                "ram_address": f"0x{addr:04X}",
-                "num_banks": ab.num_banks,
-                "matches_count": len(refs),
-                "matches": [r.to_dict() for r in refs],
-            }
-            _write_json_or_print(payload, args.out)
-            return
-
-        static_flaws = scan_static_flaws(
-            ab,
-            bank_index=args.bank,
-            oracle_filter=args.oracle,
-            max_findings=args.limit,
-            use_z3=args.z3,
-        )
-        by_kind: dict[str, int] = {}
-        for f in static_flaws:
-            by_kind[f.kind] = by_kind.get(f.kind, 0) + 1
-        payload = {
-            "game": str(args.game),
+    prg_rom, ines_hdr, mapper_id, trace, live_trace = _load_nes_prg_with_optional_trace(
+        args.game, args.movie, args.frame
+    )
+    ab = disassemble_all_banks(
+        prg_rom,
+        visited_steps=trace,
+        mapper_id=mapper_id,
+        ines_header=ines_hdr or None,
+    )
+    if args.ram_addr is not None:
+        addr = _parse_int(args.ram_addr)
+        refs = find_code_for_ram(ab, addr, bank_index=args.bank, limit=args.limit)
+        payload: dict[str, Any] = {
+            "ram_address": f"0x{addr:04X}",
+            "runtime_trace_available": live_trace,
             "num_banks": ab.num_banks,
-            "mapping_note": ab.mapping_note,
-            "total_decoded_instructions": sum(len(b.instructions) for b in ab.banks),
-            "total_cfg_instructions": sum(b.cfg_count for b in ab.banks),
-            "flaws_returned": len(static_flaws),
-            "counts_by_kind": by_kind,
-            "flaws": [f.to_dict() for f in static_flaws],
+            "matches_count": len(refs),
+            "matches": [r.to_dict() for r in refs],
         }
-        if args.r2:
-            target_bank = args.bank if args.bank is not None else ab.active_hi_idx
-            cpu_base = ab.banks[target_bank].cpu_base if 0 <= target_bank < ab.num_banks else 0xC000
-            payload["radare2"] = analyze_with_radare2(
-                ckpt.prg_rom,
-                bank_index=target_bank,
-                bank_size=ab.bank_size,
-                cpu_base=cpu_base,
-            )
         _write_json_or_print(payload, args.out)
-    finally:
-        ckpt.close()
+        return
+
+    static_flaws = scan_static_flaws(
+        ab,
+        bank_index=args.bank,
+        oracle_filter=args.oracle,
+        max_findings=args.limit,
+        use_z3=args.z3,
+    )
+    by_kind: dict[str, int] = {}
+    for f in static_flaws:
+        by_kind[f.kind] = by_kind.get(f.kind, 0) + 1
+    payload = {
+        "game": str(args.game),
+        "runtime_trace_available": live_trace,
+        "num_banks": ab.num_banks,
+        "mapping_note": ab.mapping_note,
+        "total_decoded_instructions": sum(len(b.instructions) for b in ab.banks),
+        "total_cfg_instructions": sum(b.cfg_count for b in ab.banks),
+        "flaws_returned": len(static_flaws),
+        "counts_by_kind": by_kind,
+        "flaws": [f.to_dict() for f in static_flaws],
+    }
+    if args.r2:
+        target_bank = args.bank if args.bank is not None else ab.active_hi_idx
+        cpu_base = ab.banks[target_bank].cpu_base if 0 <= target_bank < ab.num_banks else 0xC000
+        payload["radare2"] = analyze_with_radare2(
+            prg_rom,
+            bank_index=target_bank,
+            bank_size=ab.bank_size,
+            cpu_base=cpu_base,
+        )
+    _write_json_or_print(payload, args.out)
 
 
 def _cmd_reach(args: argparse.Namespace) -> None:
@@ -651,11 +771,14 @@ def _cmd_hunt(args: argparse.Namespace) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="retrotas", description="RetroTAS glitch-hunting lab & timing analyzer")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     subs = parser.add_subparsers(dest="cmd", required=True)
 
     subs.add_parser("mcp", help="Run the retrotas-mcp stdio MCP server")
+    doc = subs.add_parser("doctor", help="Check local dependencies, Chimera runner/core, libquickerNES, Mesen2, and ccleste setup")
+    doc.add_argument("--json", action="store_true", help="Print JSON diagnostic payload")
 
-    dis = subs.add_parser("disasm", help="Disassemble 6502 PRG ROM from a NES game via Chimera")
+    dis = subs.add_parser("disasm", help="Disassemble 6502 PRG ROM from a NES game (static fallback at frame 0)")
     dis.add_argument("--game", type=Path, required=True)
     dis.add_argument("--movie", type=Path, default=None)
     dis.add_argument("--frame", type=int, default=0)
@@ -809,6 +932,9 @@ def main() -> None:
     args = parser.parse_args()
     if args.cmd == "mcp":
         run_mcp_server()
+        return
+    if args.cmd == "doctor":
+        _cmd_doctor(args)
         return
     if args.cmd == "scenario":
         res = run_scenario(ScenarioConfig.from_json(args.config), args.out, overwrite=args.overwrite)

@@ -64,8 +64,8 @@ flowchart LR
 
 | 检查项 | 覆盖范围 | 结果 |
 |---|---|---|
-| `mypy --strict retrotas timing_sweep.py benchmarks tests` | 全部 `79` 个源码、基准与测试文件 | **Pass（`0` 错误）** |
-| `python3 -W error::ResourceWarning -m unittest discover -s tests -v` | 完整本地测试（单元、6502、`Concolic Z3 v2.5` 多帧、`libquickerNES`、`CIRAM` 过滤 `Go-Explore`、两阶段 `room_addrs`、`LevelClear`、实机 `Mesen 2.1.1` DPCM、`34` 工具 MCP 与 PNG 报告） | **`120/120` 通过（0 ResourceWarning）** |
+| `mypy --strict retrotas timing_sweep.py benchmarks tests` | 全部 `81` 个源码、基准与测试文件 | **Pass（`0` 错误）** |
+| `python3 -W error::ResourceWarning -m unittest discover -s tests -v` | 完整本地测试（单元、6502、`Concolic Z3 v2.5` 多帧、`libquickerNES`、`CIRAM` 过滤 `Go-Explore`、两阶段 `room_addrs`、`LevelClear`、实机 `Mesen 2.1.1` DPCM、`34` 工具 MCP、PNG 报告与开源跨平台校验） | **`123/123` 通过（0 ResourceWarning）** |
 | `bash demo/check.sh` | 合成 `timing-race.nes` 扫描与 `--first-byte` 回归 | **Pass** |
 
 ### 基准测试（[`docs/BENCHMARKS.md`](docs/BENCHMARKS.md)）
@@ -92,8 +92,9 @@ flowchart LR
 - **通关终点检测与多帧 `Concolic Z3 v2.5` (`P2–P3`)：** `detect_level_clear` 识别过关状态（*SBP* `f443`、*Miedow* `f1218`），严格区分 `autopilot_loop_trim_frames` 与 `level_route_timesave_frames`（`--baseline-fm2`）；`K=4..12` 主循环展开求解 6+ 帧惯性/亚像素穿墙（`10/10` 冷验证）并提升实机分支解数（*Böbl* `2`、*SBP* `2`、*Nova* `2`）。
 - **实机 `Mesen 2.1.1` 复核、`34` 工具 MCP 与可视化报告 (`P4–P5`)：** `scripts/setup_mesen2.sh` 自动配置无头 `Mesen 2.1.1`（`--testRunner`），完成 `clip-bounds` 三方一致校验与实机 DPCM `$4016` 复现（`corrupted_reads=2`, `mismatch_pad=0x03`），**`8/8` (`100%`)** NES 原型全数通过 `cold_verified=True`，暴露 `run_campaign_nes` 与 `verify_with_mesen2`（`34` MCP 工具），并支持 `--report-dir` 导出 Markdown + `before/trigger/after` PNG 报告。
 
-### 下一阶段：阶段 5 (`v1.0.0`，多主机架构——待用户授权后开启)
-- **`ConsoleProfile` 与 `libretro` 抽象（`v1.0.0`）：** 将内存快照差分与反汇编扩展至 **SNES (`65C816`, `128 KB` WRAM)**、**GB/GBC (`LR35902`)**、**GBA (`ARM7TDMI`)** 与 **Genesis (`M68K`)**。
+### 后续成长方向与阶段 5 (`v1.0.0`)
+- **测试揭示的 NES 与开源体验升级 (`v0.9.x`)：** 在 Linux CI 中自动编译运行 `libquickerNES.so`、支持对齐 `Mesen2` 上电 RAM 初始填充（`0xFF` vs `AllZeros`）并排查周期精度差异（*Miedow* `97.56%`）、加速短程 3 轮盲测中的 `room_addrs` 识别，以及导出速通练习用的 `.wch`/Lua 监视脚本。
+- **`ConsoleProfile` 与 `libretro` 多主机架构（`v1.0.0`，待用户明确授权后启动）：** 将内存快照差分与反汇编扩展至 **SNES (`65C816`, `128 KB` WRAM)**、**GB/GBC (`LR35902`)**、**GBA (`ARM7TDMI`)** 与 **Genesis (`M68K`)**。
 
 ---
 
@@ -104,7 +105,7 @@ flowchart LR
 - [x] **`v0.6.0` — 阶段 4C（6502 勘误、DPCM/亚像素/卡顿模块与 Concolic Z3）：** `67/67` 测试全数通过。
 - [x] **`v0.7.0` — 阶段 4D（常驻原生池、Concolic Z3 v2、热启动 `Go-Explore` 与 `0/9` 误报校准）：** 修复审计全量瓶颈（`94/94` 测试无 `ResourceWarning`、`69` 文件 `mypy --strict`、`146k–184k emu-fps` 实机深挖）。
 - [x] **`v0.8.0` — 阶段 4E（闭环发现直通 `AutoResearch`、航点分段、`Mesen2` 接口、`8/8` 榜单与开源 CI 加固）：** `run_phase4e_campaign`（`--phase4e`）、`WaypointSegment`、`target_pcs` Concolic Z3 v2、`verify_nes_with_mesen2`、**`8/8` NES 原型**、**`8/8` Celeste**、`4/4` 真实 ROM `10/10` 冷验证、`99/99` 测试与 `72` 文件 `mypy --strict`。
-- [x] **`v0.9.0` — 阶段 4F（`P0–P5` 核心算法垂直打磨完工）：** 去 HUD `CIRAM` 过滤（`4/4` 自制 ROM 零误报与 `0/9` 盲测误报）、两阶段 `room_addrs` 与 OAM 影子过滤、`LevelClear` + `--baseline-fm2`、多帧 `Concolic Z3 v2.5`（`K=4..12`）、实机 `Mesen 2.1.1` DPCM `$4016` 与三方一致复核（`8/8` `cold_verified=True`）、**`34`** MCP 工具与 PNG 可视化报告（`120/120` 测试、`79` 文件 `mypy --strict`）。
+- [x] **`v0.9.0` — 阶段 4F（`P0–P5` 核心打磨与开源发布就绪）：** 去 HUD `CIRAM` 过滤（`4/4` 自制 ROM 零误报与 `0/9` 盲测误报）、两阶段 `room_addrs` 与 OAM 影子过滤、`LevelClear` + `--baseline-fm2`、多帧 `Concolic Z3 v2.5`（`K=4..12`）、实机 `Mesen 2.1.1` DPCM `$4016` 与三方一致复核（`8/8` `cold_verified=True`）、**`34`** MCP 工具与 PNG 报告，并新增 `retrotas doctor`、纯静态 `scan`/`disasm` 降级及跨平台 wheel 路径支持（`123/123` 测试、`81` 文件 `mypy --strict`）。
 - [ ] **`v1.0.0` — 多主机架构：** `ConsoleProfile` + **SNES / GB / GBA / Genesis**。
 
 详细计划：[`docs/ROADMAP.md`](docs/ROADMAP.md) · [`docs/HANDOFF.md`](docs/HANDOFF.md)。
@@ -118,9 +119,12 @@ flowchart LR
 ```bash
 git clone https://github.com/zevatov/RetroTAS.git
 cd RetroTAS
-pip install -e .
-pip install -e ".[analysis,dev]"   # 可选：z3-solver, r2pipe, capstone, mypy
+pip install -e .                  # 或常规安装: pip install .
+pip install -e ".[analysis,dev]"  # 可选：z3-solver, r2pipe, capstone, mypy
+retrotas doctor                   # 检查环境、内核二进制与后续配置命令
 ```
+
+无需编译 `.build/` 即可直接运行纯静态 6502 反汇编与漏洞扫描（`retrotas disasm`、`retrotas scan`）；非可编辑安装支持 `RETROTAS_HOME`、`RETROTAS_RUNNER`、`RETROTAS_CORE`、`RETROTAS_QUICKERNES_LIB`、`RETROTAS_MESEN_BIN`、`RETROTAS_MCP_ALLOWED_ROOTS` 环境变量。
 
 ### 2. 编译本地 Chimera、可选原生核心与无头 Mesen2 *(用于 NES 实机仿真)*
 

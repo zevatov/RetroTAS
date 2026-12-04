@@ -42,12 +42,20 @@ fi
 find build -maxdepth 4 \( -name "*.dylib" -o -name "*.so" \) -exec cp {} "$LOCAL_DIR/" \; || true
 popd >/dev/null
 
+ARCH_NORM="$(uname -m)"
+case "$ARCH_NORM" in
+  arm64) ARCH_NORM="aarch64" ;;
+  amd64) ARCH_NORM="x86_64" ;;
+esac
 echo ""
 echo "[RetroTAS] Runner staged (if build succeeded) into .build/local/"
+echo "[RetroTAS] Optional in-process faster NES core (>250k fps): ./scripts/build_quickernes.sh"
 echo "[RetroTAS] Next, build or copy your quickerNES core package from:"
 echo "  Repo:   $QUICKERNES_REPO"
 echo "  Commit: $QUICKERNES_COMMIT"
-echo "  Target: $LOCAL_DIR/quickernes-aarch64.chimeraCore (or configure ChimeraAdapter(core=...))"
+echo "  Target: $LOCAL_DIR/quickernes-${ARCH_NORM}.chimeraCore (or set RETROTAS_CORE / configure ChimeraAdapter(core=...))"
+echo "  Docs:   see .build/quickernes-upstream/waterbox/README.md (build-package.sh)"
 echo ""
 echo "Verify everything with:"
+echo "  retrotas doctor"
 echo "  bash demo/check.sh"

@@ -112,8 +112,8 @@ Measured with [`benchmarks/run_known_glitch_suite.py`](../benchmarks/run_known_g
 
 ### Verification Gates (`v0.9.0`)
 
-- `mypy --strict retrotas timing_sweep.py benchmarks tests`: **Pass (`79` source files, `0` errors)**
-- `python3 -W error::ResourceWarning -m unittest discover -s tests -v`: **`120/120` passed locally (`0` `ResourceWarning`)**, plus clean-clone CI simulation from `git archive HEAD` without `.build/` passes (`0` errors, `0` `ResourceWarning`, `Hygiene check` pass), covering `tests/test_v4f_p{0..5}_*.py`.
+- `mypy --strict retrotas timing_sweep.py benchmarks tests`: **Pass (`81` source files, `0` errors)**
+- `python3 -W error::ResourceWarning -m unittest discover -s tests -v`: **`123/123` passed locally (`0` `ResourceWarning`)**, plus clean-clone CI simulation from `git archive HEAD` without `.build/` & non-editable `pip install` smoke test pass (`0` errors, `0` `ResourceWarning`, `Hygiene check` pass), covering `tests/test_v4f_p{0..5}_*.py` and `tests/test_oss_release_readiness.py`.
 - `bash demo/check.sh` & `python3 -W error::ResourceWarning examples/autopilot_controller.py`: **Pass**.
 
 ### Classic NES Glitch Archetypes (`8/8` = `100.0%`, `8/8` `cold_verified=True`, `socd_used=False`)

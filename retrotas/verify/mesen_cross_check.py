@@ -15,6 +15,7 @@ from typing import Any, Sequence
 from retrotas.adapters.fm2 import nes_entries_to_fm2
 from retrotas.adapters.quickernes_native import QuickerNesHandle, entries_to_pad_bytes, quickernes_native_available
 from retrotas.fuzz.mutators import has_socd_conflict, parse_nes_line
+from retrotas.paths import resolve_retrotas_root
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -69,12 +70,19 @@ def find_mesen2_binary(override_bin: Path | str | None = None) -> Path | None:
         if p.is_file() and os.access(p, os.X_OK):
             return p
 
-    staged_candidates = (
-        _REPO_ROOT / ".build/tools/mesen2/Mesen.app/Contents/MacOS/Mesen",
-        _REPO_ROOT / ".build/tools/mesen2/Mesen",
-        _REPO_ROOT / ".build/local/mesen2/Mesen.app/Contents/MacOS/Mesen",
-        _REPO_ROOT / ".build/local/mesen2/Mesen",
-        _REPO_ROOT / ".build/local/mesen2",
+    bases = [resolve_retrotas_root()]
+    if _REPO_ROOT not in bases:
+        bases.append(_REPO_ROOT)
+    staged_candidates = tuple(
+        rel
+        for base in bases
+        for rel in (
+            base / ".build/tools/mesen2/Mesen.app/Contents/MacOS/Mesen",
+            base / ".build/tools/mesen2/Mesen",
+            base / ".build/local/mesen2/Mesen.app/Contents/MacOS/Mesen",
+            base / ".build/local/mesen2/Mesen",
+            base / ".build/local/mesen2",
+        )
     )
     for staged in staged_candidates:
         if staged.is_file() and os.access(staged, os.X_OK):

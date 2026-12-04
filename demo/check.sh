@@ -1,8 +1,24 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-runner=${1:-.build/local/chimera-run}
-core=${2:-.build/local/quickernes-aarch64.chimeraCore}
+runner=${1:-${RETROTAS_RUNNER:-.build/local/chimera-run}}
+if [[ -n "${2:-}" ]]; then
+  core="$2"
+elif [[ -n "${RETROTAS_CORE:-}" ]]; then
+  core="$RETROTAS_CORE"
+else
+  arch_norm="$(uname -m)"
+  case "$arch_norm" in
+    arm64) arch_norm="aarch64" ;;
+    amd64) arch_norm="x86_64" ;;
+  esac
+  if [[ -f ".build/local/quickernes-${arch_norm}.chimeraCore" ]]; then
+    core=".build/local/quickernes-${arch_norm}.chimeraCore"
+  else
+    core="$(find .build/local -maxdepth 1 -name 'quickernes*.chimeraCore' 2>/dev/null | head -n 1 || true)"
+    core="${core:-.build/local/quickernes-${arch_norm}.chimeraCore}"
+  fi
+fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 python3 demo/make_fixture.py "$work"

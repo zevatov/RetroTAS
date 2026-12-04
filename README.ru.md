@@ -64,8 +64,8 @@ flowchart LR
 
 | Проверка | Покрытие | Статус |
 |---|---|---|
-| `mypy --strict retrotas timing_sweep.py benchmarks tests` | Все `79` файлов исходников, бенчмарков и тестов | **Pass (`0` ошибок)** |
-| `python3 -W error::ResourceWarning -m unittest discover -s tests -v` | Полный локальный прогон (unit, 6502, `Concolic Z3 v2.5`, `libquickerNES`, `CIRAM`-фильтр `Go-Explore`, 2-фазные `room_addrs`, `LevelClear`, живой `Mesen 2.1.1` DPCM, `34` инструмента MCP и PNG-отчёты) | **`120/120` пройдено (`0` ResourceWarning)** |
+| `mypy --strict retrotas timing_sweep.py benchmarks tests` | Все `81` файл исходников, бенчмарков и тестов | **Pass (`0` ошибок)** |
+| `python3 -W error::ResourceWarning -m unittest discover -s tests -v` | Полный локальный прогон (unit, 6502, `Concolic Z3 v2.5`, `libquickerNES`, `CIRAM`-фильтр `Go-Explore`, 2-фазные `room_addrs`, `LevelClear`, живой `Mesen 2.1.1` DPCM, `34` инструмента MCP, PNG-отчёты и OSS-переносимость) | **`123/123` пройдено (`0` ResourceWarning)** |
 | `bash demo/check.sh` | Синтетический `timing-race.nes` и тест `--first-byte` | **Pass** |
 
 ### Бенчмарки ([`docs/BENCHMARKS.md`](docs/BENCHMARKS.md))
@@ -89,8 +89,9 @@ flowchart LR
 - **Детектор конца уровня и многокадровый `Concolic Z3 v2.5` (`P2–P3`):** `detect_level_clear` ловит реальный финиш уровня (*SBP* `f443`, *Miedow* `f1218`), строго разделяет `autopilot_loop_trim_frames` и `level_route_timesave_frames` (`--baseline-fm2`), а развёртка 6502 Z3 на `K=4..12` кадров решает 6+-кадровые инерционные/субпиксельные клипы (`10/10` cold) и увеличивает число живых ветвлений (*Böbl* `2`, *SBP* `2`, *Nova* `2`).
 - **Живой `Mesen 2.1.1` и `34` инструмента MCP + визуальные отчёты (`P4–P5`):** `scripts/setup_mesen2.sh` настраивает безэкранный `Mesen 2.1.1` (`--testRunner`), доказаны 3-сторонний паритет `clip-bounds`, живой баг DPCM `$4016` (`corrupted_reads=2`, `mismatch_pad=0x03`), **`8/8 (100%)`** NES-архетипов (`8/8` `cold_verified=True`), **`8/8`** Celeste, **`34`** инструмента MCP (`run_campaign_nes`, `verify_with_mesen2`) и отчёты `--report-dir` (Markdown + PNG `before/trigger/after`).
 
-### Следующий этап: Фаза 5 (`v1.0.0`, мульти-консоль — запускается по отдельному разрешению)
-- **`ConsoleProfile` и `libretro`-адаптеры (`v1.0.0`):** вынос модели памяти за рамки 2 KB NES и подключение **SNES (`65C816`, `128 KB` WRAM)**, **GB/GBC (`LR35902`)**, **GBA (`ARM7TDMI`)** и **Genesis (`M68K`)**.
+### Куда расти дальше и Фаза 5 (`v1.0.0`)
+- **Точечный рост NES и опенсорс-UX (`v0.9.x`, видно по тестам):** сборка `libquickerNES.so` прямо в Linux CI (сейчас без `.build/` пропускаются живые C++/эмуляторные тесты), опциональное согласование power-on RAM (`0xFF` vs `AllZeros`) и NMI-дрифта в `Mesen2` (*Miedow* `97.56%`), более ранний поиск `room_addrs` в коротких 3-волновых прогонах и экспорт живых watch-скриптов (`.wch`/Mesen Lua) для спидраннеров.
+- **`ConsoleProfile` и `libretro`-адаптеры (`v1.0.0`, по отдельному разрешению):** вынос модели памяти за рамки 2 KB NES и подключение **SNES (`65C816`, `128 KB` WRAM)**, **GB/GBC (`LR35902`)**, **GBA (`ARM7TDMI`)** и **Genesis (`M68K`)**.
 
 ---
 
@@ -101,7 +102,7 @@ flowchart LR
 - [x] **`v0.6.0` — Фаза 4C (детекторы 6502/DPCM/subpixel/lag и Concolic Z3):** `67/67` юнит- и интеграционных тестов пройдено.
 - [x] **`v0.7.0` — Фаза 4D (постоянный пул C++, Concolic Z3 v2, warm `Go-Explore` и калибровка 9 ROM):** закрыты все узкие места аудита (`94/94` тестов без `ResourceWarning`, `69` файлов `mypy --strict`, `0/9` FP, живые 120-волновые охоты `@ 146k–184k emu-fps`).
 - [x] **`v0.8.0` — Фаза 4E (замкнутая цепочка в `AutoResearch`, waypoints, хук `Mesen2`, `8/8` Scoreboard и опенсорс-чистота):** `run_phase4e_campaign` (`--phase4e`), `WaypointSegment`, `target_pcs` Concolic Z3 v2, `verify_nes_with_mesen2`, **`8/8` NES-архетипов**, **`8/8` Celeste**, `4/4` homebrew `10/10` cold, чистый CI без `.build/`, `99/99` тестов и `72` файла `mypy --strict`.
-- [x] **`v0.9.0` — Фаза 4F (`P0–P5`, вертикальные алгоритмы доведены до идеала):** `CIRAM`-фильтр длинного `Go-Explore` (`0` ложных аномалий на `4/4` homebrew и `0/9` слепых FPs), 2-фазные `room_addrs` и расширенный фильтр OAM-страниц, `LevelClear` + `--baseline-fm2`, многокадровый `Concolic Z3 v2.5` (`K=4..12`), живой `Mesen 2.1.1` DPCM `$4016` + 3-сторонний паритет (`8/8` `cold_verified=True`), **`34`** инструмента MCP и PNG-отчёты (`120/120` тестов, `79` файлов `mypy --strict`).
+- [x] **`v0.9.0` — Фаза 4F (`P0–P5`, вертикальное ядро и подготовка к опенсорс-релизу):** `CIRAM`-фильтр длинного `Go-Explore` (`0` ложных аномалий на `4/4` homebrew и `0/9` слепых FPs), 2-фазные `room_addrs` и расширенный фильтр OAM-страниц, `LevelClear` + `--baseline-fm2`, многокадровый `Concolic Z3 v2.5` (`K=4..12`), живой `Mesen 2.1.1` DPCM `$4016` + 3-сторонний паритет (`8/8` `cold_verified=True`), **`34`** инструмента MCP и PNG-отчёты, плюс `retrotas doctor`, автономный статический `scan`/`disasm` и переносимость wheel/Linux (`123/123` тестов, `81` файл `mypy --strict`).
 - [ ] **`v1.0.0` — Мульти-консоль:** `ConsoleProfile` + **SNES / GB / GBA / Genesis**.
 
 Детально: [`docs/ROADMAP.md`](docs/ROADMAP.md) · [`docs/HANDOFF.md`](docs/HANDOFF.md).
@@ -115,9 +116,12 @@ flowchart LR
 ```bash
 git clone https://github.com/zevatov/RetroTAS.git
 cd RetroTAS
-pip install -e .
-pip install -e ".[analysis,dev]"   # опционально: z3-solver, r2pipe, capstone, mypy
+pip install -e .                  # или обычный пакет: pip install .
+pip install -e ".[analysis,dev]"  # опционально: z3-solver, r2pipe, capstone, mypy
+retrotas doctor                   # проверка зависимостей, бинарников и подсказки
 ```
+
+Статический 6502-дизассемблер и поиск уязвимостей (`retrotas disasm`, `retrotas scan`) работают сразу из коробки без сборки `.build/`; для не-редактируемых wheel-установок поддерживаются переменные `RETROTAS_HOME`, `RETROTAS_RUNNER`, `RETROTAS_CORE`, `RETROTAS_QUICKERNES_LIB`, `RETROTAS_MESEN_BIN`, `RETROTAS_MCP_ALLOWED_ROOTS`.
 
 ### 2. Сборка локального Chimera, нативного ядра и безэкранного Mesen2 *(для запуска NES)*
 

@@ -9,7 +9,7 @@ flowchart LR
   end
 
   subgraph Bridge["retrotas-mcp (34 Stdio MCP Tools) & CLI"]
-    MCP["FastMCP Server + Sandbox (_resolve_workspace_or_allowed)\nretrotas {mcp,disasm,scan,reach,fuzz,scenario,audit,hunt}"]
+    MCP["FastMCP Server + Sandbox (_resolve_workspace_or_allowed)\nretrotas {mcp,doctor,disasm,scan,reach,fuzz,concolic,go-explore,scenario,audit,hunt}"]
   end
 
   subgraph Engine["Deterministic Discovery & Optimization Engine"]
@@ -57,6 +57,7 @@ flowchart LR
 | [`retrotas/probes/detectors.py`](../retrotas/probes/detectors.py) & [`oracles.py`](../retrotas/probes/oracles.py) | HUD-masked `CIRAM` & `noisy_base_axes` guards, `detect_level_clear`, `_sweep_rta_window_nes`, `subpixel_zip_anomaly`, strict `< $8000` ACE | `DetectorSuite`, `hud_masked_ciram_diff`, `detect_level_clear`, `evaluate_wr_nes_waypoint`, `evaluate_ace_nes` |
 | [`retrotas/verify/verifier.py`](../retrotas/verify/verifier.py), [`mesen_cross_check.py`](../retrotas/verify/mesen_cross_check.py) & [`report.py`](../retrotas/verify/report.py) | `10/10` cold proof, real headless `Mesen 2.1.1` (`--testRunner`) 3-way parity & DPCM `$4016` check, stdlib `tga_to_png` + Markdown reports | `verify_chimera_cold`, `verify_nes_with_mesen2`, `verify_dpcm_hazard_with_mesen2`, `write_speedrunner_report` |
 | [`retrotas/timing/scenario.py`](../retrotas/timing/scenario.py) & [`timing_sweep.py`](../timing_sweep.py) | Track B declarative timing sweep (`RAM` byte or cropped `TGA` SHA-256 finish) | `run_scenario`, `sweep` |
+| [`retrotas/paths.py`](../retrotas/paths.py) | Cross-platform env/wheel/`arch` resolution (`RETROTAS_HOME`, `RETROTAS_CORE`, `RETROTAS_RUNNER`, `RETROTAS_QUICKERNES_LIB`) | `resolve_retrotas_root`, `resolve_default_core`, `resolve_default_runner`, `resolve_quickernes_lib`, `resolve_ccleste_paths` |
 | [`retrotas/mcp_server.py`](../retrotas/mcp_server.py) | `34` stdio MCP tools with path sandbox | `mcp`, `_resolve_workspace_or_allowed` |
 
 ---

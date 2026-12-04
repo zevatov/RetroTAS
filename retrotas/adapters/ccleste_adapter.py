@@ -10,9 +10,10 @@ from pathlib import Path
 import subprocess
 import sys
 
-ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_CELESTE_SRC = ROOT / ".build/ccleste-src"
-DEFAULT_CELESTE_LIB = ROOT / ".build/celeste/game.dylib"
+from retrotas.paths import resolve_ccleste_paths, resolve_celeste_host_c, resolve_retrotas_root
+
+ROOT = resolve_retrotas_root()
+DEFAULT_CELESTE_SRC, DEFAULT_CELESTE_LIB = resolve_ccleste_paths()
 PINNED_COMMIT = "261d96f15af430b8111abc7a5250229246654f52"
 
 BTN_LEFT = 1 << 0
@@ -68,10 +69,18 @@ class CelesteState:
         return sha256(payload.encode()).hexdigest()[:16]
 
 
-def ensure_celeste_built(source: Path = DEFAULT_CELESTE_SRC, lib: Path = DEFAULT_CELESTE_LIB) -> Path:
-    if not (source / "celeste.c").exists():
-        raise FileNotFoundError(f"ccleste source not found at {source}")
-    lib.parent.mkdir(parents=True, exist_ok=True)
+def _shared_lib_flags() -> list[str]:
+    return ["-dynamiclib"] if sys.platform == "darwin" else ["-shared", "-fPIC"]
+
+
+def ensure_celeste_built(source: Path | None = None, lib: Path | None = None) -> Path:
+    def_src, def_lib = resolve_ccleste_paths()
+    src_p = source if source is not None else def_src
+    lib_p = lib if lib is not None else def_lib
+    if not (src_p / "celeste.c").exists():
+        raise FileNotFoundError(f"ccleste source not found at {src_p}")
+    lib_p.parent.mkdir(parents=True, exist_ok=True)
+    host_c = resolve_celeste_host_c()
     subprocess.run(
         [
             "cc",
@@ -81,25 +90,26 @@ def ensure_celeste_built(source: Path = DEFAULT_CELESTE_SRC, lib: Path = DEFAULT
             "-Wextra",
             "-Wno-unused-parameter",
             "-I",
-            str(source),
-            "-dynamiclib",
+            str(src_p),
+            *_shared_lib_flags(),
             "-o",
-            str(lib),
-            str(ROOT / "demo/celeste_host.c"),
+            str(lib_p),
+            str(host_c),
             "-lm",
         ],
         check=True,
     )
-    return lib
+    return lib_p
 
 
 class CelesteAdapter:
     """In-memory savestate runner and cold-replay verifier for ccleste."""
 
-    def __init__(self, source: Path = DEFAULT_CELESTE_SRC, lib: Path = DEFAULT_CELESTE_LIB) -> None:
-        self.source = source.resolve()
-        self.lib_path = lib.resolve()
-        host_c = ROOT / "demo/celeste_host.c"
+    def __init__(self, source: Path | None = None, lib: Path | None = None) -> None:
+        def_src, def_lib = resolve_ccleste_paths()
+        self.source = (source if source is not None else def_src).resolve()
+        self.lib_path = (lib if lib is not None else def_lib).resolve()
+        host_c = resolve_celeste_host_c()
         if not self.lib_path.exists() or (host_c.exists() and host_c.stat().st_mtime > self.lib_path.stat().st_mtime):
             ensure_celeste_built(self.source, self.lib_path)
         self._lib = self._load_lib(self.lib_path)

@@ -12,11 +12,12 @@ import subprocess
 from tempfile import TemporaryDirectory
 from typing import Any
 
+from retrotas.paths import resolve_default_core, resolve_default_runner, resolve_retrotas_root
 from timing_sweep import confirm, digest, move_hold, picks, replay
 
-ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_RUNNER = ROOT / ".build/local/chimera-run"
-DEFAULT_CORE = ROOT / ".build/local/quickernes-aarch64.chimeraCore"
+ROOT = resolve_retrotas_root()
+DEFAULT_RUNNER = resolve_default_runner()
+DEFAULT_CORE = resolve_default_core()
 TGA_HEADER = struct.Struct("<BBBHHBHHHHBB")
 
 
@@ -114,8 +115,8 @@ class ScenarioConfig:
             goal_from=int(target.get("goal_from", 1)),
             markers=markers,
             pad_idle_to_frame=int(raw["pad_idle_to_frame"]) if "pad_idle_to_frame" in raw else None,
-            runner=resolve_rel(raw["runner"]) if "runner" in raw else DEFAULT_RUNNER,
-            core=resolve_rel(raw["core"]) if "core" in raw else DEFAULT_CORE,
+            runner=resolve_rel(raw["runner"]) if "runner" in raw else resolve_default_runner(),
+            core=resolve_rel(raw["core"]) if "core" in raw else resolve_default_core(),
             timeout=float(raw.get("timeout", 60.0)),
         )
 

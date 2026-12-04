@@ -9,11 +9,12 @@ import subprocess
 import argparse
 from tempfile import TemporaryDirectory
 
+from retrotas.paths import resolve_default_core, resolve_default_runner, resolve_retrotas_root
 from timing_sweep import move_hold, picks
 
-ROOT = Path.cwd()
-RUN = ROOT / ".build/local/chimera-run"
-CORE = ROOT / ".build/local/quickernes-aarch64.chimeraCore"
+ROOT = resolve_retrotas_root()
+RUN = resolve_default_runner(ROOT)
+CORE = resolve_default_core(ROOT)
 BOX = (2, 25, 60, 64)
 FIRST, LAST = 460, 545  # completed frames, 1-based
 STUDY = range(-8, 9)
