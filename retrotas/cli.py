@@ -41,6 +41,7 @@ from retrotas.fuzz.navigator import (
 from retrotas.mcp_server import main as run_mcp_server
 from retrotas.probes.detectors import DetectorConfig, DetectorSuite
 from retrotas.timing.scenario import ScenarioConfig, run_scenario
+from retrotas.verify.report import write_speedrunner_report
 from retrotas.verify.verifier import verify_celeste_cold, verify_chimera_cold
 
 
@@ -500,6 +501,9 @@ def _cmd_hunt(args: argparse.Namespace) -> None:
     room_addrs = tuple(_parse_int(a) for a in args.room_addrs.split(",") if a.strip()) if args.room_addrs else ()
     try:
         if args.phase4e:
+            eff_export_fm2 = args.export_fm2
+            if args.report_dir is not None and eff_export_fm2 is None:
+                eff_export_fm2 = args.report_dir / f"{args.game.stem}_route.fm2"
             res_p4e = run_phase4e_campaign(
                 adapter,
                 cfg=Phase4eCampaignConfig(
@@ -514,12 +518,21 @@ def _cmd_hunt(args: argparse.Namespace) -> None:
                     verify_runs=args.verify,
                     allow_socd=args.allow_socd,
                     allowed_buttons=_button_mask(args.buttons) & 0xF3 if not args.allow_socd else _button_mask(args.buttons),
-                    export_fm2_path=args.export_fm2,
+                    export_fm2_path=eff_export_fm2,
                     baseline_fm2_path=args.baseline_fm2,
                     mesen_bin=args.mesen_bin,
                 ),
             )
-            _write_json_or_print(res_p4e.to_dict(), args.out)
+            res_p4e_dict = res_p4e.to_dict()
+            if args.report_dir is not None:
+                rep_md = write_speedrunner_report(
+                    adapter,
+                    res_p4e_dict,
+                    args.report_dir,
+                    fm2_path=eff_export_fm2,
+                )
+                res_p4e_dict["report_path"] = rep_md.name
+            _write_json_or_print(res_p4e_dict, args.out)
             return
         if args.autonomous:
             res = hunt_autonomous_nes(
@@ -536,12 +549,18 @@ def _cmd_hunt(args: argparse.Namespace) -> None:
                     verify_runs=args.verify,
                 ),
             )
+            if args.report_dir is not None:
+                rep_md = write_speedrunner_report(adapter, res, args.report_dir)
+                res["report_path"] = rep_md.name
             _write_json_or_print(res, args.out)
             return
         lines = _load_movie_lines(args.movie)
         if args.playthrough:
             if args.movie is None:
                 raise ValueError("--playthrough requires --movie (or use --autonomous for movie-free hunting)")
+            eff_pt_fm2 = args.export_fm2
+            if args.report_dir is not None and eff_pt_fm2 is None:
+                eff_pt_fm2 = args.report_dir / f"{args.game.stem}_route.fm2"
             res = hunt_playthrough_nes(
                 adapter,
                 lines,
@@ -562,9 +581,18 @@ def _cmd_hunt(args: argparse.Namespace) -> None:
                     autoresearch=args.autoresearch,
                     min_timesave=args.min_timesave,
                     min_rta_width=args.min_rta_width,
-                    export_fm2_path=args.export_fm2,
+                    export_fm2_path=eff_pt_fm2,
                 ),
             )
+            if args.report_dir is not None:
+                rep_md = write_speedrunner_report(
+                    adapter,
+                    res,
+                    args.report_dir,
+                    fm2_path=eff_pt_fm2,
+                    fallback_movie_lines=lines,
+                )
+                res["report_path"] = rep_md.name
             _write_json_or_print(res, args.out)
             return
     finally:
@@ -607,9 +635,18 @@ def _cmd_hunt(args: argparse.Namespace) -> None:
                 verify_runs=args.verify,
             ),
         )
+        if args.report_dir is not None:
+            rep_md = write_speedrunner_report(
+                adapter,
+                res,
+                args.report_dir,
+                fallback_movie_lines=lines,
+            )
+            res["report_path"] = rep_md.name
         _write_json_or_print(res, args.out)
     finally:
         ckpt.close()
+        adapter.close()
 
 
 def main() -> None:
@@ -730,6 +767,7 @@ def main() -> None:
     hnt.add_argument("--workers", type=int, default=4)
     hnt.add_argument("--buttons", default="ABsSUDLR")
     hnt.add_argument("--verify", type=int, default=10)
+    hnt.add_argument("--report-dir", type=Path, default=None, help="Generate speedrunner Markdown report + PNG frames (before/trigger/after) + .fm2")
     hnt.add_argument("--out", type=Path, default=None)
 
     con = subs.add_parser("concolic", help="Run Trace-Guided Concolic Z3 v2 RAM solve or branch flip")

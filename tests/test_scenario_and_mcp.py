@@ -123,8 +123,11 @@ class ScenarioAndMcpTests(unittest.TestCase):
                 "run_go_explore",
                 "run_nes_controller",
                 "run_timing_sweep_scenario",
+                "run_campaign_nes",
+                "verify_with_mesen2",
             }
             self.assertEqual(tools, expected_tools)
+            self.assertEqual(len(tools), 34)
 
             # Verify sandbox path traversal rejection
             _send_rpc(

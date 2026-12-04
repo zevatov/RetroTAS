@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from pathlib import Path
-import subprocess
 from tempfile import TemporaryDirectory
 from typing import Any
 import uuid
@@ -70,6 +69,8 @@ from retrotas.probes.oracles import (
     evaluate_wr_nes as _evaluate_wr_nes,
 )
 from retrotas.timing.scenario import ScenarioConfig, run_scenario
+from retrotas.verify.mesen_cross_check import verify_nes_with_mesen2
+from retrotas.verify.report import tga_to_png, write_speedrunner_report
 from retrotas.verify.verifier import verify_celeste_cold, verify_chimera_cold
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -779,7 +780,7 @@ def step_nes_inputs(
                 ],
                 cwd=wpath,
             )
-            subprocess.run(["sips", "-s", "format", "png", str(tga), "--out", str(out_png)], check=True, capture_output=True)
+            tga_to_png(tga, out_png)
         shot_path_str = str(out_png)
 
     new_sid: str | None = None
@@ -1447,6 +1448,8 @@ def solve_concolic_nes(
             allowed_buttons=btn_mask,
             allow_socd=allow_socd,
             verify_runs=verify_runs,
+            min_frames=max(1, min_frames),
+            max_frames=max(min_frames, max_frames),
         )
         return {"mode": "branch_flip", **bf.to_dict()}
 
@@ -1543,6 +1546,127 @@ def run_timing_sweep_scenario(config_path: str, out_dir: str, overwrite: bool = 
     out_p = _resolve_workspace_or_allowed(out_dir)
     res = run_scenario(ScenarioConfig.from_json(cfg_p), out_p, overwrite=overwrite)
     return res.report
+
+
+@mcp.tool()
+def run_campaign_nes(
+    rom_path: str,
+    max_intro_frames: int = 1800,
+    autopilot_frames: int = 1200,
+    segment_max_frames: int = 300,
+    go_explore_waves: int = 40,
+    go_explore_cells_per_wave: int = 4,
+    go_explore_trials_per_cell: int = 24,
+    go_explore_horizon: int = 24,
+    autoresearch_max_segments: int = 8,
+    autoresearch_route_variants: int = 24,
+    min_timesave: int = 1,
+    min_rta_width: int = 2,
+    workers: int = 4,
+    verify_runs: int = 10,
+    allow_socd: bool = False,
+    allowed_buttons: str = "ABUDLR",
+    baseline_fm2_path: str | None = None,
+    export_fm2_path: str | None = None,
+    report_dir: str | None = None,
+    cycle_accurate_check: bool = True,
+    mesen_bin: str | None = None,
+    seed: int = 20261204,
+) -> dict[str, Any]:
+    """Run closed-loop Phase 4E/4F campaign (AutoPILOT -> room refine -> Concolic Z3 v2.5 -> Go-Explore -> AutoResearch -> .fm2)."""
+    from retrotas.fuzz.autopilot import Phase4eCampaignConfig, run_phase4e_campaign
+
+    rom = _resolve_workspace_or_allowed(rom_path)
+    base_fm2 = _resolve_workspace_or_allowed(baseline_fm2_path) if baseline_fm2_path else None
+    rep_dir_p = _resolve_workspace_or_allowed(report_dir) if report_dir else None
+    exp_fm2 = _resolve_workspace_or_allowed(export_fm2_path) if export_fm2_path else None
+    if rep_dir_p is not None and exp_fm2 is None:
+        exp_fm2 = rep_dir_p / f"{rom.stem}_route.fm2"
+    mesen_p = _resolve_workspace_or_allowed(mesen_bin) if mesen_bin else None
+
+    ad = ChimeraAdapter(rom)
+    try:
+        camp = run_phase4e_campaign(
+            ad,
+            cfg=Phase4eCampaignConfig(
+                max_intro_frames=max(16, max_intro_frames),
+                autopilot_frames=max(30, autopilot_frames),
+                segment_max_frames=max(30, segment_max_frames),
+                go_explore_waves=max(1, go_explore_waves),
+                go_explore_cells_per_wave=max(1, go_explore_cells_per_wave),
+                go_explore_trials_per_cell=max(4, go_explore_trials_per_cell),
+                go_explore_horizon=max(4, go_explore_horizon),
+                autoresearch_max_segments=max(1, autoresearch_max_segments),
+                autoresearch_route_variants=max(4, autoresearch_route_variants),
+                min_timesave=max(1, min_timesave),
+                min_rta_width=max(1, min_rta_width),
+                workers=max(1, workers),
+                verify_runs=max(0, verify_runs),
+                allow_socd=allow_socd,
+                allowed_buttons=_button_mask_from_chars(allowed_buttons),
+                export_fm2_path=exp_fm2,
+                baseline_fm2_path=base_fm2,
+                cycle_accurate_check=cycle_accurate_check,
+                mesen_bin=mesen_p,
+                seed=seed,
+            ),
+        )
+        out_d = camp.to_dict()
+        if rep_dir_p is not None:
+            rep_md = write_speedrunner_report(ad, out_d, rep_dir_p, fm2_path=exp_fm2)
+            out_d["report_path"] = rep_md.name
+        return out_d
+    finally:
+        ad.close()
+
+
+@mcp.tool()
+def verify_with_mesen2(
+    rom_path: str,
+    movie_path: str | None = None,
+    movie_lines: list[str] | None = None,
+    check_addrs: list[int] | None = None,
+    compare_chimera: bool = True,
+    allow_socd: bool = False,
+    timeout_sec: float = 30.0,
+    mesen_bin: str | None = None,
+) -> dict[str, Any]:
+    """Run cycle-accurate Mesen2 headless --testRunner verification on a NES ROM + movie, optionally comparing RAM with Chimera."""
+    rom = _resolve_workspace_or_allowed(rom_path)
+    if movie_path is not None:
+        m_path = _resolve_workspace_or_allowed(movie_path)
+        lines = load_nes_movie_lines(m_path, allow_socd=allow_socd)
+    elif movie_lines is not None:
+        lines = list(movie_lines)
+    else:
+        raise ValueError("Either movie_path or movie_lines is required")
+
+    mesen_p = _resolve_workspace_or_allowed(mesen_bin) if mesen_bin else None
+    exp_ram: bytes | None = None
+    chimera_detail = "skipped"
+    if compare_chimera:
+        ad = ChimeraAdapter(rom)
+        try:
+            vc = verify_chimera_cold(ad, lines, runs=1)
+            exp_ram = vc.final_ram
+            chimera_detail = vc.detail
+        finally:
+            ad.close()
+
+    mres = verify_nes_with_mesen2(
+        rom,
+        lines,
+        expected_ram=exp_ram,
+        check_addrs=tuple(check_addrs) if check_addrs else None,
+        strict_full_ram=(not check_addrs),
+        allow_socd=allow_socd,
+        timeout_sec=max(5.0, timeout_sec),
+        mesen_bin=mesen_p,
+    )
+    return {
+        "chimera_detail": chimera_detail,
+        **mres.to_dict(),
+    }
 
 
 def main() -> None:
