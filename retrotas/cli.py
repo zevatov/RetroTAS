@@ -515,6 +515,7 @@ def _cmd_hunt(args: argparse.Namespace) -> None:
                     allow_socd=args.allow_socd,
                     allowed_buttons=_button_mask(args.buttons) & 0xF3 if not args.allow_socd else _button_mask(args.buttons),
                     export_fm2_path=args.export_fm2,
+                    baseline_fm2_path=args.baseline_fm2,
                     mesen_bin=args.mesen_bin,
                 ),
             )
@@ -713,6 +714,7 @@ def main() -> None:
     hnt.add_argument("--autonomous", action="store_true", help="Movie-free zero-prior exploration & wall-clip/glitch hunting from frame 0")
     hnt.add_argument("--phase4e", action="store_true", help="Run full Phase 4E closed-loop AutoPILOT -> Concolic v2 -> Go-Explore -> AutoResearch campaign")
     hnt.add_argument("--autopilot-frames", type=int, default=2400)
+    hnt.add_argument("--baseline-fm2", type=Path, default=None, help="Optional baseline .fm2 route for honest level-route WR comparison in --phase4e")
     hnt.add_argument("--mesen-bin", type=Path, default=None, help="Optional Mesen2 executable path for cycle-accurate DPCM cross-checks")
     hnt.add_argument("--waves", type=int, default=6, help="Frontier waves for --autonomous / --phase4e mode")
     hnt.add_argument("--playthrough", action="store_true", help="Hunt routes, CIRAM clips, and flaws across all rooms of --movie")

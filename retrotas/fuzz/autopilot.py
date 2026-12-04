@@ -23,7 +23,7 @@ from retrotas.adapters.chimera_client import (
     normalize_nes_watch,
     read_nes_address_safe,
 )
-from retrotas.adapters.fm2 import nes_entries_to_fm2
+from retrotas.adapters.fm2 import load_nes_movie_lines, nes_entries_to_fm2
 from retrotas.adapters.quickernes_native import (
     QuickerNesClient,
     QuickerNesHandle,
@@ -945,6 +945,10 @@ class AutoresearchConfig:
     scene_transitions: tuple[int, ...] = ()
     extra_macros: Sequence[Sequence[str]] = ()
     optimize_waypoints: bool = True
+    baseline_source: str = "autopilot_blind_loop"
+    level_clear_detected: bool = False
+    level_clear_frame: int | None = None
+    level_clear_detail: dict[str, Any] = field(default_factory=dict)
 
 
 def _clean_socd_list(entries: list[str], allow_socd: bool) -> list[str]:
@@ -1369,13 +1373,27 @@ def run_autoresearch_segments(
             acfg.export_fm2_path.write_text(fm2_text, encoding="utf-8")
             fm2_out = str(acfg.export_fm2_path)
 
+        has_real_route = (
+            acfg.baseline_source in ("baseline_fm2", "autopilot_level_clear")
+            or acfg.level_clear_detected
+            or acfg.level_clear_frame is not None
+        )
+        level_route_ts = int(total_timesave) if has_real_route else 0
+        loop_trim_ts = 0 if has_real_route else int(total_timesave)
+
         return {
             "controller_result": controller_res.to_dict() if controller_res is not None else None,
             "ram_map": ram_map.to_dict(),
+            "baseline_source": acfg.baseline_source,
+            "level_clear_detected": bool(acfg.level_clear_detected),
+            "level_clear_frame": acfg.level_clear_frame,
+            "level_clear": dict(acfg.level_clear_detail),
             "segments_evaluated": len(autoresearch_log),
             "kept_segments": kept_count,
             "discarded_segments": discarded_count,
             "total_timesave_frames": total_timesave,
+            "autopilot_loop_trim_frames": loop_trim_ts,
+            "level_route_timesave_frames": level_route_ts,
             "stitched_frames": len(kept_prefix),
             "stitched_movie_lines": stitched_movie,
             "fm2_text": fm2_text,
@@ -1858,6 +1876,7 @@ class Phase4eCampaignConfig:
     allowed_buttons: int = 0xF3
     save_memory: bool = True
     export_fm2_path: Path | None = None
+    baseline_fm2_path: Path | None = None
     cycle_accurate_check: bool = True
     mesen_bin: Path | str | None = None
     seed: int = 20261204
@@ -1889,9 +1908,45 @@ class Phase4eCampaignResult:
     cycle_accurate_check: dict[str, Any]
     fm2_path: str | None
     elapsed_sec: float
+    baseline_source: str = "autopilot_blind_loop"
+    level_clear_detected: bool = False
+    level_clear_frame: int | None = None
+    level_clear: dict[str, Any] = field(default_factory=dict)
+    autopilot_loop_trim_frames: int = 0
+    level_route_timesave_frames: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def _find_gameplay_start_in_movie(
+    adapter: ChimeraAdapter,
+    rows: Sequence[str],
+) -> int:
+    """Locate earliest frame along a recorded NES movie where pad input controls OAM/RAM."""
+    from retrotas.adapters.quickernes_native import entries_to_pad_bytes, quickernes_native_available
+    from retrotas.probes.oracles import _probe_pad_oam_responsive
+
+    seq = [l for l in rows if l.startswith("|")]
+    if len(seq) < 16 or not quickernes_native_available():
+        return 0
+    rom_bytes = adapter.game.read_bytes()
+    pad_bytes = entries_to_pad_bytes(seq)
+    limit = min(len(pad_bytes) - 12, 900)
+    with QuickerNesHandle(rom_bytes) as h:
+        st0 = h.save_state()
+        if _probe_pad_oam_responsive(h, st0):
+            return 0
+        h.load_state(st0)
+        for idx in range(limit):
+            h.step(pad_bytes[idx], render=False)
+            f = idx + 1
+            if f % 16 == 0 or (idx > 0 and pad_bytes[idx - 1] != 0 and pad_bytes[idx] == 0):
+                st = h.save_state()
+                if _probe_pad_oam_responsive(h, st):
+                    return f
+                h.load_state(st)
+    return 0
 
 
 def run_phase4e_campaign(
@@ -1904,6 +1959,7 @@ def run_phase4e_campaign(
     from retrotas.analysis.concolic_z3 import solve_concolic_branch_flip
     from retrotas.analysis.disasm6502 import disassemble_all_banks
     from retrotas.analysis.ram_tracker import (
+        IntroReachResult,
         auto_reach_gameplay_with_status,
         capture_timeline_and_ciram_transitions,
         refine_ram_map_from_timeline,
@@ -1916,12 +1972,33 @@ def run_phase4e_campaign(
     )
     from retrotas.fuzz.hunter import _find_reachable_flaws_in_window, _ram_map_to_known_vars, probe_wall_barriers
     from retrotas.probes.detectors import WallBarrier
+    from retrotas.probes.oracles import detect_level_clear
     from retrotas.verify.mesen_cross_check import verify_nes_with_mesen2
     from retrotas.verify.verifier import verify_chimera_cold
 
     t0 = time.perf_counter()
     ccfg = cfg or Phase4eCampaignConfig()
-    intro = auto_reach_gameplay_with_status(adapter, max_intro_frames=ccfg.max_intro_frames)
+    if ccfg.baseline_fm2_path is not None:
+        base_fm2_lines = load_nes_movie_lines(ccfg.baseline_fm2_path, allow_socd=ccfg.allow_socd)
+        hdr_b = [l for l in base_fm2_lines if not l.startswith("|")]
+        rows_b = [l for l in base_fm2_lines if l.startswith("|")]
+        if not rows_b:
+            raise ValueError(f"--baseline-fm2 has zero input frames: {ccfg.baseline_fm2_path}")
+        start_f_b = _find_gameplay_start_in_movie(adapter, rows_b)
+        eff_hdr = hdr_b or ["LogKey:#P1 A|P1 B|P1 Select|P1 Start|P1 Up|P1 Down|P1 Left|P1 Right|"]
+        intro = IntroReachResult(
+            frame=start_f_b,
+            movie_lines=eff_hdr + rows_b[:start_f_b],
+            used_fallback=False,
+            tier=3,
+            pattern_name="baseline_fm2",
+            scene_transitions=(),
+        )
+        baseline_tail_from_fm2: list[str] | None = rows_b[start_f_b:]
+    else:
+        intro = auto_reach_gameplay_with_status(adapter, max_intro_frames=ccfg.max_intro_frames)
+        baseline_tail_from_fm2 = None
+
     ckpt0 = adapter.create_checkpoint(intro.movie_lines, intro.frame, diskless=True)
     seeds: list[Checkpoint] = []
 
@@ -1931,27 +2008,48 @@ def run_phase4e_campaign(
         ram_map_init = auto_discover_nes_ram(adapter, ckpt0, movie_entries=rollout, ram_timeline=tl_init)
         bmap0, _, _, _ = adapter.run_pc_probe(ckpt0, rollout)
 
-        ap_res = run_full_level_autopilot(
-            adapter,
-            ckpt0,
-            ram_map_init,
-            max_frames=ccfg.autopilot_frames,
-            segment_max_frames=ccfg.segment_max_frames,
-            stagnation_frames=72,
-            go_explore_burst_waves=6,
-            go_explore_horizon=ccfg.go_explore_horizon,
-            workers=ccfg.workers,
-            allow_socd=ccfg.allow_socd,
-            allowed_buttons=ccfg.allowed_buttons,
-            save_memory=ccfg.save_memory,
-            seed=ccfg.seed,
-        )
+        if baseline_tail_from_fm2 is None:
+            ap_res = run_full_level_autopilot(
+                adapter,
+                ckpt0,
+                ram_map_init,
+                max_frames=ccfg.autopilot_frames,
+                segment_max_frames=ccfg.segment_max_frames,
+                stagnation_frames=72,
+                go_explore_burst_waves=6,
+                go_explore_horizon=ccfg.go_explore_horizon,
+                workers=ccfg.workers,
+                allow_socd=ccfg.allow_socd,
+                allowed_buttons=ccfg.allowed_buttons,
+                save_memory=ccfg.save_memory,
+                seed=ccfg.seed,
+            )
+            route_entries = list(ap_res.chimera_entries)
+            ap_scene_hints = ap_res.scene_transitions
+            ap_dict = ap_res.to_dict()
+        else:
+            route_entries = list(baseline_tail_from_fm2)
+            ap_scene_hints = ()
+            ap_dict = {
+                "total_frames": len(route_entries),
+                "abs_frame": intro.frame + len(route_entries),
+                "segments_run": 1,
+                "scene_changes": 0,
+                "stalls_encountered": 0,
+                "stalls_bridged": 0,
+                "rooms_visited": [],
+                "checkpoints_saved": 0,
+                "socd_used": False,
+                "wake_reason": "baseline_fm2",
+                "baseline_fm2": str(ccfg.baseline_fm2_path),
+                "scene_transitions": (),
+            }
 
         long_limit = min(
-            len(ap_res.chimera_entries),
-            max(600, min(1500, max(ap_res.scene_transitions, default=0) + 64)),
+            len(route_entries),
+            max(600, min(1500, max(ap_scene_hints, default=0) + 64)),
         )
-        long_seq = ap_res.chimera_entries[: max(long_limit, min(len(ap_res.chimera_entries), 1500))] if ap_res.chimera_entries else rollout
+        long_seq = route_entries[: max(long_limit, min(len(route_entries), 1500))] if route_entries else rollout
         tl_long, wram_long, ciram_windows = capture_timeline_and_ciram_transitions(adapter, ckpt0, long_seq)
         # Trust native HUD-masked CIRAM/PALRAM screen-load clusters directly when available;
         # pass empty set() when ciram_windows is empty so coordinator doesn't hallucinate room IDs on pure scrolling stages.
@@ -1967,6 +2065,15 @@ def run_phase4e_campaign(
             transition_windows=ciram_windows or None,
             frames_wram=wram_long or None,
         )
+        lc_res = detect_level_clear(adapter, ckpt0, route_entries, ram_map=ram_map)
+        if baseline_tail_from_fm2 is not None:
+            baseline_source = "baseline_fm2"
+            ap_dict["scene_changes"] = len(ciram_windows)
+            ap_dict["scene_transitions"] = tuple((lo + hi) // 2 for lo, hi in ciram_windows)
+        elif lc_res.level_clear_detected:
+            baseline_source = "autopilot_level_clear"
+        else:
+            baseline_source = "autopilot_blind_loop"
 
         all_banks = disassemble_all_banks(
             ckpt0.prg_rom,
@@ -1997,7 +2104,7 @@ def run_phase4e_campaign(
         seeds_all = build_go_explore_seeds_from_entries(
             adapter,
             ckpt0,
-            ap_res.chimera_entries,
+            route_entries,
             ram_map,
             stride_frames=48,
         )
@@ -2123,9 +2230,14 @@ def run_phase4e_campaign(
                     }
                 )
 
-        # Feed the full AutoPILOT (or deeper Go-Explore) route + injected Z3/GE macros into Room+Waypoint AutoResearch
+        # Feed real route (--baseline-fm2 or level-clear-trimmed AutoPILOT) + Z3/GE macros into AutoResearch
         ge_tail = ge_res.furthest_path[len(intro_rows) :] if len(ge_res.furthest_path) > len(intro_rows) else []
-        best_tail = ap_res.chimera_entries if len(ap_res.chimera_entries) >= len(ge_tail) else ge_tail
+        if baseline_tail_from_fm2 is not None:
+            best_tail = list(baseline_tail_from_fm2)
+        elif baseline_source == "autopilot_level_clear" and lc_res.clear_frame is not None:
+            best_tail = route_entries[: min(len(route_entries), lc_res.clear_frame + 56)]
+        else:
+            best_tail = route_entries if len(route_entries) >= len(ge_tail) else ge_tail
         base_movie = header_lines + intro_rows + best_tail
         ar_res = run_autoresearch_segments(
             adapter,
@@ -2144,12 +2256,16 @@ def run_phase4e_campaign(
                 room_addrs=ram_map.room_addrs,
                 ram_x_addr=ram_map.player_x_addr,
                 ram_y_addr=ram_map.player_y_addr,
-                scene_transitions=ap_res.scene_transitions,
+                scene_transitions=tuple((lo + hi) // 2 for lo, hi in ciram_windows) or ap_scene_hints,
                 extra_macros=concolic_macros + ge_macros,
                 optimize_waypoints=True,
                 use_cache=ccfg.save_memory,
                 export_fm2_path=ccfg.export_fm2_path,
                 seed=ccfg.seed,
+                baseline_source=baseline_source,
+                level_clear_detected=lc_res.level_clear_detected,
+                level_clear_frame=lc_res.clear_frame,
+                level_clear_detail=lc_res.to_dict(),
             ),
         )
 
@@ -2194,7 +2310,7 @@ def run_phase4e_campaign(
             intro_frames=intro.frame,
             intro_fallback=intro.used_fallback,
             ram_map=ram_map.to_dict(),
-            autopilot=ap_res.to_dict(),
+            autopilot=ap_dict,
             concolic_targets_solved=sum(1 for c in concolic_flips if c.get("solved") and c.get("cold_verified") is not False),
             concolic_flips=concolic_flips,
             go_explore_cells=ge_res.cells_discovered,
@@ -2213,6 +2329,12 @@ def run_phase4e_campaign(
             cycle_accurate_check=mesen_dict,
             fm2_path=ar_res.get("fm2_path"),
             elapsed_sec=round(time.perf_counter() - t0, 3),
+            baseline_source=baseline_source,
+            level_clear_detected=lc_res.level_clear_detected,
+            level_clear_frame=lc_res.clear_frame,
+            level_clear=lc_res.to_dict(),
+            autopilot_loop_trim_frames=int(ar_res["autopilot_loop_trim_frames"]),
+            level_route_timesave_frames=int(ar_res["level_route_timesave_frames"]),
         )
     finally:
         for sc in seeds:

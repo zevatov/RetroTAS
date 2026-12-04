@@ -478,6 +478,11 @@ def main() -> None:
                     "autoresearch_segments": res.autoresearch_segments,
                     "autoresearch_kept": res.autoresearch_kept,
                     "autoresearch_timesave_frames": res.autoresearch_timesave_frames,
+                    "baseline_source": res.baseline_source,
+                    "level_clear_detected": res.level_clear_detected,
+                    "level_clear_frame": res.level_clear_frame,
+                    "autopilot_loop_trim_frames": res.autopilot_loop_trim_frames,
+                    "level_route_timesave_frames": res.level_route_timesave_frames,
                     "stitched_frames": res.stitched_frames,
                     "full_cold_verified": res.full_cold_verified,
                     "socd_used": res.socd_used,
@@ -489,7 +494,8 @@ def main() -> None:
                     f"[{key}] Phase4E: intro={res.intro_frames}f | AP={row['autopilot_frames']}f "
                     f"(bridged={row['stalls_bridged']}) | Z3={res.concolic_targets_solved} | "
                     f"GE={res.go_explore_cells} cells @ {res.go_explore_emu_fps:,.0f} fps | "
-                    f"AR kept={res.autoresearch_kept}/{res.autoresearch_segments} (+{res.autoresearch_timesave_frames}f) | "
+                    f"AR kept={res.autoresearch_kept}/{res.autoresearch_segments} "
+                    f"(trim=+{res.autopilot_loop_trim_frames}f route=+{res.level_route_timesave_frames}f src={res.baseline_source}) | "
                     f"cold={res.full_cold_verified}",
                     flush=True,
                 )
