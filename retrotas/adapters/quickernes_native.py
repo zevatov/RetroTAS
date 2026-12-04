@@ -288,7 +288,7 @@ class FrameTraceCapture:
     bad_access: bool
 
 
-def pc_bitmap_has(bitmap: bytes, pc: int) -> bool:
+def pc_bitmap_has(bitmap: bytes | bytearray, pc: int) -> bool:
     """Return True if 16-bit `pc` bit is set in 8,192-byte (`uint64_t[1024]`) PC bitmap."""
     if not (0 <= pc <= 0xFFFF) or len(bitmap) < 8192:
         return False
@@ -297,7 +297,7 @@ def pc_bitmap_has(bitmap: bytes, pc: int) -> bool:
     return (bitmap[byte_idx] & bit_mask) != 0
 
 
-def pc_bitmap_to_set(bitmap: bytes, *, min_pc: int = 0) -> set[int]:
+def pc_bitmap_to_set(bitmap: bytes | bytearray, *, min_pc: int = 0) -> set[int]:
     """Decode all visited 16-bit PCs `>= min_pc` from an 8,192-byte PC bitmap."""
     out: set[int] = set()
     if len(bitmap) < 8192:
