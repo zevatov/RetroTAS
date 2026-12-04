@@ -51,6 +51,7 @@ def policy(obs):
             )
     finally:
         checkpoint.close()
+        adapter.close()
 
 
 if __name__ == "__main__":

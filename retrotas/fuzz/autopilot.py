@@ -1205,7 +1205,8 @@ def run_autoresearch_segments(
                 seg_slice_end = min(len(tail_rows), wp.exit_frame + 12)
                 seg_movie = _clean_socd_list(tail_rows[wp.start_frame : seg_slice_end], acfg.allow_socd)
                 seg_raw = _clean_socd_list(tail_rows[wp.start_frame : wp.exit_frame], acfg.allow_socd)
-                seg_key = f"wp_{wp.segment_index}_{wp.target_kind}_{wp.target_span}"
+                seg_hash = sha256("\n".join(seg_raw).encode("ascii")).hexdigest()[:8]
+                seg_key = f"wp_{wp.segment_index}_{wp.target_kind}_{wp.target_span}_{seg_hash}"
                 muted = cache.muted_for(seg_key) if cache is not None else set()
                 all_variants = _generate_route_opt_variants(
                     seg_movie,
@@ -2127,6 +2128,7 @@ def run_phase4e_campaign(
                 scene_transitions=ap_res.scene_transitions,
                 extra_macros=concolic_macros + ge_macros,
                 optimize_waypoints=True,
+                use_cache=ccfg.save_memory,
                 export_fm2_path=ccfg.export_fm2_path,
                 seed=ccfg.seed,
             ),

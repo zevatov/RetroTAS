@@ -30,6 +30,9 @@ pip install -e ".[analysis]"
 
 # Build & stage local Chimera runner for live NES execution tests
 ./scripts/setup_chimera.sh
+
+# Optional: build in-process libquickerNES native library (>250k emu-fps)
+./scripts/build_quickernes.sh
 ```
 
 ## Verification Gate

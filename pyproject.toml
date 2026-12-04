@@ -66,6 +66,9 @@ py-modules = ["timing_sweep"]
 [tool.setuptools.packages.find]
 include = ["retrotas*"]
 
+[tool.setuptools.package-data]
+"retrotas.native" = ["*.cpp", "*.h"]
+
 [tool.mypy]
 python_version = "3.13"
 strict = true

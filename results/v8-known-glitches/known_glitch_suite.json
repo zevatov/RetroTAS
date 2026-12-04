@@ -1,15 +1,15 @@
 {
-  "elapsed_sec": 119.487,
+  "elapsed_sec": 116.234,
   "nes_archetypes": {
-    "rediscovered": 6,
+    "rediscovered": 8,
     "total": 8,
-    "rate_pct": 75.0,
+    "rate_pct": 100.0,
     "cases": [
       {
         "archetype": "signed_underflow_wrong_warp",
-        "rediscovered": false,
-        "detail": "missed",
-        "cold_verified": false,
+        "rediscovered": true,
+        "detail": "+50f",
+        "cold_verified": true,
         "socd_used": false
       },
       {
@@ -21,9 +21,9 @@
       },
       {
         "archetype": "oob_slot_zero_page_ace",
-        "rediscovered": false,
-        "detail": "missed",
-        "cold_verified": false,
+        "rediscovered": true,
+        "detail": "Controlled ACE / Hijack (full_ace)",
+        "cold_verified": true,
         "socd_used": false
       },
       {
@@ -75,17 +75,17 @@
       "title": "B\u00f6bl 1.1",
       "intro_frames": 144,
       "intro_fallback": false,
-      "autopilot_frames": 1001,
-      "stalls_bridged": "2/4",
+      "autopilot_frames": 2085,
+      "stalls_bridged": "4/7",
       "concolic_solved": 1,
-      "go_explore_cells": 124,
-      "go_explore_emu_fps": 182039.3,
-      "verified_anomalies": 7,
-      "local_shortcuts": 196,
+      "go_explore_cells": 120,
+      "go_explore_emu_fps": 187431.5,
+      "verified_anomalies": 3,
+      "local_shortcuts": 195,
       "autoresearch_segments": 1,
       "autoresearch_kept": 1,
-      "autoresearch_timesave_frames": 12,
-      "stitched_frames": 1134,
+      "autoresearch_timesave_frames": 1120,
+      "stitched_frames": 1110,
       "full_cold_verified": true,
       "socd_used": false,
       "cycle_accurate_check": {
@@ -99,7 +99,7 @@
         "exit_code": null,
         "detail": "mesen2_not_installed"
       },
-      "elapsed_sec": 8.428
+      "elapsed_sec": 7.642
     },
     {
       "key": "sbp",
@@ -109,14 +109,14 @@
       "autopilot_frames": 2132,
       "stalls_bridged": "1/3",
       "concolic_solved": 2,
-      "go_explore_cells": 890,
-      "go_explore_emu_fps": 143892.2,
+      "go_explore_cells": 949,
+      "go_explore_emu_fps": 147777.8,
       "verified_anomalies": 2,
-      "local_shortcuts": 1303,
+      "local_shortcuts": 1403,
       "autoresearch_segments": 2,
       "autoresearch_kept": 1,
-      "autoresearch_timesave_frames": 12,
-      "stitched_frames": 3409,
+      "autoresearch_timesave_frames": 11,
+      "stitched_frames": 3410,
       "full_cold_verified": true,
       "socd_used": false,
       "cycle_accurate_check": {
@@ -130,7 +130,7 @@
         "exit_code": null,
         "detail": "mesen2_not_installed"
       },
-      "elapsed_sec": 11.284
+      "elapsed_sec": 10.995
     },
     {
       "key": "miedow",
@@ -140,14 +140,14 @@
       "autopilot_frames": 2400,
       "stalls_bridged": "4/5",
       "concolic_solved": 1,
-      "go_explore_cells": 429,
-      "go_explore_emu_fps": 162162.9,
-      "verified_anomalies": 1,
-      "local_shortcuts": 633,
+      "go_explore_cells": 488,
+      "go_explore_emu_fps": 159831.9,
+      "verified_anomalies": 2,
+      "local_shortcuts": 794,
       "autoresearch_segments": 10,
-      "autoresearch_kept": 2,
-      "autoresearch_timesave_frames": 78,
-      "stitched_frames": 2456,
+      "autoresearch_kept": 1,
+      "autoresearch_timesave_frames": 162,
+      "stitched_frames": 2372,
       "full_cold_verified": true,
       "socd_used": false,
       "cycle_accurate_check": {
@@ -161,24 +161,24 @@
         "exit_code": null,
         "detail": "mesen2_not_installed"
       },
-      "elapsed_sec": 10.036
+      "elapsed_sec": 9.276
     },
     {
       "key": "nova",
       "title": "Nova the Squirrel v1.0.6a",
       "intro_frames": 337,
       "intro_fallback": false,
-      "autopilot_frames": 1551,
-      "stalls_bridged": "3/5",
-      "concolic_solved": 1,
-      "go_explore_cells": 780,
-      "go_explore_emu_fps": 147141.7,
+      "autopilot_frames": 2400,
+      "stalls_bridged": "5/7",
+      "concolic_solved": 2,
+      "go_explore_cells": 856,
+      "go_explore_emu_fps": 145762.9,
       "verified_anomalies": 12,
-      "local_shortcuts": 430,
+      "local_shortcuts": 416,
       "autoresearch_segments": 3,
-      "autoresearch_kept": 2,
-      "autoresearch_timesave_frames": 18,
-      "stitched_frames": 1872,
+      "autoresearch_kept": 1,
+      "autoresearch_timesave_frames": 71,
+      "stitched_frames": 2667,
       "full_cold_verified": true,
       "socd_used": false,
       "cycle_accurate_check": {
@@ -192,7 +192,7 @@
         "exit_code": null,
         "detail": "mesen2_not_installed"
       },
-      "elapsed_sec": 20.146
+      "elapsed_sec": 19.837
     }
   ]
 }

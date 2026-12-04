@@ -12,15 +12,27 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
   SHARED_FLAG="-dynamiclib"
 fi
 OUT_LIB="${OUT_DIR}/libquickerNES.${EXT}"
+QUICKERNES_COMMIT="f2774248c7d818a0c14f92359c64bfecfb3db833"
 
 if [[ ! -d "${UPSTREAM}/source/quickerNES/core" ]]; then
-  echo "Cloning ToolAssisted-run/chimera-core-quickernes into ${UPSTREAM}..."
+  echo "Cloning ToolAssisted-run/chimera-core-quickernes (${QUICKERNES_COMMIT}) into ${UPSTREAM}..."
   git clone --recursive https://github.com/ToolAssisted-run/chimera-core-quickernes.git "${UPSTREAM}"
+  git -C "${UPSTREAM}" checkout "${QUICKERNES_COMMIT}"
+  git -C "${UPSTREAM}" submodule update --init --recursive
 fi
 
 mkdir -p "${BUILD_OBJ}" "${OUT_DIR}"
 
-CXX="${CXX:-clang++}"
+if [[ -z "${CXX:-}" ]]; then
+  if command -v clang++ >/dev/null 2>&1; then
+    CXX="clang++"
+  elif command -v g++ >/dev/null 2>&1; then
+    CXX="g++"
+  else
+    echo "ERROR: No C++20 compiler found (install clang++ or g++)." >&2
+    exit 1
+  fi
+fi
 COMMON_FLAGS=(
   -std=c++20
   -O3

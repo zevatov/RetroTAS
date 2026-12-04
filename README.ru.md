@@ -72,7 +72,7 @@ flowchart LR
 
 | Бенчмарк | Результат | Верификация | Отчёт |
 |---|---|---|---|
-| **Known Glitch & Live Scoreboard Phase 4E (`v0.8.0`)** | **`6/8` (`75.0%`)** NES-архетипов, **`8/8` (`100%`)** скипов Celeste, **`4/4`** замкнутых homebrew-прогонов (*Böbl* `+12f`, *SBP* `+12f`, *Miedow* `+78f`, *Nova* `+18f` @ `143.9k–182.0k fps`) | **`10/10`** (`socd=False`) | [`KNOWN_GLITCH_REPORT.md`](results/v8-known-glitches/KNOWN_GLITCH_REPORT.md) |
+| **Known Glitch & Live Scoreboard Phase 4E (`v0.8.0`)** | **`8/8` (`100%`)** NES-архетипов (`7/7` динам. `10/10` + `1` статика DPCM), **`8/8` (`100%`)** скипов Celeste, **`4/4`** замкнутых homebrew-прогонов (*Böbl* `+1120f` петля AP, *SBP* `+11f`, *Miedow* `+162f`, *Nova* `+71f` @ `145.8k–187.4k fps`) | **`10/10`** (`socd=False`) | [`KNOWN_GLITCH_REPORT.md`](results/v8-known-glitches/KNOWN_GLITCH_REPORT.md) |
 | **Слепой тест 9 NES ROM (`v0.8.0`)** | **`9/9` вошли в геймплей (`intro_fallback=false`), `0` крашей, `0/9` FP** (`15.8s–47.6s` на игру) | Холодный прогон | [`cross_game_summary.json`](results/blind-9rom-v4e/cross_game_summary.json) |
 | **Глубокие охоты Phase 4D (`v0.7.0`)** | **`2,400f` AutoPILOT** + **`120` волн Go-Explore** (`146k–184k emu-fps`), Concolic Z3 v2 (`10/10` *Nova* `0x9070`, *SBP* `0xC40D`), `0` DPCM FP | **`10/10`** (`socd=False`) | [`DEEP_HUNT_REPORT.md`](results/v7-deep-hunt/DEEP_HUNT_REPORT.md) |
 | **In-Process `libquickerNES.dylib`** | **`251,799 emu-fps`** (`8` потоков) / **`271,092 emu-fps`** (`12` потоков), `0` отличий RAM от `chimera-run` | Паритет OK | [`tests/test_v4b_quickernes.py`](tests/test_v4b_quickernes.py) |
@@ -85,12 +85,14 @@ flowchart LR
 ## Текущее состояние кода (`v0.8.0`)
 
 ### Что уже работает надёжно
-- **Замкнутый конвейер Phase 4E (`v0.8.0`):** анти-осцилляционный `AutoPILOT` (отслеживание `rel_x` и прорыв по `scene_transitions`), адресный `Concolic Z3 v2` (`target_pcs`, до `160` инструкций), тёплый `Go-Explore` и сегментный `AutoResearch` по `WaypointSegment` и комнатам (`run_phase4e_campaign`, `retrotas hunt --phase4e`), подтверждённый **`4/4` холодными `.fm2` (`+12f..+78f`)**, **`6/8` (`75.0%`)** классических NES-глитчей и **`8/8` Celeste**.
+- **Замкнутый конвейер Phase 4E (`v0.8.0`):** анти-осцилляционный `AutoPILOT` (отслеживание `rel_x` и прорыв по `scene_transitions`), адресный `Concolic Z3 v2` (`target_pcs`, до `160` инструкций), тёплый `Go-Explore` и сегментный `AutoResearch` по `WaypointSegment` и комнатам (`run_phase4e_campaign`, `retrotas hunt --phase4e`), подтверждённый **`4/4` холодными `.fm2` (`+11f..+1120f` vs базовый автопилот)**, **`8/8` (`100%`)** классических NES-глитчей и **`8/8` Celeste**.
 - **Постоянный пул и цикл-точная граница (`v0.7.0–v0.8.0`):** постоянный C++ threadpool (`RtQuickerNesPool`), `WRAM`+`OAM` в `MetroHash128`, беспропускная трасса `ROM PC`, `O(1)` `ControllerApi.act()`, а также опциональный `Mesen2`-кроссчекер (`verify_nes_with_mesen2`, `--mesen-bin`; честно фиксирует `mesen2_not_installed` при отсутствии бинарника).
 - **Слепая калибровка `0/9` FP (`v0.7.0–v0.8.0`):** разделение `$4014` и DMC `$4010-$4013`, фильтры RMW/init/хитбоксов и **`9/9` вход в геймплей (`intro_fallback=false`, `0` крашей, `0/9` FP)** за `15.8s–47.6s` на игру.
 
-### Дальнейшие цели
-- **Выход на мульти-консоль (`v1.0.0`, отложен до команды):** обобщение `ConsoleProfile` для **SNES (65816)**, **GB/GBC (LR35902)**, **GBA (ARM7TDMI)** и **Genesis (M68K)**, плюс добор оставшихся `2/8` архетипов (`signed_underflow_wrong_warp`, `oob_slot_zero_page_ace`).
+### Куда расти дальше (видно по замерам)
+- **`CIRAM`-фильтр аномалий в длинном `Go-Explore` (`v0.8.x`):** в играх без байта `room_addrs` (*Nova*, *Böbl*) часть `verified_anomalies` на 100+ волнах оказывается сменой экрана/респауном; нужна сверка `CIRAM` в кадре скачка внутри `go_explore.py`.
+- **Детектор конца уровня (`stage_clear`/`boss_hp`) и сравнение с живыми TAS (`v0.8.x`):** оптимизация поверх реальных маршрутов спидраннеров + живая проверка с установленным `Mesen2`.
+- **Выход на мульти-консоль (`v1.0.0`, отложен до команды):** обобщение `ConsoleProfile` для **SNES (65816)**, **GB/GBC (LR35902)**, **GBA (ARM7TDMI)** и **Genesis (M68K)**.
 
 ---
 
@@ -100,7 +102,7 @@ flowchart LR
 - [x] **`v0.5.0` — Фаза 4B (`>250k fps` нативное ядро и `Go-Explore`):** C ABI `libquickerNES.dylib`, `GoExploreArchive`, `GameMemory` и `4/4` сквозных `.fm2` с проверкой `10/10`.
 - [x] **`v0.6.0` — Фаза 4C (детекторы 6502/DPCM/subpixel/lag и Concolic Z3):** `67/67` юнит- и интеграционных тестов пройдено.
 - [x] **`v0.7.0` — Фаза 4D (постоянный пул C++, Concolic Z3 v2, warm `Go-Explore` и калибровка 9 ROM):** закрыты все узкие места аудита (`94/94` тестов без `ResourceWarning`, `69` файлов `mypy --strict`, `0/9` FP, живые 120-волновые охоты `@ 146k–184k emu-fps`).
-- [x] **`v0.8.0` — Фаза 4E (замкнутая цепочка в `AutoResearch`, waypoints, хук `Mesen2` и Known Glitch Scoreboard):** `run_phase4e_campaign` (`--phase4e`), `WaypointSegment`, `target_pcs` Concolic Z3 v2, `verify_nes_with_mesen2`, `6/8` NES-архетипов, `8/8` Celeste, `4/4` homebrew `10/10` cold, `99/99` тестов и `72` файла `mypy --strict`.
+- [x] **`v0.8.0` — Фаза 4E (замкнутая цепочка в `AutoResearch`, waypoints, хук `Mesen2`, `8/8` Scoreboard и опенсорс-чистота):** `run_phase4e_campaign` (`--phase4e`), `WaypointSegment`, `target_pcs` Concolic Z3 v2, `verify_nes_with_mesen2`, **`8/8` NES-архетипов**, **`8/8` Celeste**, `4/4` homebrew `10/10` cold, чистый CI без `.build/`, `99/99` тестов и `72` файла `mypy --strict`.
 - [ ] **`v1.0.0` — Мульти-консоль:** `ConsoleProfile` + **SNES / GB / GBA / Genesis**.
 
 Детально: [`docs/ROADMAP.md`](docs/ROADMAP.md) · [`docs/HANDOFF.md`](docs/HANDOFF.md).
@@ -118,10 +120,11 @@ pip install -e .
 pip install -e ".[analysis,dev]"   # опционально: z3-solver, r2pipe, capstone, mypy
 ```
 
-### 2. Сборка локального Chimera *(для запуска NES)*
+### 2. Сборка локального Chimera и нативного ядра *(для запуска NES)*
 
 ```bash
-./scripts/setup_chimera.sh
+./scripts/setup_chimera.sh         # Оракул Chimera (холодная проверка 10/10)
+./scripts/build_quickernes.sh      # Опционально: нативный libquickerNES (>250k emu-fps)
 ```
 
 ### 3. Подключение `retrotas-mcp`

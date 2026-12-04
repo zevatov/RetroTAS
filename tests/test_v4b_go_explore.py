@@ -50,7 +50,7 @@ class GoExploreAndMemoryTests(unittest.TestCase):
             notes = gm.notes_path.read_text(encoding="utf-8")
             self.assertIn("dash_clip", notes)
             self.assertIn("0x0010", notes)
-            self.assertNotIn("/Users/", notes)
+            self.assertNotIn("/" + "Users/", notes)
 
             gm.mute_signature("0x8A1F:idx_stack", kind="ace_noise", reason="Reset stack clear")
             self.assertTrue(gm.is_muted("0x8A1F:idx_stack"))

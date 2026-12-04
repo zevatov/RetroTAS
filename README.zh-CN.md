@@ -72,7 +72,7 @@ flowchart LR
 
 | 基准项 | 实测结果 | 冷验证 | 报告 |
 |---|---|---|---|
-| **阶段 4E 经典漏洞与实机闭环榜单 (`v0.8.0`)** | **`6/8` (`75.0%`)** NES 原型、**`8/8` (`100%`)** Celeste 跳关、**`4/4`** 闭环自制游戏（*Böbl* `+12f`、*SBP* `+12f`、*Miedow* `+78f`、*Nova* `+18f` @ `143.9k–182.0k fps`） | **`10/10`**（`socd=False`） | [`KNOWN_GLITCH_REPORT.md`](results/v8-known-glitches/KNOWN_GLITCH_REPORT.md) |
+| **阶段 4E 经典漏洞与实机闭环榜单 (`v0.8.0`)** | **`8/8` (`100%`)** NES 原型（`7/7` 动态 `10/10` + `1` 静态 DPCM）、**`8/8` (`100%`)** Celeste 跳关、**`4/4`** 闭环自制游戏（*Böbl* `+1120f` 路径精简、*SBP* `+11f`、*Miedow* `+162f`、*Nova* `+71f` @ `145.8k–187.4k fps`） | **`10/10`**（`socd=False`） | [`KNOWN_GLITCH_REPORT.md`](results/v8-known-glitches/KNOWN_GLITCH_REPORT.md) |
 | **9 款 NES ROM 盲测 (`v0.8.0`)** | **`9/9` 进入实机游玩（`intro_fallback=false`），`0` 崩溃，`0/9` 误报**（每款 `15.8s–47.6s`） | 全程冷启动 | [`cross_game_summary.json`](results/blind-9rom-v4e/cross_game_summary.json) |
 | **阶段 4D 深度实机挖掘（`v0.7.0`）** | **`2,400f` AutoPILOT** + **`120` 轮 Go-Explore**（`146k–184k emu-fps`）、Concolic Z3 v2（*Nova* `0x9070`、*SBP* `0xC40D`）、`0` DPCM 误报 | **`10/10`**（`socd=False`） | [`DEEP_HUNT_REPORT.md`](results/v7-deep-hunt/DEEP_HUNT_REPORT.md) |
 | **9 款 NES ROM 盲测（`v0.7.0`）** | **`9/9` 进入实机游玩（`intro_fallback=false`），`0` 崩溃，`0/9` 误报**（每款 `15.8s–46.9s`，较 v3 最高提速 `12.2x`） | 全程冷启动 | [`cross_game_summary.json`](results/blind-9rom-v4d/cross_game_summary.json) |
@@ -88,12 +88,14 @@ flowchart LR
 ## 当前代码状态 (`v0.8.0`)
 
 ### 已稳定验证的能力
-- **阶段 4E 全闭环寻优（`v0.8.0`）：** 抗震荡 `AutoPILOT`（`rel_x` 累积探索与场景切换突破）串联定向 `Concolic Z3 v2`（`target_pcs`，最多 `160` 条指令）、热启动 `Go-Explore` 与 `WaypointSegment`/房间分段 `AutoResearch`（`run_phase4e_campaign`、`retrotas hunt --phase4e`），在 `4/4` 真实自制游戏中产出 `10/10` 冷验证 `.fm2`（`+12f..+78f`），并覆盖 `6/8` (`75.0%`) 经典 NES 漏洞原型与 `8/8` Celeste 跳关。
+- **阶段 4E 全闭环寻优（`v0.8.0`）：** 抗震荡 `AutoPILOT`（`rel_x` 累积探索与场景切换突破）串联定向 `Concolic Z3 v2`（`target_pcs`，最多 `160` 条指令）、热启动 `Go-Explore` 与 `WaypointSegment`/房间分段 `AutoResearch`（`run_phase4e_campaign`、`retrotas hunt --phase4e`），在 `4/4` 真实自制游戏中产出 `10/10` 冷验证 `.fm2`（`+11f..+1120f` 相对基线优化），并达成 **`8/8` (`100%`)** 经典 NES 漏洞原型与 **`8/8`** Celeste 跳关。
 - **常驻原生线程池与周期级接口（`v0.7.0–v0.8.0`）：** `RtQuickerNesPool` 常驻线程池、`WRAM`+`OAM` MetroHash128、全窗 `ROM PC` 探针、`O(1)` 增量 `ControllerApi.act()`，并新增可选 `Mesen2` 校验接口（`verify_nes_with_mesen2`、`--mesen-bin`；未安装时诚实报告 `mesen2_not_installed`）。
 - **9 款 ROM 盲测零误报（`v0.7.0–v0.8.0`）：** 严格区分 `$4014 OAM_DMA` 与 `$4010-$4013` DMC、过滤数据表与判定盒抖动，达成 **`9/9` 进入实机游玩（`intro_fallback=false`，`0` 崩溃，`0/9` 误报）**（`15.8s–47.6s`/款）。
 
-### 后续演进方向
-- **多主机统一架构（`v1.0.0`，待用户确认启动）：** 抽象 `ConsoleProfile` 并接入 **SNES (65816)**、**GB/GBC (LR35902)**、**GBA (ARM7TDMI)** 与 **Genesis (M68K)**，同时补齐剩余 `2/8` 原型（`signed_underflow_wrong_warp`、`oob_slot_zero_page_ace`）。
+### 后续演进方向（基于实测瓶颈）
+- **无 `room_addrs` 场景的 `CIRAM` 异常过滤（`v0.8.x`）：** 在百轮 `Go-Explore` 中增加帧级 `CIRAM` 切屏校验，过滤 *Nova*/*Böbl* 的换屏与重生跳变。
+- **通关终点自动识别与真机 TAS 对比（`v0.8.x`）：** 识别 `stage_clear`/`boss_hp` 终点并在 `Mesen2` 实机上复核。
+- **多主机统一架构（`v1.0.0`，待用户确认启动）：** 抽象 `ConsoleProfile` 并接入 **SNES (65816)**、**GB/GBC (LR35902)**、**GBA (ARM7TDMI)** 与 **Genesis (M68K)**。
 
 ---
 
@@ -103,7 +105,7 @@ flowchart LR
 - [x] **`v0.5.0` — 阶段 4B（`>250k fps` 原生核心与 `Go-Explore` 端到端）：** 进程内 C ABI `libquickerNES.dylib`、`GoExploreArchive`、`GameMemory` 与 `4/4` 真实 ROM `10/10` `.fm2`。
 - [x] **`v0.6.0` — 阶段 4C（6502 勘误、DPCM/亚像素/卡顿模块与 Concolic Z3）：** `67/67` 测试全数通过。
 - [x] **`v0.7.0` — 阶段 4D（常驻原生池、Concolic Z3 v2、热启动 `Go-Explore` 与 `0/9` 误报校准）：** 修复审计全量瓶颈（`94/94` 测试无 `ResourceWarning`、`69` 文件 `mypy --strict`、`146k–184k emu-fps` 实机深挖）。
-- [x] **`v0.8.0` — 阶段 4E（闭环发现直通 `AutoResearch`、航点分段、`Mesen2` 接口与经典漏洞榜单）：** `run_phase4e_campaign`（`--phase4e`）、`WaypointSegment`、`target_pcs` Concolic Z3 v2、`verify_nes_with_mesen2`、`6/8` NES 原型、`8/8` Celeste、`4/4` 真实 ROM `10/10` 冷验证、`99/99` 测试与 `72` 文件 `mypy --strict`。
+- [x] **`v0.8.0` — 阶段 4E（闭环发现直通 `AutoResearch`、航点分段、`Mesen2` 接口、`8/8` 榜单与开源 CI 加固）：** `run_phase4e_campaign`（`--phase4e`）、`WaypointSegment`、`target_pcs` Concolic Z3 v2、`verify_nes_with_mesen2`、**`8/8` NES 原型**、**`8/8` Celeste**、`4/4` 真实 ROM `10/10` 冷验证、`99/99` 测试与 `72` 文件 `mypy --strict`。
 - [ ] **`v1.0.0` — 多主机架构：** `ConsoleProfile` + **SNES / GB / GBA / Genesis**。
 
 详细计划：[`docs/ROADMAP.md`](docs/ROADMAP.md) · [`docs/HANDOFF.md`](docs/HANDOFF.md)。
@@ -121,10 +123,11 @@ pip install -e .
 pip install -e ".[analysis,dev]"   # 可选：z3-solver, r2pipe, capstone, mypy
 ```
 
-### 2. 编译本地 Chimera *(用于 NES 实机仿真)*
+### 2. 编译本地 Chimera 与可选原生核心 *(用于 NES 实机仿真)*
 
 ```bash
-./scripts/setup_chimera.sh
+./scripts/setup_chimera.sh         # Chimera 无头校验器（第 0 帧 10/10 冷验证）
+./scripts/build_quickernes.sh      # 可选：进程内 libquickerNES（>250k emu-fps）
 ```
 
 ### 3. 注册 `retrotas-mcp`

@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from benchmarks.nes_glitch_roms import build_clip_bounds_rom
-from retrotas.adapters.chimera_client import ChimeraAdapter
+from retrotas.adapters.chimera_client import ChimeraAdapter, chimera_available
 from retrotas.analysis.ram_tracker import (
     NesRamMap,
     _infer_room_addrs,
@@ -121,6 +121,7 @@ class Phase4dP4CalibrationTests(unittest.TestCase):
         )
         self.assertTrue(any(e.kind in {"velocity_or_coord_jump", "coord_wrap_or_teleport"} for e in evs_45))
 
+    @unittest.skipUnless(chimera_available(), "Chimera runner/core missing in .build/local/")
     def test_hunt_nes_flaws_precomputed_flaws_skips_topk_miss(self) -> None:
         with TemporaryDirectory() as tmp:
             rom = Path(tmp) / "clip.nes"
@@ -185,6 +186,7 @@ class Phase4dP4CalibrationTests(unittest.TestCase):
                 ckpt.close()
                 ad.close()
 
+    @unittest.skipUnless(chimera_available(), "Chimera runner/core missing in .build/local/")
     def test_controller_api_1f_oam_flicker_does_not_false_reset(self) -> None:
         with TemporaryDirectory() as tmp:
             rom = Path(tmp) / "clip.nes"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import os
 from pathlib import Path
 import stat
@@ -32,6 +33,8 @@ from retrotas.fuzz.autopilot import (
 )
 from retrotas.verify.mesen_cross_check import mesen_available, verify_nes_with_mesen2
 from retrotas.verify.verifier import verify_chimera_cold
+
+HAS_Z3 = importlib.util.find_spec("z3") is not None
 
 
 class Phase4eChainingAndMesenTests(unittest.TestCase):
@@ -151,7 +154,7 @@ class Phase4eChainingAndMesenTests(unittest.TestCase):
             finally:
                 ad.close()
 
-    @unittest.skipUnless(chimera_available(), "Chimera runner/core missing in .build/local/")
+    @unittest.skipUnless(chimera_available() and HAS_Z3, "Chimera runner/core and z3-solver required")
     def test_concolic_target_pcs_solves_jmp_indirect_page_wrap_10x(self) -> None:
         with TemporaryDirectory() as tmp:
             rom = Path(tmp) / "jmp_wrap.nes"

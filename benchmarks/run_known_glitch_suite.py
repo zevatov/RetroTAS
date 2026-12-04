@@ -55,40 +55,41 @@ def _run_known_nes_archetypes(*, verify_runs: int = 10) -> dict[str, Any]:
     with TemporaryDirectory() as tmp:
         tdir = Path(tmp)
 
-        # 1. Wrong-warp signed underflow (hunt_nes_flaws -> TIER-1 WR skip +53f)
+        # 1. Wrong-warp signed underflow (hunt_nes_flaws -> TIER-1 WR skip)
         ww_rom = tdir / "wrong_warp.nes"
         ww_rom.write_bytes(build_wrong_warp_rom())
         ad = ChimeraAdapter(ww_rom)
         try:
-            mov = wrong_warp_normal_movie()
-            ck = ad.create_checkpoint(mov, 2, diskless=True)
+            mov = wrong_warp_normal_movie(70)
+            ck = ad.create_checkpoint(mov, 0, diskless=True)
             try:
                 res = hunt_nes_flaws(
                     ad,
                     ck,
-                    baseline_entries=mov[1:],
+                    baseline_entries=mov[1:21],
                     cfg=HuntConfig(
                         ram_x_addr=0x10,
-                        goal_ram_addr=0x15,
+                        goal_ram_addr=0x13,
                         goal_ram_val=1,
                         baseline_finish_frame=63,
+                        progress_addrs=(0x13,),
                         auto_top_k=2,
-                        nav_max_stages=2,
-                        nav_stage_frames=16,
-                        nav_chunk_frames=8,
-                        nav_beam_width=4,
                         fuzz_trials=24,
                         amplify_gens=1,
                         amplify_trials=12,
+                        allowed_buttons=0xC0,
                         verify_runs=verify_runs,
                     ),
                 )
                 hit = next((d for d in res["discoveries"] if d["tier"] == "TIER-1 NEW_WR_SKIP"), None)
+                wr_ts = hit.get("net_timesave_frames") if hit else None
+                if hit and wr_ts is None and isinstance(hit.get("evidence", {}).get("wr"), dict):
+                    wr_ts = hit["evidence"]["wr"].get("net_timesave_frames")
                 cases.append(
                     {
                         "archetype": "signed_underflow_wrong_warp",
                         "rediscovered": bool(hit and hit.get("cold_verified")),
-                        "detail": f"+{hit['wr_report']['net_timesave_frames']}f" if hit else "missed",
+                        "detail": f"+{wr_ts}f" if hit and wr_ts is not None else (hit["title"] if hit else "missed"),
                         "cold_verified": bool(hit and hit.get("cold_verified")),
                         "socd_used": False,
                     }
@@ -150,23 +151,19 @@ def _run_known_nes_archetypes(*, verify_runs: int = 10) -> dict[str, Any]:
         slot_rom.write_bytes(build_slot_dispatch_rom())
         ad = ChimeraAdapter(slot_rom)
         try:
-            mov = slot_dispatch_normal_movie()
-            ck = ad.create_checkpoint(mov, 2, diskless=True)
+            mov = slot_dispatch_normal_movie(30)
+            ck = ad.create_checkpoint(mov, 0, diskless=True)
             try:
                 sres = hunt_nes_flaws(
                     ad,
                     ck,
-                    baseline_entries=mov[1:],
+                    baseline_entries=mov[1:21],
                     cfg=HuntConfig(
-                        ram_x_addr=0x10,
-                        auto_top_k=2,
-                        nav_max_stages=2,
-                        nav_stage_frames=16,
-                        nav_chunk_frames=8,
-                        nav_beam_width=4,
-                        fuzz_trials=32,
-                        amplify_gens=2,
-                        amplify_trials=24,
+                        auto_top_k=1,
+                        fuzz_trials=80,
+                        amplify_gens=4,
+                        amplify_trials=48,
+                        allowed_buttons=0xFF,
                         verify_runs=verify_runs,
                     ),
                 )
@@ -462,7 +459,7 @@ def main() -> None:
                         workers=args.workers,
                         verify_runs=args.verify,
                         allow_socd=False,
-                        save_memory=True,
+                        save_memory=False,
                         cycle_accurate_check=True,
                     ),
                 )

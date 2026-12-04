@@ -113,32 +113,34 @@ Measured with [`benchmarks/run_known_glitch_suite.py`](../benchmarks/run_known_g
 ### Verification Gates (`v0.8.0`)
 
 - `mypy --strict retrotas timing_sweep.py benchmarks tests`: **Pass (`72` source files, `0` errors)**
-- `python3 -W error::ResourceWarning -m unittest discover -s tests -v`: **`99/99` passed (`59.873s`, `0` `ResourceWarning`)**, including [`tests/test_v4e_chaining_and_mesen.py`](../tests/test_v4e_chaining_and_mesen.py).
+- `python3 -W error::ResourceWarning -m unittest discover -s tests -v`: **`99/99` passed locally (`0` `ResourceWarning`)**, plus clean-clone CI simulation without `.build/` passes (`0` errors, `0` `ResourceWarning`, `Hygiene check` pass), covering [`tests/test_v4e_chaining_and_mesen.py`](../tests/test_v4e_chaining_and_mesen.py).
 - `bash demo/check.sh`: **Pass**.
 
-### Classic NES Glitch Archetypes (`6/8` = `75.0%`, `socd_used=False`)
+### Classic NES Glitch Archetypes (`8/8` = `100.0%`, `socd_used=False`)
 
 | Archetype | Rediscovered | Detail | Cold Proof |
 |---|---:|---|---|
+| `signed_underflow_wrong_warp` | `True` | `+50f` | `10/10` |
 | `uncapped_speed_wall_clip` | `True` | `concolic solved 12f` | `10/10` |
+| `oob_slot_zero_page_ace` | `True` | `Controlled ACE / Hijack (full_ace)` | `10/10` |
 | `autonomous_turnaround_pipe_clip` | `True` | `velocity_or_coord_jump (f23): Same-room X jumped 266->284 (delta=18 > limit=10)` | `10/10` |
 | `subpixel_fractional_wall_zip` | `True` | `rooms_seen=[[0], [1]], cells=4` | `10/10` |
 | `jmp_indirect_page_wrap_6502` | `True` | `branch=0xC04A->0xC04C` | `10/10` |
 | `pause_buffer_hazard_bypass` | `True` | `rooms_seen=[[0], [1]], cells=5` | `10/10` |
 | `dpcm_dma_controller_hazard_static` | `True` | `1 flagged (requires_cycle_accurate_emu=True)` | Static *(Mesen2 hook optional)* |
-| `signed_underflow_wrong_warp` | `False` | `missed` *(honest gap in closed-loop suite harness)* | `False` |
-| `oob_slot_zero_page_ace` | `False` | `missed` *(honest gap in closed-loop suite harness)* | `False` |
 
 ### Celeste Classic Key-Skips: **`8/8 (100.0%)`** (`10/10` cold)
 
-### Live Closed-Loop Homebrew Phase 4E Campaigns (`verify=10`, `socd_used=False`)
+### Live Closed-Loop Homebrew Phase 4E Campaigns (`verify=10`, `socd_used=False`, `save_memory=False` clean run)
 
-| ROM | Intro (`fb=False`) | `AutoPILOT` | Concolic v2 | `Go-Explore` Cells / Speed | Verified Anomalies | Local Shortcuts | `AutoResearch` Kept | Stitched `.fm2` | Cold / Mesen2 |
+| ROM | Intro (`fb=False`) | `AutoPILOT` | Concolic v2 | `Go-Explore` Cells / Speed | Verified Anomalies | Local Shortcuts | `AutoResearch` Kept *(vs AP baseline)* | Stitched `.fm2` | Cold / Mesen2 |
 |---|---|---|---|---|---|---:|---|---:|---|
-| **Böbl 1.1** | `144f` | `1,001f` (`bridged 2/4`) | `1` | `124` @ `182,039.3 fps` | `7` | `196` | `1/1` (`+12f`) | `1,134f` | `10/10` / `mesen2_not_installed` |
-| **Super Bat Puncher Demo** | `1,284f` | `2,132f` (`bridged 1/3`) | `2` | `890` @ `143,892.2 fps` | `2` | `1,303` | `1/2` (`+12f`) | `3,409f` | `10/10` / `mesen2_not_installed` |
-| **Miedow** | `133f` | `2,400f` (`bridged 4/5`) | `1` | `429` @ `162,162.9 fps` | `1` | `633` | `2/10` (`+78f`) | `2,456f` | `10/10` / `mesen2_not_installed` |
-| **Nova the Squirrel v1.0.6a** | `337f` | `1,551f` (`bridged 3/5`) | `1` | `780` @ `147,141.7 fps` | `12` | `430` | `2/3` (`+18f`) | `1,872f` | `10/10` / `mesen2_not_installed` |
+| **Böbl 1.1** | `144f` | `2,085f` (`bridged 4/7`) | `1` | `120` @ `187,431.5 fps` | `3` | `195` | `1/1` (`+1,120f` AP loop trim) | `1,110f` | `10/10` / `mesen2_not_installed` |
+| **Super Bat Puncher Demo** | `1,284f` | `2,132f` (`bridged 1/3`) | `2` | `949` @ `147,777.8 fps` | `2` | `1,403` | `1/2` (`+11f`) | `3,410f` | `10/10` / `mesen2_not_installed` |
+| **Miedow** | `133f` | `2,400f` (`bridged 4/5`) | `1` | `488` @ `159,831.9 fps` | `2` | `794` | `1/10` (`+162f`) | `2,372f` | `10/10` / `mesen2_not_installed` |
+| **Nova the Squirrel v1.0.6a** | `337f` | `2,400f` (`bridged 5/7`) | `2` | `856` @ `145,762.9 fps` | `12` | `416` | `1/3` (`+71f`) | `2,667f` | `10/10` / `mesen2_not_installed` |
+
+*(Honest note: `AutoResearch` gains above optimize against each ROM's own blind `AutoPILOT` trajectory — e.g., trimming a 1,120f navigation loop in Böbl — rather than beating human WR TAS records. Also, on ROMs where `room_addrs=[]` such as Nova/Böbl, a portion of long-horizon `Go-Explore` `verified_anomalies` reflects unmapped screen scrolls/respawns and is scheduled for frame-level `CIRAM` filtering in `v0.8.x`.)*
 
 ### Blind 9-ROM NES Regression (`v0.8.0` -> `results/blind-9rom-v4e/cross_game_summary.json`)
 
