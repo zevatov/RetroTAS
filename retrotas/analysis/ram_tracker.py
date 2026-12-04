@@ -1341,9 +1341,8 @@ def _infer_room_addrs(
     raw_points: set[int] = set()
     if scene_transitions is not None:
         raw_points |= {f for f in scene_transitions if 1 <= f < n}
-        # Only consult raw coord wraps when explicit CIRAM/scene transitions were actually seen,
-        # or when native CIRAM transition checking wasn't provided (`transition_windows is None and scene_transitions is None`).
-        if transition_windows is None and raw_points:
+        # Include genuine mid-screen coord warps/teleports (>=72px sustained jumps) when explicit CIRAM windows aren't provided.
+        if transition_windows is None:
             raw_points |= coord_wrap_frames
     else:
         raw_points |= coord_wrap_frames
@@ -1490,10 +1489,10 @@ def _infer_room_addrs(
     scored.sort(key=lambda item: (-item[0], -item[1], item[2]))
     if not scored:
         return ()
-    # If there are >= 2 real room transitions and at least one address tracks >= 2 transitions cleanly,
-    # exclude 1-shot area/tutorial flags (cluster_shifts == 1) so init wipes don't ride alongside room IDs.
+    # If explicit CIRAM windows have >= 2 real room transitions and an address tracks >= 2 cleanly,
+    # exclude 1-shot area/tutorial flags (`cluster_shifts == 1`) while preserving coord-wrap secondary goal/room bytes.
     max_shifts = max(cs for _, cs, _ in scored)
-    if len(tr_windows) >= 2 and max_shifts >= 2:
+    if transition_windows and len(tr_windows) >= 2 and max_shifts >= 2:
         filtered = [(sc, cs, a) for sc, cs, a in scored if cs >= 2]
         if filtered:
             scored = filtered
