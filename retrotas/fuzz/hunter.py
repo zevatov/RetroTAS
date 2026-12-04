@@ -407,13 +407,14 @@ def hunt_nes_flaws(
                 flip_res = solve_concolic_branch_flip(
                     adapter,
                     work_ckpt,
-                    seed_entries=seed_local_seq[: max(2, min(6, len(seed_local_seq)))],
+                    seed_entries=seed_local_seq[: max(4, min(10, len(seed_local_seq)))],
                     target_pc=flaw.pc,
                     controller_addr=c_ctrl,
                     allowed_buttons=hcfg.allowed_buttons,
                     allow_socd=hcfg.allow_socd,
                     verify_runs=0,
-                    max_candidates=4,
+                    max_candidates=6,
+                    max_frames=10,
                 )
                 if flip_res.solved and flip_res.candidate_entries:
                     ce = list(flip_res.candidate_entries)
@@ -435,7 +436,7 @@ def hunt_nes_flaws(
                         target_val=con_target_val,
                         controller_addr=c_ctrl,
                         min_frames=2,
-                        max_frames=min(8, len(seed_local_seq)),
+                        max_frames=min(10, len(seed_local_seq)),
                         allowed_buttons=hcfg.allowed_buttons,
                         allow_socd=hcfg.allow_socd,
                         verify_runs=0,
@@ -2004,6 +2005,8 @@ def _assault_wall_barriers(
     earlier_rooms: set[tuple[int, ...]],
     cfg: AutonomousHuntConfig,
     rng: random.Random,
+    *,
+    target_pcs: Sequence[int] = (),
 ) -> list[DiscoveryReport]:
     """Attack physically proven blocking walls using speedrunner clip/zip/turnaround/crouch maneuvers."""
     if not barriers or ram_map.player_x_addr is None:
@@ -2049,17 +2052,19 @@ def _assault_wall_barriers(
         try:
             seed_win = [prefix[-1] if prefix else hold_dir] * 22
             trials: list[tuple[int, str, list[str]]] = []
-            # Try Concolic Z3 v2 branch flip directly at the wall-contact checkpoint before heuristics
+            # Try Concolic Z3 v2.5 multi-frame branch flip directly at the wall-contact checkpoint before heuristics
             try:
                 wflip = solve_concolic_branch_flip(
                     adapter,
                     wckpt,
                     seed_entries=[hold_dir] * 4,
+                    target_pcs=target_pcs,
                     controller_addr=ram_map.controller_addr,
                     allowed_buttons=cfg.allowed_buttons,
                     allow_socd=cfg.allow_socd,
                     verify_runs=0,
-                    max_candidates=4,
+                    max_candidates=6,
+                    max_frames=10,
                 )
                 if wflip.solved and wflip.candidate_entries:
                     pad_tail = [hold_dir] * max(8, 30 - len(wflip.candidate_entries))
@@ -2252,6 +2257,17 @@ def hunt_autonomous_nes(
                     ]
                     for wb, _ in new_barriers:
                         tested_walls.add((wb.direction, wb.wall_x // 8))
+                    wall_target_pcs = tuple(
+                        fl.pc
+                        for fl in all_flaws
+                        if fl.kind
+                        in (
+                            "subpixel_zipping_candidate",
+                            "unclamped_coord_or_speed_math",
+                            "gate_flag_bypass",
+                            "signed_unsigned_branch_confusion",
+                        )
+                    )[:12]
                     wall_discs = _assault_wall_barriers(
                         adapter,
                         anc_ckpt,
@@ -2263,6 +2279,7 @@ def hunt_autonomous_nes(
                         seen_rooms,
                         acfg,
                         rng,
+                        target_pcs=wall_target_pcs,
                     )
                     all_discoveries.extend(wall_discs)
                     # Feed successful wall-bypass trajectories back into frontier so later waves explore past broken walls.

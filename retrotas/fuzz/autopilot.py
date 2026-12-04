@@ -2135,6 +2135,7 @@ def run_phase4e_campaign(
 
         concolic_flips: list[dict[str, Any]] = []
         concolic_macros: list[list[str]] = []
+        seen_macro_tuples: set[tuple[str, ...]] = set()
         anchor_pts: list[tuple[str, Checkpoint]] = [("gameplay_start", ckpt0)]
         if seeds:
             anchor_pts.append(("frontier_mid", seeds[len(seeds) // 2]))
@@ -2143,17 +2144,21 @@ def run_phase4e_campaign(
                 cres = solve_concolic_branch_flip(
                     adapter,
                     anc,
-                    seed_entries=["|........|", "|........|"],
+                    seed_entries=["|........|"] * 4,
                     target_pcs=target_pcs,
                     controller_addr=ram_map.controller_addr,
                     allowed_buttons=ccfg.allowed_buttons,
                     allow_socd=ccfg.allow_socd,
                     verify_runs=min(ccfg.verify_runs, 10),
-                    max_candidates=6,
+                    max_candidates=8,
+                    max_frames=10,
                 )
                 if cres.solved and cres.candidate_entries and (ccfg.allow_socd or not cres.socd_used):
-                    pad_tail = cres.candidate_entries + ["|.......R|"] * max(0, 16 - len(cres.candidate_entries))
-                    concolic_macros.append(pad_tail[:24])
+                    mt = tuple(cres.candidate_entries)
+                    if mt not in seen_macro_tuples:
+                        seen_macro_tuples.add(mt)
+                        pad_tail = cres.candidate_entries + ["|.......R|"] * max(0, 16 - len(cres.candidate_entries))
+                        concolic_macros.append(pad_tail[:24])
                 concolic_flips.append(
                     {
                         "anchor": tag,
@@ -2162,13 +2167,60 @@ def run_phase4e_campaign(
                         "branch_pc": f"0x{cres.branch_pc:04X}" if cres.branch_pc is not None else None,
                         "alt_pc": f"0x{cres.alt_pc:04X}" if cres.alt_pc is not None else None,
                         "target_pc": f"0x{cres.target_pc:04X}" if cres.target_pc is not None else None,
+                        "horizon_frames": cres.horizon_frames,
+                        "taint_branches_seen": cres.taint_branches_seen,
                         "branch_flipped_in_emu": cres.branch_flipped_in_emu,
+                        "target_reached_in_emu": cres.target_reached_in_emu,
                         "cold_verified": cres.cold_verified,
                         "socd_used": cres.socd_used,
                     }
                 )
             except Exception as exc:
                 concolic_flips.append({"anchor": tag, "solved": False, "error": f"{type(exc).__name__}: {exc}"})
+
+        # Escalate up to 1 additional distinct physics/gate flaw PC directly into multi-frame macros
+        for extra_fl in static_flaws[:6]:
+            if len(concolic_macros) >= 4:
+                break
+            if extra_fl.kind not in ("subpixel_zipping_candidate", "unclamped_coord_or_speed_math", "gate_flag_bypass"):
+                continue
+            try:
+                ex_res = solve_concolic_branch_flip(
+                    adapter,
+                    ckpt0,
+                    seed_entries=["|........|"] * 4,
+                    target_pc=extra_fl.pc,
+                    controller_addr=ram_map.controller_addr,
+                    allowed_buttons=ccfg.allowed_buttons,
+                    allow_socd=ccfg.allow_socd,
+                    verify_runs=0,
+                    max_candidates=6,
+                    max_frames=8,
+                )
+                if ex_res.solved and ex_res.candidate_entries and (ccfg.allow_socd or not ex_res.socd_used):
+                    mt = tuple(ex_res.candidate_entries)
+                    if mt not in seen_macro_tuples:
+                        seen_macro_tuples.add(mt)
+                        pad_tail = ex_res.candidate_entries + ["|.......R|"] * max(0, 16 - len(ex_res.candidate_entries))
+                        concolic_macros.append(pad_tail[:24])
+                        concolic_flips.append(
+                            {
+                                "anchor": f"static_flaw_{extra_fl.flaw_id}",
+                                "anchor_frame": ckpt0.frame,
+                                "solved": ex_res.solved,
+                                "branch_pc": f"0x{ex_res.branch_pc:04X}" if ex_res.branch_pc is not None else None,
+                                "alt_pc": f"0x{ex_res.alt_pc:04X}" if ex_res.alt_pc is not None else None,
+                                "target_pc": f"0x{ex_res.target_pc:04X}" if ex_res.target_pc is not None else None,
+                                "horizon_frames": ex_res.horizon_frames,
+                                "taint_branches_seen": ex_res.taint_branches_seen,
+                                "branch_flipped_in_emu": ex_res.branch_flipped_in_emu,
+                                "target_reached_in_emu": ex_res.target_reached_in_emu,
+                                "cold_verified": ex_res.cold_verified,
+                                "socd_used": ex_res.socd_used,
+                            }
+                        )
+            except Exception:
+                pass
 
         ge_res = run_go_explore_nes(
             adapter,
@@ -2188,6 +2240,7 @@ def run_phase4e_campaign(
                 concolic_budget=3,
                 track_pc_novelty=True,
                 wall_barriers=tuple(all_barriers),
+                target_pcs=tuple(target_pcs[:12]),
                 seed=ccfg.seed,
             ),
             seed_checkpoints=seeds,

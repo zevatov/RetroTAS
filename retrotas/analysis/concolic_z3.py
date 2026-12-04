@@ -848,6 +848,18 @@ def _split_frames_steps(steps: list[FrameTraceStepRecord]) -> list[list[FrameTra
     return [_compress_trace_spinwaits(frames[k]) for k in sorted(frames)]
 
 
+def _z3_and(z3_mod: Any, a: Any, b: Any) -> Any:
+    if isinstance(a, bool):
+        return b if a else z3_mod.BoolVal(False)
+    if isinstance(b, bool):
+        return a if b else z3_mod.BoolVal(False)
+    if z3_mod.is_true(a):
+        return b
+    if z3_mod.is_true(b):
+        return a
+    return z3_mod.And(a, b)
+
+
 def _explore_alt_branch_dag(
     vm: _Sym6502Machine,
     start_pc: int,
@@ -855,6 +867,7 @@ def _explore_alt_branch_dag(
     *,
     max_insns: int = 56,
     max_jsr_depth: int = 4,
+    dag_branches: list[tuple[int, str, int, Any, int, int]] | None = None,
 ) -> tuple[list[tuple[int, Any, _Sym6502Machine]], list[tuple[Any, _Sym6502Machine]]]:
     """Symbolically execute the untaken side-branch until each sub-path reconverges onto `backbone_pcs_after` or exits."""
     z3 = vm.z3
@@ -931,8 +944,15 @@ def _explore_alt_branch_dag(
             if isinstance(cond, bool):
                 _enqueue_or_merge(t_pc if cond else f_pc, rc, st, rstack)
             else:
-                _enqueue_or_merge(t_pc, z3.And(rc, cond), st.clone(), rstack)
-                _enqueue_or_merge(f_pc, z3.And(rc, z3.Not(cond)), st.clone(), rstack)
+                t_cond = _z3_and(z3, rc, cond)
+                f_cond = _z3_and(z3, rc, z3.Not(cond))
+                if dag_branches is not None and len(dag_branches) < 24:
+                    if t_pc not in backbone_pcs_after:
+                        dag_branches.append((pc, mnem, t_pc, t_cond, t_pc, f_pc))
+                    if f_pc not in backbone_pcs_after:
+                        dag_branches.append((pc, mnem, f_pc, f_cond, t_pc, f_pc))
+                _enqueue_or_merge(t_pc, t_cond, st.clone(), rstack)
+                _enqueue_or_merge(f_pc, f_cond, st.clone(), rstack)
             continue
 
         st.step_insn(pc, mnem, mode, b1, b2)
@@ -971,8 +991,11 @@ def _run_frame_hybrid_trace(
     """
     z3 = vm.z3
     vm.pad_expr = pad_expr
+    vm.p1_shift = 0
     branch_records: list[tuple[int, int, str, int, Any, list[Any], int, int]] = []
-    path_conds: list[Any] = []
+    seen_dag_keys: set[tuple[int, int]] = set()
+    active_guards: dict[int, Any] = {}
+    relax_at: dict[int, list[tuple[int, Any | None]]] = {}
     scheduled_merges: dict[int, list[tuple[Any, _Sym6502Machine]]] = {}
     forks_used = 0
     end_exits: list[tuple[Any, _Sym6502Machine]] = []
@@ -984,6 +1007,12 @@ def _run_frame_hybrid_trace(
                 merged = st_alt.clone()
                 merged.merge(c_alt, vm)
                 vm = merged
+        if idx in relax_at:
+            for src_i, relaxed_c in relax_at.pop(idx):
+                if relaxed_c is None:
+                    active_guards.pop(src_i, None)
+                else:
+                    active_guards[src_i] = relaxed_c
 
         mnem, mode = _OPCODES.get(step.raw_op, (".BYTE", "imp"))
         b1, b2 = step.raw_b1, step.raw_b2
@@ -999,22 +1028,58 @@ def _run_frame_hybrid_trace(
             if not isinstance(cond, bool) and _is_sym(z3, cond):
                 cond_taken = cond
                 cond_flip = z3.Not(cond_taken) if taken_in_trace else cond_taken
+                trace_cond = cond_taken if taken_in_trace else z3.Not(cond_taken)
+                pconds_snap = list(active_guards.values())
                 branch_records.append(
-                    (idx, step.pc, mnem, alt_pc, cond_flip, list(path_conds), target_pc, fall_pc)
+                    (idx, step.pc, mnem, alt_pc, cond_flip, pconds_snap, target_pc, fall_pc)
                 )
+                reconv_list: list[tuple[int, Any, _Sym6502Machine]] = []
                 if explore_alt_sides and forks_used < max_forks and step.joypad_read_ordinal == 0:
                     forks_used += 1
                     after_map: dict[int, int] = {}
-                    for k in range(idx + 1, min(n, idx + 96)):
+                    for k in range(idx + 1, min(n, idx + 384)):
                         after_map.setdefault(frame_steps[k].pc, k)
-                    reconv_list, alt_exits = _explore_alt_branch_dag(vm, alt_pc, after_map)
+                    sub_dag_branches: list[tuple[int, str, int, Any, int, int]] = []
+                    reconv_list, alt_exits = _explore_alt_branch_dag(
+                        vm,
+                        alt_pc,
+                        after_map,
+                        dag_branches=sub_dag_branches,
+                    )
+                    for d_pc, d_mnem, d_alt, d_sub_c, d_tgt, d_fall in sub_dag_branches:
+                        if (d_pc, d_alt) not in seen_dag_keys:
+                            seen_dag_keys.add((d_pc, d_alt))
+                            branch_records.append(
+                                (
+                                    idx,
+                                    d_pc,
+                                    d_mnem,
+                                    d_alt,
+                                    _z3_and(z3, cond_flip, d_sub_c),
+                                    pconds_snap,
+                                    d_tgt,
+                                    d_fall,
+                                )
+                            )
                     for m_idx, rc_sub, alt_st in reconv_list:
-                        full_c = cond_flip if (isinstance(rc_sub, bool) and rc_sub) else z3.And(cond_flip, rc_sub)
+                        full_c = cond_flip if (isinstance(rc_sub, bool) and rc_sub) else _z3_and(z3, cond_flip, rc_sub)
                         scheduled_merges.setdefault(m_idx, []).append((full_c, alt_st))
                     for rc_e, alt_st in alt_exits:
-                        full_c = cond_flip if (isinstance(rc_e, bool) and rc_e) else z3.And(cond_flip, rc_e)
+                        full_c = cond_flip if (isinstance(rc_e, bool) and rc_e) else _z3_and(z3, cond_flip, rc_e)
                         end_exits.append((full_c, alt_st))
-                path_conds.append(cond_taken if taken_in_trace else z3.Not(cond_taken))
+                if reconv_list:
+                    m_first = min(m for m, _, _ in reconv_list)
+                    has_trivial = any((isinstance(rs, bool) and rs) or z3.is_true(rs) for _, rs, _ in reconv_list)
+                    active_guards[idx] = trace_cond
+                    if has_trivial:
+                        relax_at.setdefault(m_first, []).append((idx, None))
+                    else:
+                        rc_any = z3.Or(*(rs for _, rs, _ in reconv_list))
+                        relax_at.setdefault(m_first, []).append(
+                            (idx, z3.Or(trace_cond, _z3_and(z3, cond_flip, rc_any)))
+                        )
+                else:
+                    active_guards[idx] = trace_cond
             continue
 
         vm.step_insn(
@@ -1708,6 +1773,217 @@ def extract_taint_branches_from_trace(
     return out
 
 
+def _select_mainloop_slice(frames_steps: list[list[FrameTraceStepRecord]]) -> list[FrameTraceStepRecord]:
+    """Select the cleanest complete gameplay frame trace slice (with $4016 polling) for multi-frame unrolling."""
+    with_polls = [fs for fs in frames_steps if any(s.joypad_read_ordinal > 0 for s in fs)]
+    pool = with_polls if with_polls else frames_steps
+    if not pool:
+        return []
+    if len(pool) >= 2 and len(pool[-1]) < len(pool[-2]) // 2:
+        pool = pool[:-1]
+    return max(pool, key=len)
+
+
+def _solve_branch_candidates(
+    adapter: ChimeraAdapter,
+    checkpoint: Checkpoint,
+    *,
+    z3: Any,
+    pad_vars: list[Any],
+    candidates: list[tuple[int, int, str, int, Any, list[Any], int, int, tuple[int, ...], int]],
+    target_set: set[int],
+    target_pc: int | None,
+    allowed_buttons: int,
+    allow_socd: bool,
+    verify_runs: int,
+    max_candidates: int,
+    min_frames: int,
+    require_target_hit: bool,
+    seen_solved_pairs: set[tuple[int, int, int]],
+) -> tuple[ConcolicBranchFlipResult | None, ConcolicBranchFlipResult | None]:
+    """Rank, Z3-solve (preferring pause-free inputs), and live/cold-verify candidate branch flips."""
+    if min_frames <= 1 and not seen_solved_pairs:
+        indexed = sorted(
+            enumerate(candidates),
+            key=lambda it: (
+                -it[1][0],
+                it[1][9],
+                -len(it[1][8]),
+            ),
+        )
+    else:
+        indexed = sorted(
+            enumerate(candidates),
+            key=lambda it: (
+                0 if it[1][9] + 1 >= min_frames else 1,
+                -it[1][0],
+                -it[1][9],
+                -len(it[1][8]),
+            ),
+        )
+
+    if target_set:
+        matching = [it for it in indexed if it[1][0] > 0]
+        others = [it for it in indexed if it[1][0] <= 0]
+        ordered = matching + (others[:3] if not require_target_hit else others[:2])
+    else:
+        ordered = indexed
+
+    # Skip already-evaluated `(b_pc, alt_pc, frame_idx)` triples before picking `max_candidates` fresh ones
+    deduped: list[tuple[int, int, str, int, Any, list[Any], int, int, tuple[int, ...], int]] = []
+    seen_pc_pairs: set[tuple[int, int]] = set()
+    for _, cand in ordered:
+        if (cand[1], cand[3], cand[9]) in seen_solved_pairs:
+            continue
+        key = (cand[1], cand[3])
+        if key in seen_pc_pairs:
+            continue
+        seen_pc_pairs.add(key)
+        deduped.append(cand)
+        if len(deduped) >= max_candidates:
+            break
+
+    header = [l for l in checkpoint.movie_prefix if not l.startswith("|")]
+    body = [l for l in checkpoint.movie_prefix if l.startswith("|")]
+    n_taint = len(candidates)
+    best_fallback: ConcolicBranchFlipResult | None = None
+
+    for prio, b_pc, mnem, alt_pc, cond_flip, pconds, _tgt, _fall, _reach, frame_idx in deduped:
+        sol_key = (b_pc, alt_pc, frame_idx)
+        if sol_key in seen_solved_pairs:
+            continue
+        seen_solved_pairs.add(sol_key)
+        h_slice = max(min_frames, frame_idx + 1)
+        if h_slice > len(pad_vars):
+            h_slice = len(pad_vars)
+        pv_slice = pad_vars[:h_slice]
+
+        solver = z3.Solver()
+        solver.set("timeout", 1500)
+        for pv in pv_slice:
+            if allowed_buttons != 0xFF:
+                solver.add((pv & (~allowed_buttons & 0xFF)) == 0)
+            if not allow_socd:
+                solver.add((pv & 0xC0) != 0xC0)
+                solver.add((pv & 0x30) != 0x30)
+        for pc_cond in pconds:
+            solver.add(pc_cond)
+        solver.add(cond_flip)
+
+        # Prefer pause-free inputs (Start=0x08, Select=0x04 off) unless branch specifically needs Start/Select
+        attempts_no_pause = (allowed_buttons & 0xF3) != 0
+        solved_model: Any | None = None
+        if attempts_no_pause:
+            solver.push()
+            for pv in pv_slice:
+                solver.add((pv & 0x0C) == 0)
+            if solver.check() == z3.sat:
+                solved_model = solver.model()
+            else:
+                solver.pop()
+                if solver.check() == z3.sat:
+                    solved_model = solver.model()
+        elif solver.check() == z3.sat:
+            solved_model = solver.model()
+
+        if solved_model is None:
+            continue
+
+        z3_dict, entries, socd_used = _eval_pad_vars_to_entries(
+            z3,
+            solved_model,
+            pv_slice,
+            wire_order=True,
+            allow_socd=allow_socd,
+        )
+        bmap, _, end_pc, _ = adapter.run_pc_probe(checkpoint, entries)
+        flipped_in_emu = pc_bitmap_has(bmap, alt_pc) or end_pc == alt_pc
+        matched_target = next(
+            (tp for tp in target_set if pc_bitmap_has(bmap, tp) or end_pc == tp),
+            None,
+        )
+        reached_target = (matched_target is not None) if target_set else flipped_in_emu
+        if not flipped_in_emu and not (target_set and reached_target):
+            # If pause-free failed live verification, retry once without pause restriction
+            if attempts_no_pause:
+                try:
+                    solver.pop()
+                    if solver.check() == z3.sat:
+                        m2 = solver.model()
+                        z2, e2, s2 = _eval_pad_vars_to_entries(
+                            z3, m2, pv_slice, wire_order=True, allow_socd=allow_socd
+                        )
+                        b2, _, ep2, _ = adapter.run_pc_probe(checkpoint, e2)
+                        f2 = pc_bitmap_has(b2, alt_pc) or ep2 == alt_pc
+                        mt2 = next((tp for tp in target_set if pc_bitmap_has(b2, tp) or ep2 == tp), None)
+                        rt2 = (mt2 is not None) if target_set else f2
+                        if f2 or (target_set and rt2):
+                            z3_dict, entries, socd_used = z2, e2, s2
+                            flipped_in_emu, matched_target, reached_target = f2, mt2, rt2
+                        else:
+                            continue
+                    else:
+                        continue
+                except Exception:
+                    continue
+            else:
+                continue
+
+        if target_set and not reached_target and require_target_hit:
+            if best_fallback is None:
+                best_fallback = ConcolicBranchFlipResult(
+                    solved=True,
+                    branch_pc=b_pc,
+                    alt_pc=alt_pc,
+                    target_pc=target_pc,
+                    mnemonic=mnem,
+                    horizon_frames=len(entries),
+                    candidate_entries=entries,
+                    socd_used=socd_used,
+                    z3_model=z3_dict,
+                    branch_flipped_in_emu=flipped_in_emu,
+                    target_reached_in_emu=False,
+                    taint_branches_seen=n_taint,
+                    notes=[f"Intermediate flip {mnem} @ ${b_pc:04X} -> ${alt_pc:04X} in {len(entries)}f"],
+                )
+            continue
+
+        eff_target = matched_target if matched_target is not None else target_pc
+        cold_ok: bool | None = None
+        cold_det = ""
+        if verify_runs > 0:
+            doms, _, _ = adapter.read_domains_at(checkpoint, entries, domains=("RAM",))
+            exp_ram = doms.get("RAM", b"")
+            v = adapter.cold_replay_verify(header + body + entries, expected_ram=exp_ram or None, runs=verify_runs)
+            cold_ok = v.passed
+            cold_det = v.detail
+
+        return (
+            ConcolicBranchFlipResult(
+                solved=True,
+                branch_pc=b_pc,
+                alt_pc=alt_pc,
+                target_pc=eff_target,
+                mnemonic=mnem,
+                horizon_frames=len(entries),
+                candidate_entries=entries,
+                socd_used=socd_used,
+                z3_model=z3_dict,
+                branch_flipped_in_emu=flipped_in_emu,
+                target_reached_in_emu=reached_target,
+                taint_branches_seen=n_taint,
+                cold_verified=cold_ok,
+                cold_detail=cold_det,
+                notes=[
+                    f"Flipped {mnem} @ ${b_pc:04X} -> ${alt_pc:04X} in {len(entries)}f ({cold_det or 'live verified'})"
+                ],
+            ),
+            best_fallback,
+        )
+
+    return None, best_fallback
+
+
 def solve_concolic_branch_flip(
     adapter: ChimeraAdapter,
     checkpoint: Checkpoint,
@@ -1720,8 +1996,11 @@ def solve_concolic_branch_flip(
     allow_socd: bool = False,
     verify_runs: int = 10,
     max_candidates: int = 8,
+    min_frames: int = 1,
+    max_frames: int = 12,
+    unroll_schedule: Sequence[int] = (4, 6, 8, 12),
 ) -> ConcolicBranchFlipResult:
-    """Invert a controller-tainted conditional branch from a live trace (toward `target_pc` / `target_pcs` or untaken path)."""
+    """Invert controller-tainted conditional branches with Concolic Z3 v2.5 (`K=4..12` main-loop unrolling)."""
     target_set: set[int] = {int(p) for p in target_pcs}
     if target_pc is not None:
         target_set.add(int(target_pc))
@@ -1740,7 +2019,8 @@ def solve_concolic_branch_flip(
             notes=["z3-solver not installed"],
         )
 
-    seed = list(seed_entries) if seed_entries else ["|........|"]
+    eff_max = max(max(1, min_frames), min(12, max_frames))
+    seed = list(seed_entries) if seed_entries else ["|........|", "|........|"]
     capture = adapter.capture_frame_trace(checkpoint, seed, max_steps=160000)
     if capture is None or not capture.steps:
         return ConcolicBranchFlipResult(
@@ -1757,131 +2037,154 @@ def solve_concolic_branch_flip(
         )
 
     frames_steps = _split_frames_steps(capture.steps)
-    horizon = max(1, min(len(frames_steps), len(seed), 8))
-    frames_steps = frames_steps[:horizon]
-    rom_view = _RomBusView(checkpoint.prg_rom, mapper_id=checkpoint.mapper_id, steps=capture.steps)
-    pad_vars = [z3.BitVec(f"pad_{t}", 8) for t in range(horizon)]
-
-    vm = _Sym6502Machine(
-        z3,
-        init_ram=capture.init_ram,
-        init_wram=capture.init_wram,
-        init_regs=capture.init_regs,
-        rom_view=rom_view,
-        controller_addr=controller_addr,
-    )
-    all_candidates: list[tuple[int, int, str, int, Any, list[Any], int, int, tuple[int, ...]]] = []
-    # Keep track of symbolic trace frames (1..horizon)
-    frame_idx_per_rec: list[int] = []
-    for t, fsteps in enumerate(frames_steps):
-        vm, brecs = _run_frame_hybrid_trace(vm, fsteps, pad_expr=pad_vars[t], explore_alt_sides=False)
-        for s_idx, pc, mnem, alt_pc, cond_flip, pconds, tgt_pc, fall_pc in brecs:
-            # Skip $4016 polling loop DEX/BNE mechanics unless explicitly targeting a PC inside it
-            if fsteps[s_idx].joypad_read_ordinal > 0 and not target_set:
-                continue
-            reach = rom_view.reachable_pcs_from(alt_pc, max_insns=160)
-            prio = 0
-            if target_set:
-                if alt_pc in target_set:
-                    prio = 1000
-                elif any(tp in reach for tp in target_set):
-                    prio = 500
-                elif pc in target_set or any(abs(alt_pc - tp) <= 0x40 for tp in target_set):
-                    prio = 250
-                else:
-                    prio = -100  # still inspect if reachable after other transitions
-            else:
-                prio = min(len(reach), 32)
-            frame_idx_per_rec.append(t)
-            all_candidates.append((prio, pc, mnem, alt_pc, cond_flip, pconds, tgt_pc, fall_pc, reach))
-
-    # Order highest priority (direct target hits first), prefer deeper non-trivial flips
-    indexed = sorted(
-        enumerate(all_candidates),
-        key=lambda item: (-item[1][0], -frame_idx_per_rec[item[0]], -len(item[1][8])),
-    )
-    n_taint = len(all_candidates)
-    if target_set:
-        # Filter to matching reachable targets first, then keep top fallbacks if exact static reach missed
-        matching = [it for it in indexed if it[1][0] > 0]
-        if matching:
-            indexed = matching + [it for it in indexed if it[1][0] <= 0][:2]
-
-    header = [l for l in checkpoint.movie_prefix if not l.startswith("|")]
-    body = [l for l in checkpoint.movie_prefix if l.startswith("|")]
-
-    for _, (_prio, b_pc, mnem, alt_pc, cond_flip, pconds, _tgt, _fall, _reach) in indexed[:max_candidates]:
-        solver = z3.Solver()
-        solver.set("timeout", 1500)
-        for pv in pad_vars:
-            if allowed_buttons != 0xFF:
-                solver.add((pv & (~allowed_buttons & 0xFF)) == 0)
-            if not allow_socd:
-                solver.add((pv & 0xC0) != 0xC0)
-                solver.add((pv & 0x30) != 0x30)
-        for pc_cond in pconds:
-            solver.add(pc_cond)
-        solver.add(cond_flip)
-        if solver.check() != z3.sat:
-            continue
-
-        model = solver.model()
-        z3_dict, entries, socd_used = _eval_pad_vars_to_entries(
-            z3,
-            model,
-            pad_vars,
-            wire_order=True,
-            allow_socd=allow_socd,
-        )
-        bmap, _, end_pc, _ = adapter.run_pc_probe(checkpoint, entries)
-        flipped_in_emu = pc_bitmap_has(bmap, alt_pc) or end_pc == alt_pc
-        reached_target = (
-            pc_bitmap_has(bmap, target_pc) or end_pc == target_pc
-            if target_pc is not None
-            else flipped_in_emu
-        )
-        if not flipped_in_emu and not (target_pc is not None and reached_target):
-            continue
-
-        cold_ok: bool | None = None
-        cold_det = ""
-        if verify_runs > 0:
-            doms, _, _ = adapter.read_domains_at(checkpoint, entries, domains=("RAM",))
-            exp_ram = doms.get("RAM", b"")
-            v = adapter.cold_replay_verify(header + body + entries, expected_ram=exp_ram or None, runs=verify_runs)
-            cold_ok = v.passed
-            cold_det = v.detail
-
+    if not frames_steps:
         return ConcolicBranchFlipResult(
-            solved=True,
-            branch_pc=b_pc,
-            alt_pc=alt_pc,
+            solved=False,
+            branch_pc=None,
+            alt_pc=None,
             target_pc=target_pc,
-            mnemonic=mnem,
-            horizon_frames=len(entries),
-            candidate_entries=entries,
-            socd_used=socd_used,
-            z3_model=z3_dict,
-            branch_flipped_in_emu=flipped_in_emu,
-            target_reached_in_emu=reached_target,
-            taint_branches_seen=n_taint,
-            cold_verified=cold_ok,
-            cold_detail=cold_det,
-            notes=[
-                f"Flipped {mnem} @ ${b_pc:04X} -> ${alt_pc:04X} in {len(entries)}f ({cold_det or 'live verified'})"
-            ],
+            mnemonic="",
+            horizon_frames=0,
+            candidate_entries=[],
+            socd_used=False,
+            z3_model={},
+            notes=["No decoded frame steps in capture"],
         )
+
+    base_h = max(min_frames, min(len(frames_steps), len(seed), eff_max))
+    eval_horizons = sorted({k for k in (base_h, *unroll_schedule, eff_max) if min_frames <= k <= eff_max})
+    if not eval_horizons:
+        eval_horizons = [eff_max]
+
+    def _run_unroll_on_capture(
+        cap_obj: FrameTraceCapture,
+        *,
+        horizons: list[int],
+        max_k: int,
+    ) -> tuple[ConcolicBranchFlipResult | None, ConcolicBranchFlipResult | None, int, tuple[int | None, int | None, str]]:
+        fs_list = _split_frames_steps(cap_obj.steps)
+        if not fs_list:
+            return None, None, 0, (None, None, "")
+        l_slice = _select_mainloop_slice(fs_list)
+        rom_view = _RomBusView(checkpoint.prg_rom, mapper_id=checkpoint.mapper_id, steps=cap_obj.steps)
+        pad_vars = [z3.BitVec(f"pad_{t}", 8) for t in range(max_k)]
+        vm = _Sym6502Machine(
+            z3,
+            init_ram=cap_obj.init_ram,
+            init_wram=cap_obj.init_wram,
+            init_regs=cap_obj.init_regs,
+            rom_view=rom_view,
+            controller_addr=controller_addr,
+        )
+        all_candidates: list[tuple[int, int, str, int, Any, list[Any], int, int, tuple[int, ...], int]] = []
+        seen_pairs: set[tuple[int, int, int]] = set()
+        fallback_keep: ConcolicBranchFlipResult | None = None
+        h_set = set(horizons)
+
+        for t in range(max_k):
+            fsteps = fs_list[t] if t < len(fs_list) else l_slice
+            forks_cap = 16 if t < 4 else 10
+            vm, brecs = _run_frame_hybrid_trace(
+                vm,
+                fsteps,
+                pad_expr=pad_vars[t],
+                explore_alt_sides=True,
+                max_forks=forks_cap,
+            )
+            for s_idx, pc, mnem, alt_pc, cond_flip, pconds, tgt_pc, fall_pc in brecs:
+                if s_idx < len(fsteps) and fsteps[s_idx].joypad_read_ordinal > 0 and not target_set:
+                    continue
+                reach = rom_view.reachable_pcs_from(alt_pc, max_insns=160)
+                if target_set:
+                    if alt_pc in target_set:
+                        prio = 1000
+                    elif any(tp in reach for tp in target_set):
+                        prio = 500
+                    elif pc in target_set or any(abs(alt_pc - tp) <= 0x40 for tp in target_set):
+                        prio = 250
+                    else:
+                        prio = -100
+                else:
+                    prio = min(len(reach), 32)
+                all_candidates.append((prio, pc, mnem, alt_pc, cond_flip, pconds, tgt_pc, fall_pc, reach, t))
+
+            if (t + 1) in h_set and all_candidates:
+                hit, fb = _solve_branch_candidates(
+                    adapter,
+                    checkpoint,
+                    z3=z3,
+                    pad_vars=pad_vars,
+                    candidates=all_candidates,
+                    target_set=target_set,
+                    target_pc=target_pc,
+                    allowed_buttons=allowed_buttons,
+                    allow_socd=allow_socd,
+                    verify_runs=verify_runs,
+                    max_candidates=max_candidates,
+                    min_frames=min_frames,
+                    require_target_hit=bool(target_set),
+                    seen_solved_pairs=seen_pairs,
+                )
+                if fallback_keep is None and fb is not None:
+                    fallback_keep = fb
+                if hit is not None:
+                    return hit, fallback_keep, len(all_candidates), (hit.branch_pc, hit.alt_pc, hit.mnemonic)
+
+        head_info = (
+            (all_candidates[0][1], all_candidates[0][3], all_candidates[0][2])
+            if all_candidates
+            else (None, None, "")
+        )
+        return None, fallback_keep, len(all_candidates), head_info
+
+    hit, fallback, n_taint, head_info = _run_unroll_on_capture(
+        capture,
+        horizons=eval_horizons,
+        max_k=eval_horizons[-1],
+    )
+    if hit is not None:
+        return hit
+
+    # Stage 2b: If neutral trace failed to solve/reach target, retry once from an active movement seed
+    if any(seed_row == "|........|" for seed_row in seed) and (allowed_buttons & 0x80):
+        act_seed = ["|.......R|"] * max(min_frames, min(4, eff_max))
+        cap_act = adapter.capture_frame_trace(checkpoint, act_seed, max_steps=160000)
+        if cap_act is not None and cap_act.steps:
+            act_horizons = sorted({k for k in (len(act_seed), 4, 8, eff_max) if min_frames <= k <= eff_max}) or [eff_max]
+            hit2, fb2, n2, _ = _run_unroll_on_capture(cap_act, horizons=act_horizons, max_k=act_horizons[-1])
+            n_taint = max(n_taint, n2)
+            if hit2 is not None:
+                return hit2
+            if fallback is None:
+                fallback = fb2
+
+    if fallback is not None:
+        if verify_runs > 0 and fallback.cold_verified is None:
+            header = [l for l in checkpoint.movie_prefix if not l.startswith("|")]
+            body = [l for l in checkpoint.movie_prefix if l.startswith("|")]
+            doms, _, _ = adapter.read_domains_at(checkpoint, fallback.candidate_entries, domains=("RAM",))
+            exp_ram = doms.get("RAM", b"")
+            v = adapter.cold_replay_verify(
+                header + body + fallback.candidate_entries,
+                expected_ram=exp_ram or None,
+                runs=verify_runs,
+            )
+            fallback.cold_verified = v.passed
+            fallback.cold_detail = v.detail
+        return fallback
 
     return ConcolicBranchFlipResult(
         solved=False,
-        branch_pc=indexed[0][1][1] if indexed else None,
-        alt_pc=indexed[0][1][3] if indexed else None,
+        branch_pc=head_info[0],
+        alt_pc=head_info[1],
         target_pc=target_pc,
-        mnemonic=indexed[0][1][2] if indexed else "",
-        horizon_frames=horizon,
+        mnemonic=head_info[2],
+        horizon_frames=eval_horizons[-1],
         candidate_entries=[],
         socd_used=False,
         z3_model={},
         taint_branches_seen=n_taint,
-        notes=[f"Observed {n_taint} tainted branches; none yielded a live-verified flip for target={target_pc}"],
+        notes=[
+            f"Observed {n_taint} tainted branches across {eval_horizons[-1]}f unroll; none yielded a live-verified flip for target={target_pc}"
+        ],
     )

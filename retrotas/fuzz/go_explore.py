@@ -389,6 +389,7 @@ class GoExploreConfig:
     concolic_budget: int = 2
     track_pc_novelty: bool = False
     wall_barriers: tuple[WallBarrier, ...] = ()
+    target_pcs: tuple[int, ...] = ()
 
 
 @dataclass
@@ -893,11 +894,13 @@ def run_go_explore_nes(
                         fl_res = solve_concolic_branch_flip(
                             adapter,
                             cell_ckpt,
-                            seed_entries=macros[0][:3],
+                            seed_entries=macros[0][:4],
+                            target_pcs=c.target_pcs,
                             controller_addr=ram_map.controller_addr,
                             allow_socd=c.allow_socd,
                             verify_runs=0,
-                            max_candidates=3,
+                            max_candidates=4,
+                            max_frames=min(10, max(4, c.horizon_frames)),
                         )
                         if fl_res.solved and fl_res.candidate_entries:
                             f_pb = entries_to_pad_bytes(fl_res.candidate_entries)
