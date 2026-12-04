@@ -19,7 +19,7 @@
 
 | ROM | Intro | AutoPILOT | Concolic v2.5 | Go-Explore | Waypoint/Room AutoResearch | Cold 10/10 | Mesen2 |
 |---|---|---|---|---|---|---|---|
-| Böbl 1.1 | 144f (fb=False) | 1600f (bridged 4/5) | 2 | 121 cells @ 182,150 fps | 1/1 kept (+12f) | `True` | `mesen2_ok (sha256=42ed96a488de6022, ram_match=False, addrs_ok=True, sim=98.44%)` |
-| Super Bat Puncher Demo | 1284f (fb=False) | 1600f (bridged 1/2) | 2 | 1649 cells @ 109,775 fps | 2/5 kept (+14f) | `True` | `mesen2_ok (sha256=4ae2e06360035b61, ram_match=False, addrs_ok=True, sim=89.11%)` |
-| Miedow | 133f (fb=False) | 1600f (bridged 2/2) | 1 | 456 cells @ 152,426 fps | 1/7 kept (+151f) | `True` | `mesen2_ram_mismatch (sha256=49fb856a917725ec, addrs_ok=False, sim=97.56%)` |
-| Nova the Squirrel v1.0.6a | 337f (fb=False) | 1600f (bridged 2/3) | 2 | 206 cells @ 161,850 fps | 4/7 kept (+33f) | `True` | `mesen2_ok (sha256=f95f7778fa67954e, ram_match=False, addrs_ok=True, sim=97.07%)` |
+| Böbl 1.1 | 144f (fb=False) | 1600f (bridged 4/5) | 2 | 121 cells @ 184,127 fps | 1/1 kept (+12f) | `True` | `mesen2_ok (sha256=42ed96a488de6022, ram_match=False, addrs_ok=True, sim=98.44%)` |
+| Super Bat Puncher Demo | 1284f (fb=False) | 1600f (bridged 1/2) | 2 | 1649 cells @ 110,380 fps | 2/5 kept (+14f) | `True` | `mesen2_ok (sha256=4ae2e06360035b61, ram_match=False, addrs_ok=True, sim=89.11%)` |
+| Miedow | 133f (fb=False) | 1600f (bridged 2/2) | 1 | 456 cells @ 151,920 fps | 1/7 kept (+151f) | `True` | `mesen2_ram_mismatch (sha256=49fb856a917725ec, addrs_ok=False, sim=97.56%)` |
+| Nova the Squirrel v1.0.6a | 337f (fb=False) | 1600f (bridged 2/3) | 2 | 269 cells @ 149,280 fps | 0/2 kept (+0f) | `True` | `mesen2_ok (sha256=d1b76a6f9ad2e16e, ram_match=False, addrs_ok=True, sim=97.07%)` |

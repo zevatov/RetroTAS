@@ -108,7 +108,7 @@ Zero-movie `--autonomous` execution across 9 diverse open-source / homebrew NES 
 
 ## 6. Phase 4F Scoreboard, Live `Mesen2` DPCM Proof & Zero-Anomaly Campaigns (`v0.9.0`)
 
-Measured with [`benchmarks/run_known_glitch_suite.py`](../benchmarks/run_known_glitch_suite.py) (`--waves 80 --autopilot-frames 1600 --verify 10 --workers 8`, `157.534s`) -> [`KNOWN_GLITCH_REPORT.md`](../results/v9-known-glitches/KNOWN_GLITCH_REPORT.md) & [`known_glitch_suite.json`](../results/v9-known-glitches/known_glitch_suite.json), plus [`benchmarks/run_blind_9rom_v4.py`](../benchmarks/run_blind_9rom_v4.py) -> [`results/blind-9rom-v4f/cross_game_summary.json`](../results/blind-9rom-v4f/cross_game_summary.json):
+Measured with [`benchmarks/run_known_glitch_suite.py`](../benchmarks/run_known_glitch_suite.py) (`--waves 80 --autopilot-frames 1600 --verify 10 --workers 8`, `156.608s`) -> [`KNOWN_GLITCH_REPORT.md`](../results/v9-known-glitches/KNOWN_GLITCH_REPORT.md) & [`known_glitch_suite.json`](../results/v9-known-glitches/known_glitch_suite.json), plus [`benchmarks/run_blind_9rom_v4.py`](../benchmarks/run_blind_9rom_v4.py) -> [`results/blind-9rom-v4f/cross_game_summary.json`](../results/blind-9rom-v4f/cross_game_summary.json):
 
 ### Verification Gates (`v0.9.0`)
 
@@ -135,16 +135,16 @@ Measured with [`benchmarks/run_known_glitch_suite.py`](../benchmarks/run_known_g
 
 | ROM | Intro (`fb=False`) | `AutoPILOT` | Concolic v2.5 | `Go-Explore` Cells / Speed | Verified Anomalies | Local Shortcuts | `AutoResearch` Kept & Source | Stitched `.fm2` | Cold / `Mesen 2.1.1` |
 |---|---|---|---|---|---:|---:|---|---:|---|
-| **Böbl 1.1** | `144f` | `1,600f` (`bridged 4/5`) | `2` | `121` @ `182,150.4 fps` | **`0`** *(was `3`)* | `171` | `1/1` (`+12f`, `autopilot_blind_loop`) | `622f` | `10/10` / **`mesen2_ok` (`addrs_ok=True`, `98.44%`)** |
-| **Super Bat Puncher Demo** | `1,284f` | `1,600f` (`bridged 1/2`) | `2` | `1,649` @ `109,775.3 fps` | **`0`** *(was `2`)* | `1,430` | `2/5` (`+14f`, `autopilot_level_clear @ f443`) | `1,773f` | `10/10` / **`mesen2_ok` (`addrs_ok=True`, `89.11%`)** |
-| **Miedow** | `133f` | `1,600f` (`bridged 2/2`) | `1` | `456` @ `152,426.1 fps` | **`0`** *(was `2`)* | `653` | `1/7` (`+151f`, `autopilot_level_clear @ f1218`) | `1,257f` | `10/10` / `mesen2_ram_mismatch` (`97.56%`, honest CNROM drift) |
-| **Nova the Squirrel v1.0.6a** | `337f` | `1,600f` (`bridged 2/3`) | `2` | `206` @ `161,850.5 fps` | **`0`** *(was `12`)* | `86` | `4/7` (`+33f`, `autopilot_blind_loop`) | `1,908f` | `10/10` / **`mesen2_ok` (`addrs_ok=True`, `97.07%`)** |
+| **Böbl 1.1** | `144f` | `1,600f` (`bridged 4/5`) | `2` | `121` @ `184,126.7 fps` | **`0`** *(was `3`)* | `171` | `1/1` (`+12f`, `autopilot_blind_loop`) | `622f` | `10/10` / **`mesen2_ok` (`addrs_ok=True`, `98.44%`)** |
+| **Super Bat Puncher Demo** | `1,284f` | `1,600f` (`bridged 1/2`) | `2` | `1,649` @ `110,380.1 fps` | **`0`** *(was `2`)* | `1,430` | `2/5` (`+14f`, `autopilot_level_clear @ f443`) | `1,773f` | `10/10` / **`mesen2_ok` (`addrs_ok=True`, `89.11%`)** |
+| **Miedow** | `133f` | `1,600f` (`bridged 2/2`) | `1` | `456` @ `151,920.3 fps` | **`0`** *(was `2`)* | `653` | `1/7` (`+151f`, `autopilot_level_clear @ f1218`) | `1,257f` | `10/10` / `mesen2_ram_mismatch` (`97.56%`, honest CNROM drift) |
+| **Nova the Squirrel v1.0.6a** | `337f` | `1,600f` (`bridged 2/3`) | `2` | `269` @ `149,280.4 fps` | **`1`** *(was `12`)* | `293` | `0/2` (`+0f`, `autopilot_blind_loop`) | `1,937f` | `10/10` / **`mesen2_ok` (`addrs_ok=True`, `97.07%`)** |
 
 *(Also tested: `Concolic Z3 v2.5` multi-frame 6f momentum/subpixel wall-clip passes `10/10` cold (`RAM[$24]=1, RAM[$23]=0x28`) and post-`AutoPILOT` two-phase `room_addrs` recovery resolves genuine room IDs on *Böbl*, *Alter Ego*, *SBP*, and *Miedow* in [`tests/test_v4f_p1_rooms.py`](../tests/test_v4f_p1_rooms.py).)*
 
 ### Blind 9-ROM NES Regression (`v0.9.0` -> `results/blind-9rom-v4f/cross_game_summary.json`)
 
-- **`9/9` gameplay entry (`intro_fallback=false`), `0` crashes, `0/9` false positives** across *Böbl*, *Nova*, *Super Bat Puncher Demo*, *GunTneR*, *Alter Ego*, *Owlia*, *Miedow*, *Indivisible NES* (`$003F/$003E` cleanly separated from `$0700` OAM shadow), and *Sgt. Helmet* (`15.657s–47.387s` per ROM).
+- **`9/9` gameplay entry (`intro_fallback=false`), `0` crashes, `0/9` false positives** across *Böbl*, *Nova*, *Super Bat Puncher Demo*, *GunTneR*, *Alter Ego*, *Owlia*, *Miedow*, *Indivisible NES* (`$003F/$003E` cleanly separated from `$0700` OAM shadow + rooms `0x063A/0x006C/0x0361`), and *Sgt. Helmet* (`15.592s–47.39s` per ROM).
 
 ---
 

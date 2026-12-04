@@ -1,5 +1,5 @@
 {
-  "elapsed_sec": 157.534,
+  "elapsed_sec": 156.608,
   "nes_archetypes": {
     "rediscovered": 8,
     "total": 8,
@@ -104,7 +104,7 @@
       "stalls_bridged": "4/5",
       "concolic_solved": 2,
       "go_explore_cells": 121,
-      "go_explore_emu_fps": 182150.4,
+      "go_explore_emu_fps": 184126.7,
       "verified_anomalies": 0,
       "local_shortcuts": 171,
       "autoresearch_segments": 1,
@@ -131,7 +131,7 @@
         "exit_code": 0,
         "detail": "mesen2_ok (sha256=42ed96a488de6022, ram_match=False, addrs_ok=True, sim=98.44%)"
       },
-      "elapsed_sec": 12.162
+      "elapsed_sec": 13.072
     },
     {
       "key": "sbp",
@@ -142,7 +142,7 @@
       "stalls_bridged": "1/2",
       "concolic_solved": 2,
       "go_explore_cells": 1649,
-      "go_explore_emu_fps": 109775.3,
+      "go_explore_emu_fps": 110380.1,
       "verified_anomalies": 0,
       "local_shortcuts": 1430,
       "autoresearch_segments": 5,
@@ -169,7 +169,7 @@
         "exit_code": 0,
         "detail": "mesen2_ok (sha256=4ae2e06360035b61, ram_match=False, addrs_ok=True, sim=89.11%)"
       },
-      "elapsed_sec": 33.643
+      "elapsed_sec": 33.333
     },
     {
       "key": "miedow",
@@ -180,7 +180,7 @@
       "stalls_bridged": "2/2",
       "concolic_solved": 1,
       "go_explore_cells": 456,
-      "go_explore_emu_fps": 152426.1,
+      "go_explore_emu_fps": 151920.3,
       "verified_anomalies": 0,
       "local_shortcuts": 653,
       "autoresearch_segments": 7,
@@ -207,7 +207,7 @@
         "exit_code": 0,
         "detail": "mesen2_ram_mismatch (sha256=49fb856a917725ec, addrs_ok=False, sim=97.56%)"
       },
-      "elapsed_sec": 15.59
+      "elapsed_sec": 15.572
     },
     {
       "key": "nova",
@@ -217,19 +217,19 @@
       "autopilot_frames": 1600,
       "stalls_bridged": "2/3",
       "concolic_solved": 2,
-      "go_explore_cells": 206,
-      "go_explore_emu_fps": 161850.5,
-      "verified_anomalies": 0,
-      "local_shortcuts": 86,
-      "autoresearch_segments": 7,
-      "autoresearch_kept": 4,
-      "autoresearch_timesave_frames": 33,
+      "go_explore_cells": 269,
+      "go_explore_emu_fps": 149280.4,
+      "verified_anomalies": 1,
+      "local_shortcuts": 293,
+      "autoresearch_segments": 2,
+      "autoresearch_kept": 0,
+      "autoresearch_timesave_frames": 0,
       "baseline_source": "autopilot_blind_loop",
       "level_clear_detected": false,
       "level_clear_frame": null,
-      "autopilot_loop_trim_frames": 33,
+      "autopilot_loop_trim_frames": 0,
       "level_route_timesave_frames": 0,
-      "stitched_frames": 1908,
+      "stitched_frames": 1937,
       "full_cold_verified": true,
       "socd_used": false,
       "cycle_accurate_check": {
@@ -238,14 +238,14 @@
         "binary_path": "Mesen",
         "executed": true,
         "passed": true,
-        "ram_sha256": "f95f7778fa67954e",
+        "ram_sha256": "d1b76a6f9ad2e16e",
         "ram_match": false,
         "active_addrs_match": true,
         "ram_similarity_pct": 97.07,
         "exit_code": 0,
-        "detail": "mesen2_ok (sha256=f95f7778fa67954e, ram_match=False, addrs_ok=True, sim=97.07%)"
+        "detail": "mesen2_ok (sha256=d1b76a6f9ad2e16e, ram_match=False, addrs_ok=True, sim=97.07%)"
       },
-      "elapsed_sec": 27.914
+      "elapsed_sec": 26.206
     }
   ]
 }

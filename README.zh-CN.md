@@ -72,8 +72,8 @@ flowchart LR
 
 | 基准项 | 实测结果 | 冷验证 | 报告 |
 |---|---|---|---|
-| **阶段 4F 经典漏洞与实机闭环榜单 (`v0.9.0`)** | **`8/8` (`100%`)** NES 原型（`8/8` `cold_verified=True`，含实机 **`Mesen 2.1.1` DPCM `$4016` `corrupted_reads=2` vs `libquickerNES=0`** 与三方一致）、**`8/8` (`100%`)** Celeste 跳关、**`4/4`** 闭环自制游戏（`0/0/0/0` 误报、`3/4` Mesen2 活跃一致性，*Böbl* `+12f`、*SBP* `+14f @ f443`、*Miedow* `+151f @ f1218`、*Nova* `+33f` @ `109.8k–182.2k fps`） | **`10/10`**（`socd=False`） | [`KNOWN_GLITCH_REPORT.md`](results/v9-known-glitches/KNOWN_GLITCH_REPORT.md) |
-| **9 款 NES ROM 盲测 (`v0.9.0`)** | **`9/9` 进入实机游玩（`intro_fallback=false`），`0` 崩溃，`0/9` 误报**（每款 `15.66s–47.39s`，*Indivisible* 干净剔除 `$0700` OAM 影子页） | 全程冷启动 | [`cross_game_summary.json`](results/blind-9rom-v4f/cross_game_summary.json) |
+| **阶段 4F 经典漏洞与实机闭环榜单 (`v0.9.0`)** | **`8/8` (`100%`)** NES 原型（`8/8` `cold_verified=True`，含实机 **`Mesen 2.1.1` DPCM `$4016` `corrupted_reads=2` vs `libquickerNES=0`** 与三方一致）、**`8/8` (`100%`)** Celeste 跳关、**`4/4`** 闭环自制游戏（`0/0/0/1` 异常对比 `3/2/2/12`、`3/4` Mesen2 活跃一致性，*Böbl* `+12f`、*SBP* `+14f @ f443`、*Miedow* `+151f @ f1218`、*Nova* `10/10` @ `110.4k–184.1k fps`） | **`10/10`**（`socd=False`） | [`KNOWN_GLITCH_REPORT.md`](results/v9-known-glitches/KNOWN_GLITCH_REPORT.md) |
+| **9 款 NES ROM 盲测 (`v0.9.0`)** | **`9/9` 进入实机游玩（`intro_fallback=false`），`0` 崩溃，`0/9` 误报**（每款 `15.59s–47.39s`，*Indivisible* 干净剔除 `$0700` OAM 影子页） | 全程冷启动 | [`cross_game_summary.json`](results/blind-9rom-v4f/cross_game_summary.json) |
 | **阶段 4D 深度实机挖掘（`v0.7.0`）** | **`2,400f` AutoPILOT** + **`120` 轮 Go-Explore**（`146k–184k emu-fps`）、Concolic Z3 v2（*Nova* `0x9070`、*SBP* `0xC40D`）、`0` DPCM 误报 | **`10/10`**（`socd=False`） | [`DEEP_HUNT_REPORT.md`](results/v7-deep-hunt/DEEP_HUNT_REPORT.md) |
 | **9 款 NES ROM 盲测（`v0.7.0`）** | **`9/9` 进入实机游玩（`intro_fallback=false`），`0` 崩溃，`0/9` 误报**（每款 `15.8s–46.9s`，较 v3 最高提速 `12.2x`） | 全程冷启动 | [`cross_game_summary.json`](results/blind-9rom-v4d/cross_game_summary.json) |
 | **进程内 `libquickerNES.dylib`** | **`251,799 emu-fps`**（`8` 线程）/ **`271,092 emu-fps`**（`12` 线程），与 `chimera-run` RAM `0` 字节差异 | 一致性 OK | [`tests/test_v4b_quickernes.py`](tests/test_v4b_quickernes.py) |
@@ -88,7 +88,7 @@ flowchart LR
 ## 当前代码状态 (`v0.9.0`)
 
 ### 已稳定验证的能力
-- **长程 `Go-Explore` 零误报与两阶段 `room_addrs` (`P0–P1`)：** 去 HUD `CIRAM` 签名/差异（`hud_masked_ciram_sig`/`diff`）、逐单元 `ciram_bytes` 传递、基线抖动轴抑制（`noisy_base_axes`）、`$0200..$0700` OAM 影子页过滤（`_is_oam_shadow_page`）及 `AutoPILOT` `±3f` BSS/WRAM 关联将自制 ROM 误报压至 **`0/0/0/0`**，自动找回 *Böbl*、*Alter Ego*、*SBP* 与 *Miedow* 的真实 `room_addrs`，并保持 **9 款盲测 ROM `0/9` 误报**。
+- **长程 `Go-Explore` 净化与两阶段 `room_addrs` (`P0–P1`)：** 去 HUD `CIRAM` 签名/差异（`hud_masked_ciram_sig`/`diff`）、逐单元 `ciram_bytes` 传递、基线抖动轴抑制（`noisy_base_axes`）、`$0200..$0700` OAM 影子页过滤（`_is_oam_shadow_page`）及 `AutoPILOT` `±3f` BSS/WRAM 关联将自制 ROM 异常数从 `3/2/2/12` 降至 **`0/0/0/1`**，自动找回 *Böbl*、*Alter Ego*、*SBP*、*Miedow* 与 *Indivisible* 的真实 `room_addrs`，并保持 **9 款盲测 ROM `0/9` 误报**。
 - **通关终点检测与多帧 `Concolic Z3 v2.5` (`P2–P3`)：** `detect_level_clear` 识别过关状态（*SBP* `f443`、*Miedow* `f1218`），严格区分 `autopilot_loop_trim_frames` 与 `level_route_timesave_frames`（`--baseline-fm2`）；`K=4..12` 主循环展开求解 6+ 帧惯性/亚像素穿墙（`10/10` 冷验证）并提升实机分支解数（*Böbl* `2`、*SBP* `2`、*Nova* `2`）。
 - **实机 `Mesen 2.1.1` 复核、`34` 工具 MCP 与可视化报告 (`P4–P5`)：** `scripts/setup_mesen2.sh` 自动配置无头 `Mesen 2.1.1`（`--testRunner`），完成 `clip-bounds` 三方一致校验与实机 DPCM `$4016` 复现（`corrupted_reads=2`, `mismatch_pad=0x03`），**`8/8` (`100%`)** NES 原型全数通过 `cold_verified=True`，暴露 `run_campaign_nes` 与 `verify_with_mesen2`（`34` MCP 工具），并支持 `--report-dir` 导出 Markdown + `before/trigger/after` PNG 报告。
 

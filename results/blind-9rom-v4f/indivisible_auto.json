@@ -1,5 +1,5 @@
 {
-  "elapsed_sec": 43.268,
+  "elapsed_sec": 43.204,
   "intro_frames_skipped": 816,
   "intro_fallback": false,
   "intro_pattern": "adaptive_start_a_b",
@@ -16,9 +16,13 @@
     "player_y_addr": 62,
     "x_vel_addr": null,
     "y_vel_addr": 32,
-    "room_addrs": [],
+    "room_addrs": [
+      1594,
+      108,
+      865
+    ],
     "normal_max_dx": 4,
-    "normal_max_dy": 6,
+    "normal_max_dy": 7,
     "player_x_hi_addr": null,
     "player_y_hi_addr": null,
     "x_subpixel_addr": 30,
@@ -146,7 +150,11 @@
     "player_y_hi_hex": null,
     "x_subpixel_hex": "0x001E",
     "y_subpixel_hex": "0x001F",
-    "room_addrs_hex": [],
+    "room_addrs_hex": [
+      "0x063A",
+      "0x006C",
+      "0x0361"
+    ],
     "ppu_stack_pcs_count": 88
   },
   "waves_completed": 3,
@@ -159,14 +167,26 @@
         840
       ],
       "frontier_rooms": [
-        [],
-        [],
-        []
+        [
+          15,
+          2,
+          0
+        ],
+        [
+          15,
+          1,
+          0
+        ],
+        [
+          15,
+          1,
+          0
+        ]
       ],
       "frontier_world_x": [
         89,
-        64,
-        48
+        85,
+        64
       ],
       "discoveries_so_far": 0
     },
@@ -178,14 +198,26 @@
         864
       ],
       "frontier_rooms": [
-        [],
-        [],
-        []
+        [
+          18,
+          1,
+          1
+        ],
+        [
+          18,
+          1,
+          0
+        ],
+        [
+          18,
+          0,
+          0
+        ]
       ],
       "frontier_world_x": [
+        131,
         101,
-        121,
-        88
+        119
       ],
       "discoveries_so_far": 0
     },
@@ -197,14 +229,26 @@
         888
       ],
       "frontier_rooms": [
-        [],
-        [],
-        []
+        [
+          18,
+          2,
+          0
+        ],
+        [
+          18,
+          1,
+          1
+        ],
+        [
+          18,
+          1,
+          1
+        ]
       ],
       "frontier_world_x": [
+        2,
         145,
-        133,
-        112
+        173
       ],
       "discoveries_so_far": 0
     }
