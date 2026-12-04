@@ -387,6 +387,113 @@ def _cmd_audit(args: argparse.Namespace) -> None:
         run_v3_main()
 
 
+def _cmd_concolic(args: argparse.Namespace) -> None:
+    from retrotas.analysis.concolic_z3 import solve_concolic_branch_flip, solve_concolic_inputs
+
+    adapter = ChimeraAdapter(args.game)
+    lines = _load_movie_lines(args.movie)
+    ckpt = adapter.create_checkpoint(lines, args.frame, diskless=True)
+    try:
+        rows = [l for l in lines if l.startswith("|")]
+        seed_seq = rows[args.frame : args.frame + max(1, args.seed_frames)] or ["|........|"] * max(1, args.seed_frames)
+        btn_mask = _button_mask(args.buttons)
+        if args.goal_ram is not None:
+            res = solve_concolic_inputs(
+                adapter,
+                ckpt,
+                target_ram_addr=_parse_int(args.goal_ram),
+                target_op=args.target_op,
+                target_val=_parse_int(args.goal_val),
+                controller_addr=_parse_int(args.ctrl_addr) if args.ctrl_addr else None,
+                min_frames=args.min_frames,
+                max_frames=args.max_frames,
+                allowed_buttons=btn_mask,
+                allow_socd=args.allow_socd,
+                verify_runs=args.verify,
+                seed_entries=seed_seq,
+            )
+            payload: dict[str, Any] = {
+                "mode": "ram_goal",
+                "solved": res.solved,
+                "controller_addr": f"0x{res.controller_addr:04X}",
+                "target_desc": res.target_desc,
+                "horizon_frames": res.horizon_frames,
+                "candidate_entries": res.candidate_entries,
+                "socd_used": res.socd_used,
+                "z3_model": res.z3_model,
+                "condition_met_in_emu": res.condition_met_in_emu,
+                "cold_verified": res.cold_verified,
+                "cold_detail": res.cold_detail,
+                "notes": res.notes,
+            }
+        else:
+            bf = solve_concolic_branch_flip(
+                adapter,
+                ckpt,
+                seed_entries=seed_seq,
+                target_pc=_parse_int(args.target_pc) if args.target_pc else None,
+                controller_addr=_parse_int(args.ctrl_addr) if args.ctrl_addr else None,
+                allowed_buttons=btn_mask,
+                allow_socd=args.allow_socd,
+                verify_runs=args.verify,
+            )
+            payload = {"mode": "branch_flip", **bf.to_dict()}
+        _write_json_or_print(payload, args.out)
+    finally:
+        ckpt.close()
+        adapter.close()
+
+
+def _cmd_go_explore(args: argparse.Namespace) -> None:
+    from dataclasses import replace as _dc_replace
+
+    from retrotas.analysis.ram_tracker import auto_discover_nes_ram, auto_reach_gameplay_with_status
+    from retrotas.fuzz.go_explore import GoExploreConfig, run_go_explore_nes
+
+    adapter = ChimeraAdapter(args.game)
+    ckpt: Any = None
+    try:
+        if args.movie is not None:
+            lines = _load_movie_lines(args.movie)
+            ckpt = adapter.create_checkpoint(lines, args.frame, diskless=True)
+            intro_frame = args.frame
+        else:
+            intro = auto_reach_gameplay_with_status(adapter, max_intro_frames=args.max_intro_frames)
+            intro_frame = intro.frame
+            ckpt = adapter.create_checkpoint(intro.movie_lines, intro_frame, diskless=True)
+        roll = (["|.......R|"] * 24) + (["|A......R|"] * 8) + (["|.B.....R|"] * 24) + (["|A......R|"] * 8)
+        rmap = auto_discover_nes_ram(adapter, ckpt, movie_entries=roll)
+        if args.ram_x or args.ram_y or args.room_addrs:
+            rooms = tuple(_parse_int(a) for a in args.room_addrs.split(",") if a.strip()) if args.room_addrs else rmap.room_addrs
+            rmap = _dc_replace(
+                rmap,
+                player_x_addr=_parse_int(args.ram_x) if args.ram_x else rmap.player_x_addr,
+                player_y_addr=_parse_int(args.ram_y) if args.ram_y else rmap.player_y_addr,
+                room_addrs=rooms,
+            )
+        res = run_go_explore_nes(
+            adapter,
+            ckpt,
+            rmap,
+            cfg=GoExploreConfig(
+                waves=args.waves,
+                cells_per_wave=args.cells_per_wave,
+                trials_per_cell=args.trials_per_cell,
+                horizon_frames=args.horizon,
+                workers=args.workers,
+                allow_socd=args.allow_socd,
+                dedup_mode=args.dedup_mode,
+                use_concolic=args.use_concolic,
+                verify_runs=args.verify,
+            ),
+        )
+        _write_json_or_print({"intro_frame": intro_frame, "ram_map": rmap.to_dict(), **res.to_dict()}, args.out)
+    finally:
+        if ckpt is not None:
+            ckpt.close()
+        adapter.close()
+
+
 def _cmd_hunt(args: argparse.Namespace) -> None:
     adapter = ChimeraAdapter(args.game)
     room_addrs = tuple(_parse_int(a) for a in args.room_addrs.split(",") if a.strip()) if args.room_addrs else ()
@@ -592,6 +699,42 @@ def main() -> None:
     hnt.add_argument("--verify", type=int, default=10)
     hnt.add_argument("--out", type=Path, default=None)
 
+    con = subs.add_parser("concolic", help="Run Trace-Guided Concolic Z3 v2 RAM solve or branch flip")
+    con.add_argument("--game", type=Path, required=True)
+    con.add_argument("--movie", type=Path, default=None)
+    con.add_argument("--frame", type=int, default=0)
+    con.add_argument("--seed-frames", type=int, default=3)
+    con.add_argument("--goal-ram", default=None)
+    con.add_argument("--target-op", default="==")
+    con.add_argument("--goal-val", default="1")
+    con.add_argument("--target-pc", default=None)
+    con.add_argument("--ctrl-addr", default=None)
+    con.add_argument("--min-frames", type=int, default=2)
+    con.add_argument("--max-frames", type=int, default=8)
+    con.add_argument("--buttons", default="ABsSUDLR")
+    con.add_argument("--allow-socd", action="store_true")
+    con.add_argument("--verify", type=int, default=10)
+    con.add_argument("--out", type=Path, default=None)
+
+    gex = subs.add_parser("go-explore", help="Run native Go-Explore cell exploration on a NES ROM")
+    gex.add_argument("--game", type=Path, required=True)
+    gex.add_argument("--movie", type=Path, default=None)
+    gex.add_argument("--frame", type=int, default=0)
+    gex.add_argument("--max-intro-frames", type=int, default=1500)
+    gex.add_argument("--waves", type=int, default=12)
+    gex.add_argument("--cells-per-wave", type=int, default=4)
+    gex.add_argument("--trials-per-cell", type=int, default=28)
+    gex.add_argument("--horizon", type=int, default=24)
+    gex.add_argument("--workers", type=int, default=8)
+    gex.add_argument("--dedup-mode", type=int, default=2)
+    gex.add_argument("--use-concolic", action="store_true")
+    gex.add_argument("--allow-socd", action="store_true")
+    gex.add_argument("--ram-x", default=None)
+    gex.add_argument("--ram-y", default=None)
+    gex.add_argument("--room-addrs", default=None)
+    gex.add_argument("--verify", type=int, default=10)
+    gex.add_argument("--out", type=Path, default=None)
+
     args = parser.parse_args()
     if args.cmd == "mcp":
         run_mcp_server()
@@ -614,6 +757,12 @@ def main() -> None:
         return
     if args.cmd == "hunt":
         _cmd_hunt(args)
+        return
+    if args.cmd == "concolic":
+        _cmd_concolic(args)
+        return
+    if args.cmd == "go-explore":
+        _cmd_go_explore(args)
         return
     if args.cmd == "audit":
         _cmd_audit(args)

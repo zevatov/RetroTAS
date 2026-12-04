@@ -344,6 +344,8 @@ class GoExploreConfig:
     state_mask_flags: int = 0
     save_memory: bool = True
     verify_top_k: int = 2
+    use_concolic: bool = False
+    concolic_budget: int = 2
 
 
 @dataclass
@@ -474,6 +476,8 @@ def run_go_explore_nes(
     total_frames = 0
     total_l1 = 0
     total_l2 = 0
+    concolic_used = 0
+    concolic_tried_cells: set[CellKey] = set()
     t_start = time.perf_counter()
 
     with QuickerNesWorkerPool(
@@ -508,6 +512,48 @@ def run_go_explore_nes(
             trial_cell_idx: list[int] = []
             tpc = max(1, c.trials_per_cell)
             for ci in range(len(chosen_cells)):
+                if (
+                    c.use_concolic
+                    and concolic_used < c.concolic_budget
+                    and chosen_cells[ci].cell_key not in concolic_tried_cells
+                    and c.state_mask_flags == 0
+                ):
+                    concolic_tried_cells.add(chosen_cells[ci].cell_key)
+                    concolic_used += 1
+                    try:
+                        from dataclasses import replace as _dc_replace
+
+                        from retrotas.analysis.concolic_z3 import solve_concolic_branch_flip
+
+                        cell_ckpt = _dc_replace(
+                            start_ckpt,
+                            frame=chosen_cells[ci].min_frame,
+                            ram=chosen_cells[ci].ram,
+                            native_state=chosen_cells[ci].native_state,
+                            movie_prefix=header_lines + chosen_cells[ci].path_entries,
+                            anchor_project=None,
+                            anchor_state_file=None,
+                            anchor_prefix=(),
+                        )
+                        fl_res = solve_concolic_branch_flip(
+                            adapter,
+                            cell_ckpt,
+                            seed_entries=macros[0][:3],
+                            controller_addr=ram_map.controller_addr,
+                            allow_socd=c.allow_socd,
+                            verify_runs=0,
+                            max_candidates=3,
+                        )
+                        if fl_res.solved and fl_res.candidate_entries:
+                            f_pb = entries_to_pad_bytes(fl_res.candidate_entries)
+                            tail_pb = macro_pad_bytes[0][len(f_pb) :] if len(f_pb) < c.horizon_frames else b""
+                            inj_pb = (f_pb + tail_pb)[: c.horizon_frames]
+                            if not c.allow_socd:
+                                inj_pb = bytes(SOCD_CLEAN_PAD_TABLE[b] for b in inj_pb)
+                            wave_trials.append((ci, inj_pb))
+                            trial_cell_idx.append(ci)
+                    except Exception:
+                        pass
                 for ti in range(tpc):
                     if ti < len(macro_pad_bytes):
                         pseq = macro_pad_bytes[ti]

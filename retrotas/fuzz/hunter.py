@@ -28,6 +28,7 @@ from retrotas.analysis.ram_tracker import (
     unpack_u32_watches,
 )
 from retrotas.analysis.seam_frontier import find_nes_seam_targets
+from retrotas.analysis.concolic_z3 import solve_concolic_branch_flip, solve_concolic_inputs
 from retrotas.analysis.static_flaws import StaticFlaw, TaintFlow, analyze_taint_flows, scan_static_flaws
 from retrotas.probes.detectors import (
     ClipOrZipEvent,
@@ -369,7 +370,58 @@ def hunt_nes_flaws(
             batch_watches = [*ipc_watches, *wram_watches][:32]
 
             trials: list[tuple[int, str, list[str]]] = [(0, "baseline", list(seed_local_seq))]
-            for tid in range(1, hcfg.fuzz_trials + 1):
+            next_tid = 1
+            # Concolic Z3 v2 escalation toward target flaw PC or goal RAM witness
+            try:
+                c_ctrl = ram_map.controller_addr if ram_map else None
+                flip_res = solve_concolic_branch_flip(
+                    adapter,
+                    work_ckpt,
+                    seed_entries=seed_local_seq[: max(2, min(6, len(seed_local_seq)))],
+                    target_pc=flaw.pc,
+                    controller_addr=c_ctrl,
+                    allowed_buttons=hcfg.allowed_buttons,
+                    allow_socd=hcfg.allow_socd,
+                    verify_runs=0,
+                    max_candidates=4,
+                )
+                if flip_res.solved and flip_res.candidate_entries:
+                    ce = list(flip_res.candidate_entries)
+                    if len(ce) < len(seed_local_seq):
+                        ce.extend(seed_local_seq[len(ce) :])
+                    trials.append((next_tid, "concolic_branch_flip", ce[: len(seed_local_seq)]))
+                    next_tid += 1
+                con_target_ram: int | None = (
+                    hcfg.goal_ram_addr
+                    if hcfg.goal_ram_addr is not None
+                    else (next(iter(z3_goals)) if z3_goals else None)
+                )
+                con_target_val = hcfg.goal_ram_val if hcfg.goal_ram_addr is not None else (z3_goals.get(con_target_ram, 1) if con_target_ram is not None else 1)
+                if con_target_ram is not None and len(seed_local_seq) >= 4:
+                    c_res = solve_concolic_inputs(
+                        adapter,
+                        work_ckpt,
+                        target_ram_addr=con_target_ram,
+                        target_val=con_target_val,
+                        controller_addr=c_ctrl,
+                        min_frames=2,
+                        max_frames=min(8, len(seed_local_seq)),
+                        allowed_buttons=hcfg.allowed_buttons,
+                        allow_socd=hcfg.allow_socd,
+                        verify_runs=0,
+                        seed_entries=seed_local_seq[:4],
+                    )
+                    if c_res.solved and c_res.candidate_entries:
+                        ce2 = list(c_res.candidate_entries)
+                        if len(ce2) < len(seed_local_seq):
+                            ce2.extend(seed_local_seq[len(ce2) :])
+                        trials.append((next_tid, "concolic_z3_goal", ce2[: len(seed_local_seq)]))
+                        next_tid += 1
+            except Exception:
+                pass
+
+            for i_mut in range(hcfg.fuzz_trials):
+                tid = next_tid + i_mut
                 strat, seq = targeted_hunt_mutations(
                     seed_local_seq,
                     rng,
@@ -1793,6 +1845,24 @@ def _assault_wall_barriers(
         try:
             seed_win = [prefix[-1] if prefix else hold_dir] * 22
             trials: list[tuple[int, str, list[str]]] = []
+            # Try Concolic Z3 v2 branch flip directly at the wall-contact checkpoint before heuristics
+            try:
+                wflip = solve_concolic_branch_flip(
+                    adapter,
+                    wckpt,
+                    seed_entries=[hold_dir] * 4,
+                    controller_addr=ram_map.controller_addr,
+                    allowed_buttons=cfg.allowed_buttons,
+                    allow_socd=cfg.allow_socd,
+                    verify_runs=0,
+                    max_candidates=4,
+                )
+                if wflip.solved and wflip.candidate_entries:
+                    pad_tail = [hold_dir] * max(8, 30 - len(wflip.candidate_entries))
+                    trials.append((len(trials) + 1, "concolic_wall_flip", wflip.candidate_entries + pad_tail))
+            except Exception:
+                pass
+            base_tid = len(trials) + 1
             for tid in range(cfg.wall_clip_trials):
                 st = clip_strats[tid % len(clip_strats)] if tid < len(clip_strats) * 2 else rng.choice(clip_strats)
                 strat, seq = targeted_hunt_mutations(
@@ -1802,7 +1872,7 @@ def _assault_wall_barriers(
                     strategy=st,
                     allow_socd=cfg.allow_socd,
                 )
-                trials.append((tid + 1, strat, seq + [hold_dir] * 8))
+                trials.append((base_tid + tid, strat, seq + [hold_dir] * 8))
             base_len = len(trials[0][2]) if trials else 30
             batch_wall = [(0, [hold_dir] * base_len)] + [(t, s) for t, _, s in trials]
             with adapter.spawn_pool(wckpt, workers=cfg.workers, expected_trials=len(batch_wall)) as pool:

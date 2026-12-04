@@ -1417,6 +1417,126 @@ def hunt_flaw(
 
 
 @mcp.tool()
+def solve_concolic_nes(
+    session_id: str,
+    mode: str = "ram_goal",  # "ram_goal" or "branch_flip"
+    target_ram_addr: int | None = None,
+    target_op: str = "==",
+    target_val: int = 1,
+    target_pc: int | None = None,
+    controller_addr: int | None = None,
+    min_frames: int = 2,
+    max_frames: int = 8,
+    seed_entries: list[str] | None = None,
+    allowed_buttons: str = "ABsSUDLR",
+    allow_socd: bool = False,
+    verify_runs: int = 10,
+) -> dict[str, Any]:
+    """Run Trace-Guided Concolic Z3 v2 on an open NES session (solve RAM precondition or flip a tainted branch)."""
+    from retrotas.analysis.concolic_z3 import solve_concolic_branch_flip, solve_concolic_inputs
+
+    sess = _NES_SESSIONS[session_id]
+    btn_mask = _button_mask_from_chars(allowed_buttons)
+    if mode == "branch_flip" or target_ram_addr is None:
+        bf = solve_concolic_branch_flip(
+            sess.adapter,
+            sess.checkpoint,
+            seed_entries=seed_entries or sess.baseline_entries[:4],
+            target_pc=target_pc,
+            controller_addr=controller_addr,
+            allowed_buttons=btn_mask,
+            allow_socd=allow_socd,
+            verify_runs=verify_runs,
+        )
+        return {"mode": "branch_flip", **bf.to_dict()}
+
+    res = solve_concolic_inputs(
+        sess.adapter,
+        sess.checkpoint,
+        target_ram_addr=target_ram_addr,
+        target_op=target_op,
+        target_val=target_val,
+        controller_addr=controller_addr,
+        min_frames=max(1, min_frames),
+        max_frames=max(min_frames, max_frames),
+        allowed_buttons=btn_mask,
+        allow_socd=allow_socd,
+        verify_runs=verify_runs,
+        seed_entries=seed_entries or sess.baseline_entries[:4],
+    )
+    return {
+        "mode": "ram_goal",
+        "solved": res.solved,
+        "controller_addr": f"0x{res.controller_addr:04X}",
+        "target_desc": res.target_desc,
+        "horizon_frames": res.horizon_frames,
+        "candidate_entries": res.candidate_entries,
+        "socd_used": res.socd_used,
+        "z3_model": res.z3_model,
+        "condition_met_in_emu": res.condition_met_in_emu,
+        "cold_verified": res.cold_verified,
+        "cold_detail": res.cold_detail,
+        "notes": res.notes,
+    }
+
+
+@mcp.tool()
+def run_go_explore(
+    session_id: str,
+    waves: int = 10,
+    cells_per_wave: int = 4,
+    trials_per_cell: int = 28,
+    horizon_frames: int = 24,
+    workers: int = 8,
+    seed: int = 20261203,
+    allow_socd: bool = False,
+    dedup_mode: int = 2,
+    state_mask_flags: int = 0,
+    use_concolic: bool = False,
+    verify_runs: int = 10,
+    ram_x_addr: int | None = None,
+    ram_y_addr: int | None = None,
+    room_addrs: list[int] | None = None,
+) -> dict[str, Any]:
+    """Run native high-throughput Go-Explore deterministic cell exploration on an open NES session."""
+    from dataclasses import replace as _dc_replace
+
+    from retrotas.fuzz.go_explore import GoExploreConfig, run_go_explore_nes
+
+    sess = _NES_SESSIONS[session_id]
+    rmap = _auto_discover_nes_ram(sess.adapter, sess.checkpoint, movie_entries=sess.baseline_entries[:96])
+    if ram_x_addr is not None or ram_y_addr is not None or room_addrs:
+        rmap = _dc_replace(
+            rmap,
+            player_x_addr=ram_x_addr if ram_x_addr is not None else rmap.player_x_addr,
+            player_y_addr=ram_y_addr if ram_y_addr is not None else rmap.player_y_addr,
+            room_addrs=tuple(room_addrs) if room_addrs else rmap.room_addrs,
+        )
+    res = run_go_explore_nes(
+        sess.adapter,
+        sess.checkpoint,
+        rmap,
+        cfg=GoExploreConfig(
+            waves=max(1, waves),
+            cells_per_wave=max(1, cells_per_wave),
+            trials_per_cell=max(1, trials_per_cell),
+            horizon_frames=max(4, horizon_frames),
+            workers=max(1, workers),
+            seed=seed,
+            allow_socd=allow_socd,
+            dedup_mode=dedup_mode,
+            state_mask_flags=state_mask_flags,
+            use_concolic=use_concolic,
+            verify_runs=verify_runs,
+        ),
+    )
+    return {
+        "ram_map": rmap.to_dict(),
+        **res.to_dict(),
+    }
+
+
+@mcp.tool()
 def run_timing_sweep_scenario(config_path: str, out_dir: str, overwrite: bool = False) -> dict[str, Any]:
     """Run a declarative Track B timing scenario (RAM byte or visual crop checkpoints) with 10/10 cold check."""
     cfg_p = _resolve_workspace_or_allowed(config_path)
