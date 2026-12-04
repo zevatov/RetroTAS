@@ -407,14 +407,15 @@ def hunt_nes_flaws(
                 flip_res = solve_concolic_branch_flip(
                     adapter,
                     work_ckpt,
-                    seed_entries=seed_local_seq[: max(4, min(10, len(seed_local_seq)))],
+                    seed_entries=seed_local_seq[: max(2, min(4, len(seed_local_seq)))],
                     target_pc=flaw.pc,
                     controller_addr=c_ctrl,
                     allowed_buttons=hcfg.allowed_buttons,
                     allow_socd=hcfg.allow_socd,
                     verify_runs=0,
-                    max_candidates=6,
-                    max_frames=10,
+                    max_candidates=4,
+                    max_frames=4,
+                    unroll_schedule=(2, 4),
                 )
                 if flip_res.solved and flip_res.candidate_entries:
                     ce = list(flip_res.candidate_entries)
@@ -2007,6 +2008,7 @@ def _assault_wall_barriers(
     rng: random.Random,
     *,
     target_pcs: Sequence[int] = (),
+    enable_concolic: bool = True,
 ) -> list[DiscoveryReport]:
     """Attack physically proven blocking walls using speedrunner clip/zip/turnaround/crouch maneuvers."""
     if not barriers or ram_map.player_x_addr is None:
@@ -2046,31 +2048,33 @@ def _assault_wall_barriers(
 
     found: list[DiscoveryReport] = []
     seen_kinds: set[tuple[str, int]] = set()
-    for wb, prefix in barriers[:2]:
+    for b_idx, (wb, prefix) in enumerate(barriers[:2]):
         wckpt = adapter.advance_checkpoint(anchor_ckpt, prefix) if prefix else anchor_ckpt
         hold_dir = "|.......R|" if wb.direction == "R" else "|......L.|"
         try:
             seed_win = [prefix[-1] if prefix else hold_dir] * 22
             trials: list[tuple[int, str, list[str]]] = []
-            # Try Concolic Z3 v2.5 multi-frame branch flip directly at the wall-contact checkpoint before heuristics
-            try:
-                wflip = solve_concolic_branch_flip(
-                    adapter,
-                    wckpt,
-                    seed_entries=[hold_dir] * 4,
-                    target_pcs=target_pcs,
-                    controller_addr=ram_map.controller_addr,
-                    allowed_buttons=cfg.allowed_buttons,
-                    allow_socd=cfg.allow_socd,
-                    verify_runs=0,
-                    max_candidates=6,
-                    max_frames=10,
-                )
-                if wflip.solved and wflip.candidate_entries:
-                    pad_tail = [hold_dir] * max(8, 30 - len(wflip.candidate_entries))
-                    trials.append((len(trials) + 1, "concolic_wall_flip", wflip.candidate_entries + pad_tail))
-            except Exception:
-                pass
+            # Try Concolic Z3 v2.5 multi-frame branch flip on the primary wall-contact checkpoint
+            if enable_concolic and b_idx == 0:
+                try:
+                    wflip = solve_concolic_branch_flip(
+                        adapter,
+                        wckpt,
+                        seed_entries=[hold_dir] * 4,
+                        target_pcs=target_pcs,
+                        controller_addr=ram_map.controller_addr,
+                        allowed_buttons=cfg.allowed_buttons,
+                        allow_socd=cfg.allow_socd,
+                        verify_runs=0,
+                        max_candidates=3,
+                        max_frames=4,
+                        unroll_schedule=(2, 4),
+                    )
+                    if wflip.solved and wflip.candidate_entries:
+                        pad_tail = [hold_dir] * max(8, 30 - len(wflip.candidate_entries))
+                        trials.append((len(trials) + 1, "concolic_wall_flip", wflip.candidate_entries + pad_tail))
+                except Exception:
+                    pass
             base_tid = len(trials) + 1
             for tid in range(cfg.wall_clip_trials):
                 st = clip_strats[tid % len(clip_strats)] if tid < len(clip_strats) * 2 else rng.choice(clip_strats)
@@ -2280,6 +2284,7 @@ def hunt_autonomous_nes(
                         acfg,
                         rng,
                         target_pcs=wall_target_pcs,
+                        enable_concolic=(wave_idx == 0),
                     )
                     all_discoveries.extend(wall_discs)
                     # Feed successful wall-bypass trajectories back into frontier so later waves explore past broken walls.

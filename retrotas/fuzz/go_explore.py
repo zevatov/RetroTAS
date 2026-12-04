@@ -900,7 +900,8 @@ def run_go_explore_nes(
                             allow_socd=c.allow_socd,
                             verify_runs=0,
                             max_candidates=4,
-                            max_frames=min(10, max(4, c.horizon_frames)),
+                            max_frames=min(8, max(4, c.horizon_frames)),
+                            unroll_schedule=(4, 8),
                         )
                         if fl_res.solved and fl_res.candidate_entries:
                             f_pb = entries_to_pad_bytes(fl_res.candidate_entries)

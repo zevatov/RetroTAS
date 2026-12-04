@@ -1003,7 +1003,7 @@ def _run_frame_hybrid_trace(
     n = len(frame_steps)
     for idx, step in enumerate(frame_steps):
         if idx in scheduled_merges:
-            for c_alt, st_alt in scheduled_merges.pop(idx):
+            for c_alt, st_alt in scheduled_merges.pop(idx)[:4]:
                 merged = st_alt.clone()
                 merged.merge(c_alt, vm)
                 vm = merged
@@ -1061,12 +1061,16 @@ def _run_frame_hybrid_trace(
                                     d_fall,
                                 )
                             )
-                    for m_idx, rc_sub, alt_st in reconv_list:
+                    for m_idx, rc_sub, alt_st in reconv_list[:4]:
                         full_c = cond_flip if (isinstance(rc_sub, bool) and rc_sub) else _z3_and(z3, cond_flip, rc_sub)
-                        scheduled_merges.setdefault(m_idx, []).append((full_c, alt_st))
-                    for rc_e, alt_st in alt_exits:
-                        full_c = cond_flip if (isinstance(rc_e, bool) and rc_e) else _z3_and(z3, cond_flip, rc_e)
-                        end_exits.append((full_c, alt_st))
+                        bucket = scheduled_merges.setdefault(m_idx, [])
+                        if len(bucket) < 4:
+                            bucket.append((full_c, alt_st))
+                    if n <= 320:
+                        for rc_e, alt_st in alt_exits[:2]:
+                            full_c = cond_flip if (isinstance(rc_e, bool) and rc_e) else _z3_and(z3, cond_flip, rc_e)
+                            if len(end_exits) < 4:
+                                end_exits.append((full_c, alt_st))
                 if reconv_list:
                     m_first = min(m for m, _, _ in reconv_list)
                     has_trivial = any((isinstance(rs, bool) and rs) or z3.is_true(rs) for _, rs, _ in reconv_list)
@@ -1859,7 +1863,7 @@ def _solve_branch_candidates(
         pv_slice = pad_vars[:h_slice]
 
         solver = z3.Solver()
-        solver.set("timeout", 1500)
+        solver.set("timeout", 400 if len(pad_vars) >= 4 else 1200)
         for pv in pv_slice:
             if allowed_buttons != 0xFF:
                 solver.add((pv & (~allowed_buttons & 0xFF)) == 0)
@@ -1881,7 +1885,7 @@ def _solve_branch_candidates(
                 solved_model = solver.model()
             else:
                 solver.pop()
-                if solver.check() == z3.sat:
+                if h_slice <= 4 and solver.check() == z3.sat:
                     solved_model = solver.model()
         elif solver.check() == z3.sat:
             solved_model = solver.model()
@@ -2083,12 +2087,14 @@ def solve_concolic_branch_flip(
 
         for t in range(max_k):
             fsteps = fs_list[t] if t < len(fs_list) else l_slice
-            forks_cap = 16 if t < 4 else 10
+            short_trace = len(fsteps) <= 320
+            do_alt_dag = short_trace or t < 2
+            forks_cap = (12 if t < 2 else 6) if short_trace else (8 if t == 0 else (3 if t == 1 else 0))
             vm, brecs = _run_frame_hybrid_trace(
                 vm,
                 fsteps,
                 pad_expr=pad_vars[t],
-                explore_alt_sides=True,
+                explore_alt_sides=do_alt_dag,
                 max_forks=forks_cap,
             )
             for s_idx, pc, mnem, alt_pc, cond_flip, pconds, tgt_pc, fall_pc in brecs:

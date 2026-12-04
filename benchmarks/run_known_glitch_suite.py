@@ -552,7 +552,7 @@ def main() -> None:
     (args.out_dir / "known_glitch_suite.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
     md = [
-        "# RetroTAS v0.8.0 Phase 4E Benchmark Scoreboard",
+        "# RetroTAS v0.9.0 Phase 4F Benchmark Scoreboard",
         "",
         f"## 1. Classic NES Glitch Archetypes: **{nes_arch['rediscovered']}/{nes_arch['total']} ({nes_arch['rate_pct']}%)**",
         "",
@@ -574,9 +574,9 @@ def main() -> None:
         md.extend(
             [
                 "",
-                "## 3. Live Homebrew Closed-Loop Phase 4E Campaigns",
+                "## 3. Live Homebrew Closed-Loop Phase 4F Campaigns",
                 "",
-                "| ROM | Intro | AutoPILOT | Concolic v2 | Go-Explore | Waypoint/Room AutoResearch | Cold 10/10 | Mesen2 |",
+                "| ROM | Intro | AutoPILOT | Concolic v2.5 | Go-Explore | Waypoint/Room AutoResearch | Cold 10/10 | Mesen2 |",
                 "|---|---|---|---|---|---|---|---|",
             ]
         )

@@ -2150,8 +2150,9 @@ def run_phase4e_campaign(
                     allowed_buttons=ccfg.allowed_buttons,
                     allow_socd=ccfg.allow_socd,
                     verify_runs=min(ccfg.verify_runs, 10),
-                    max_candidates=8,
-                    max_frames=10,
+                    max_candidates=6,
+                    max_frames=8,
+                    unroll_schedule=(4, 8),
                 )
                 if cres.solved and cres.candidate_entries and (ccfg.allow_socd or not cres.socd_used):
                     mt = tuple(cres.candidate_entries)
@@ -2178,12 +2179,14 @@ def run_phase4e_campaign(
             except Exception as exc:
                 concolic_flips.append({"anchor": tag, "solved": False, "error": f"{type(exc).__name__}: {exc}"})
 
-        # Escalate up to 1 additional distinct physics/gate flaw PC directly into multi-frame macros
+        # Escalate up to 2 distinct physics/gate flaw PCs directly into multi-frame macros
+        extra_attempts = 0
         for extra_fl in static_flaws[:6]:
-            if len(concolic_macros) >= 4:
+            if len(concolic_macros) >= 4 or extra_attempts >= 2:
                 break
             if extra_fl.kind not in ("subpixel_zipping_candidate", "unclamped_coord_or_speed_math", "gate_flag_bypass"):
                 continue
+            extra_attempts += 1
             try:
                 ex_res = solve_concolic_branch_flip(
                     adapter,
@@ -2194,8 +2197,9 @@ def run_phase4e_campaign(
                     allowed_buttons=ccfg.allowed_buttons,
                     allow_socd=ccfg.allow_socd,
                     verify_runs=0,
-                    max_candidates=6,
-                    max_frames=8,
+                    max_candidates=4,
+                    max_frames=4,
+                    unroll_schedule=(2, 4),
                 )
                 if ex_res.solved and ex_res.candidate_entries and (ccfg.allow_socd or not ex_res.socd_used):
                     mt = tuple(ex_res.candidate_entries)
