@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import math
 import random
 from typing import Any, Callable, Sequence
@@ -11,17 +11,30 @@ from retrotas.adapters.base import ReplayVerification
 from retrotas.adapters.chimera_client import Checkpoint, ChimeraAdapter, decode_oam, read_nes_address_safe
 from retrotas.adapters.quickernes_native import (
     EXPLORE_FRAME_BAD_ACCESS,
+    EXPLORE_FRAME_LAG,
     PAD_BYTE_TO_LINE,
     QuickerNesHandle,
     QuickerNesWorkerPool,
     RtExploreSpec,
     SOCD_CLEAN_PAD_TABLE,
     entries_to_pad_bytes,
+    pc_bitmap_has,
     quickernes_native_available,
 )
 from retrotas.analysis.game_memory import GameMemory
 from retrotas.analysis.ram_tracker import NesRamMap
-from retrotas.fuzz.mutators import mutate_nes_entries
+from retrotas.fuzz.mutators import (
+    PHASE4C_EXPLOIT_STRATEGIES,
+    WALL_CLIP_STRATEGIES,
+    mutate_nes_entries,
+    targeted_hunt_mutations,
+)
+from retrotas.probes.detectors import (
+    ClipOrZipEvent,
+    WallBarrier,
+    detect_lag_frame_trigger,
+    detect_nes_physics_clip_or_skip,
+)
 
 CellKey = tuple[tuple[int, ...], int, int, int, int]
 
@@ -225,6 +238,9 @@ class CellRecord:
     bad_access_seen: bool = False
     lag_frames: int = 0
     frontier_score: float = 0.0
+    init_dist: float = 0.0
+    pc_novel_count: int = 0
+    ciram_sig: int = 0
 
 
 @dataclass
@@ -240,10 +256,14 @@ class GoExploreDiscovery:
     cold_verified: bool | None = None
     cold_detail: str = ""
     socd_used: bool = False
+    classification: str = "local_cell_shortcut"
+    details: dict[str, Any] = field(default_factory=dict)
+    requires_cycle_accurate_emu: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "kind": self.kind,
+            "classification": self.classification,
             "cell_key": [list(self.cell_key[0]), self.cell_key[1], self.cell_key[2], self.cell_key[3], self.cell_key[4]],
             "frame": self.frame,
             "old_frame": self.old_frame,
@@ -254,6 +274,8 @@ class GoExploreDiscovery:
             "cold_verified": self.cold_verified,
             "cold_detail": self.cold_detail,
             "socd_used": self.socd_used,
+            "details": self.details,
+            "requires_cycle_accurate_emu": self.requires_cycle_accurate_emu,
         }
 
 
@@ -264,8 +286,11 @@ class GoExploreArchive:
         self.cells: dict[CellKey, CellRecord] = {initial_cell.cell_key: initial_cell}
         self.seen_metrohashes: set[tuple[int, int]] = {initial_cell.metrohash}
         self.initial_room = initial_cell.room
-        self.best_room_rank: tuple[int, int] = (len(set()) , initial_cell.world_x)
+        self.init_world_x = initial_cell.world_x
+        self.init_player_y = initial_cell.player_y
+        self.best_room_rank: tuple[int, int] = (0, initial_cell.world_x)
         self.rooms_seen: set[tuple[int, ...]] = {initial_cell.room}
+        self.seen_end_pcs: set[int] = set()
         self.total_updates = 1
         self.timesaves_found: list[tuple[CellKey, int, int]] = []
 
@@ -280,6 +305,8 @@ class GoExploreArchive:
         """
         self.seen_metrohashes.add(rec.metrohash)
         self.rooms_seen.add(rec.room)
+        if rec.init_dist <= 0.0:
+            rec.init_dist = float(abs(rec.world_x - self.init_world_x) + abs(rec.player_y - self.init_player_y))
         existing = self.cells.get(rec.cell_key)
         if existing is None:
             self.cells[rec.cell_key] = rec
@@ -288,6 +315,7 @@ class GoExploreArchive:
         if rec.min_frame < existing.min_frame:
             saved = existing.min_frame - rec.min_frame
             rec.visits = existing.visits + 1
+            rec.pc_novel_count = max(rec.pc_novel_count, existing.pc_novel_count)
             self.cells[rec.cell_key] = rec
             self.timesaves_found.append((rec.cell_key, existing.min_frame, rec.min_frame))
             self.total_updates += 1
@@ -296,15 +324,17 @@ class GoExploreArchive:
         return False, 0
 
     def select_cell(self, rng: random.Random) -> CellRecord:
-        """Select a frontier or rarely-visited cell weighted by rarity, distance, and novel rooms."""
+        """Select a frontier or rarely-visited cell weighted by rarity, omni-directional excursion, PC novelty, and rooms."""
         records = list(self.cells.values())
+        excursions = [abs(r.world_x - self.init_world_x) + abs(r.player_y - self.init_player_y) for r in records]
+        max_exc = max(excursions, default=1)
         weights: list[float] = []
-        max_wx = max((r.world_x for r in records), default=1)
-        for r in records:
+        for r, exc in zip(records, excursions, strict=True):
             rarity = 1.0 / math.sqrt(max(1, r.visits))
             room_bonus = 2.2 if r.room != self.initial_room else 1.0
-            dist_bonus = 1.0 + (r.world_x / max(1.0, float(max_wx))) * 1.4
-            w = rarity * room_bonus * dist_bonus + max(0.0, r.frontier_score) * 0.25
+            dist_bonus = 1.0 + (exc / max(1.0, float(max_exc))) * 1.4
+            pc_bonus = min(1.5, 0.25 * float(r.pc_novel_count))
+            w = rarity * room_bonus * (dist_bonus + pc_bonus) + max(0.0, r.frontier_score) * 0.25
             weights.append(max(0.01, w))
         chosen = rng.choices(records, weights=weights, k=1)[0]
         return chosen
@@ -312,7 +342,12 @@ class GoExploreArchive:
     def furthest_cell(self) -> CellRecord:
         return max(
             self.cells.values(),
-            key=lambda r: (1 if r.room != self.initial_room else 0, r.world_x, -r.min_frame),
+            key=lambda r: (
+                1 if r.room != self.initial_room else 0,
+                r.world_x,
+                abs(r.world_x - self.init_world_x) + abs(r.player_y - self.init_player_y),
+                -r.min_frame,
+            ),
         )
 
     def summarize(self) -> dict[str, Any]:
@@ -346,6 +381,8 @@ class GoExploreConfig:
     verify_top_k: int = 2
     use_concolic: bool = False
     concolic_budget: int = 2
+    track_pc_novelty: bool = False
+    wall_barriers: tuple[WallBarrier, ...] = ()
 
 
 @dataclass
@@ -381,6 +418,191 @@ class GoExploreResult:
         }
 
 
+def _compute_ciram_fnv1a_sig(ciram: bytes) -> int:
+    limit = min(len(ciram), 4096)
+    if limit < 1024:
+        return 0
+    h = 2166136261
+    for off in range(0, limit - 3, 64):
+        word = int.from_bytes(ciram[off : off + 4], "little")
+        h = ((h ^ word) * 16777619) & 0xFFFFFFFF
+    return h
+
+
+def _frames_to_clip_timeline(
+    c_frames: Any,
+    row_off: int,
+    tlen: int,
+    cell: CellRecord,
+    *,
+    ram_map: NesRamMap,
+    n_rooms: int,
+) -> tuple[list[dict[str, int]], list[int]]:
+    has_x_hi = ram_map.player_x_hi_addr is not None
+    has_x_sub = getattr(ram_map, "x_subpixel_addr", None) is not None
+    has_y_sub = getattr(ram_map, "y_subpixel_addr", None) is not None
+    rkeys = tuple(f"r{i}" for i in range(n_rooms))
+
+    def _row(
+        f_idx: int,
+        wx: int,
+        py: int,
+        rm: tuple[int, ...],
+        x_sub: int,
+        y_sub: int,
+        lag_bit: int,
+    ) -> dict[str, int]:
+        d: dict[str, int] = {
+            "frame": f_idx,
+            "x_lo": wx & 0xFF,
+            "y_lo": py & 0xFF,
+            "lag_frame": lag_bit,
+        }
+        if has_x_hi:
+            d["x_hi"] = (wx >> 8) & 0xFF
+        if has_x_sub:
+            d["x_sub"] = x_sub & 0xFF
+        if has_y_sub:
+            d["y_sub"] = y_sub & 0xFF
+        for i, rk in enumerate(rkeys):
+            d[rk] = rm[i] if i < len(rm) else 0
+        return d
+
+    tl: list[dict[str, int]] = [
+        _row(0, cell.world_x, cell.player_y, cell.room, 0, 0, 0)
+    ]
+    ciram_sigs: list[int] = [int(cell.ciram_sig)]
+    for fi in range(tlen):
+        fr = c_frames[row_off + fi]
+        wx_f = int(fr.world_x)
+        py_f = int(fr.world_y)
+        rm_f = _unpack_room_tuple(int(fr.room_packed), n_rooms)
+        lag_bit = 1 if (int(fr.frame_flags) & EXPLORE_FRAME_LAG) else 0
+        tl.append(_row(fi + 1, wx_f, py_f, rm_f, int(fr.x_sub), int(fr.y_sub), lag_bit))
+        ciram_sigs.append(int(fr.ciram_sig))
+    return tl, ciram_sigs
+
+
+_CLASSIFICATION_PRIORITY: dict[str, int] = {
+    "controlled_ace": 0,
+    "wall_bypass_clip": 1,
+    "ciram_wall_clip": 2,
+    "sequence_break_room": 3,
+    "subpixel_zip_anomaly": 4,
+    "coord_wrap_or_teleport": 5,
+    "velocity_or_coord_jump": 6,
+    "lag_frame_trigger": 7,
+    "bad_access_or_glitch": 8,
+    "frontier_room_transition": 9,
+    "local_cell_shortcut": 10,
+}
+
+
+def _classify_explore_discovery(
+    *,
+    base_kind: str,
+    saved_frames: int,
+    c_frames: Any,
+    row_off: int,
+    tlen: int,
+    cell: CellRecord,
+    rm_end: tuple[int, ...],
+    wx_end: int,
+    max_abs_dx: int,
+    max_abs_dy: int,
+    bad_acc: bool,
+    end_pc: int,
+    lag_frames: int,
+    ram_map: NesRamMap,
+    n_rooms: int,
+    earlier_rooms: set[tuple[int, ...]],
+    ciram_bytes: bytes,
+    wall_barriers: tuple[WallBarrier, ...],
+) -> tuple[str, dict[str, Any]]:
+    details: dict[str, Any] = {
+        "base_kind": base_kind,
+        "max_abs_dx": max_abs_dx,
+        "max_abs_dy": max_abs_dy,
+        "lag_frames": lag_frames,
+    }
+    if bad_acc:
+        bad_pc = end_pc if end_pc < 0x8000 else -1
+        bad_f = tlen
+        for fi in range(tlen):
+            fr = c_frames[row_off + fi]
+            if (int(fr.frame_flags) & EXPLORE_FRAME_BAD_ACCESS) and int(fr.pc) < 0x8000:
+                bad_pc = int(fr.pc)
+                bad_f = fi + 1
+                break
+        if 0 <= bad_pc < 0x8000:
+            details["pc"] = f"0x{bad_pc:04X}"
+            details["bad_frame"] = bad_f
+            return "controlled_ace", details
+        if base_kind == "bad_access_or_glitch":
+            return "bad_access_or_glitch", details
+
+    dx_gate = max(ram_map.normal_max_dx * 2 + 2, 10)
+    dy_gate = max(ram_map.normal_max_dy * 2 + 2, 10)
+    barrier_cross = any(
+        (wb.direction == "R" and cell.world_x <= wb.wall_x + 4 and wx_end >= wb.wall_x + 6)
+        or (wb.direction == "L" and cell.world_x >= wb.wall_x - 4 and wx_end <= wb.wall_x - 6)
+        for wb in wall_barriers
+    )
+    worth_clip_scan = (
+        rm_end != cell.room
+        or max_abs_dx > dx_gate
+        or max_abs_dy > dy_gate
+        or saved_frames >= 4
+        or barrier_cross
+    )
+    if worth_clip_scan and tlen >= 1:
+        tl, ciram_sigs = _frames_to_clip_timeline(
+            c_frames,
+            row_off,
+            tlen,
+            cell,
+            ram_map=ram_map,
+            n_rooms=n_rooms,
+        )
+        rkeys = tuple(f"r{i}" for i in range(n_rooms))
+        sub_keys_list: list[str] = []
+        if getattr(ram_map, "x_subpixel_addr", None) is not None:
+            sub_keys_list.append("x_sub")
+        if getattr(ram_map, "y_subpixel_addr", None) is not None:
+            sub_keys_list.append("y_sub")
+        cevs: list[ClipOrZipEvent] = detect_nes_physics_clip_or_skip(
+            tl,
+            x_key="x_lo",
+            x_hi_key="x_hi" if ram_map.player_x_hi_addr is not None else None,
+            y_key="y_lo",
+            subpixel_keys=tuple(sub_keys_list),
+            room_keys=rkeys,
+            normal_max_dx=ram_map.normal_max_dx,
+            normal_max_dy=ram_map.normal_max_dy,
+            earlier_rooms=earlier_rooms or None,
+            ciram_bytes=ciram_bytes,
+            ciram_sigs=ciram_sigs,
+            wall_barriers=wall_barriers,
+        )
+        if cevs:
+            cevs.sort(key=lambda e: _CLASSIFICATION_PRIORITY.get(e.kind, 99))
+            top = cevs[0]
+            details["clip_events"] = [
+                {"kind": e.kind, "frame": e.frame, "desc": e.description, "details": e.details}
+                for e in cevs[:4]
+            ]
+            return top.kind, details
+        if lag_frames >= 3:
+            lag_evs = detect_lag_frame_trigger(tl, min_streak=2)
+            if lag_evs:
+                details["lag_events"] = [e.details for e in lag_evs[:3]]
+                return "lag_frame_trigger", details
+
+    if base_kind == "room_transition":
+        return "frontier_room_transition", details
+    return "local_cell_shortcut", details
+
+
 def run_go_explore_nes(
     adapter: ChimeraAdapter,
     start_ckpt: Checkpoint,
@@ -390,6 +612,7 @@ def run_go_explore_nes(
     flag_addrs: tuple[int, ...] = (),
     macro_library: Sequence[Sequence[str]] | None = None,
     goal_predicate: Callable[[bytes, NesRamMap], bool] | None = None,
+    seed_checkpoints: Sequence[Checkpoint] | None = None,
 ) -> GoExploreResult:
     """Execute high-throughput Go-Explore search backed by native libquickerNES + MetroHash dedup."""
     import time
@@ -424,27 +647,77 @@ def run_go_explore_nes(
         ram0 = h0.ram_bytes()
         oam0 = h0.read_domain("OAM")
         wram0 = h0.read_domain("WRAM")
+        ciram0 = h0.read_domain("CIRAM (nametables)")
         mh0 = h0.metrohash128(include_phase=False)
 
-    k0, r0, wx0, py0 = compute_behavior_cell(
-        ram0,
-        ram_map,
-        flag_addrs=flag_addrs,
-        oam_bytes=oam0,
-        wram=wram0,
-    )
-    root_rec = CellRecord(
-        cell_key=k0,
-        min_frame=len(base_prefix),
-        room=r0,
-        world_x=wx0,
-        player_y=py0,
-        native_state=st0,
-        ram=ram0,
-        metrohash=mh0,
-        path_entries=list(base_prefix),
-    )
-    archive = GoExploreArchive(root_rec)
+        k0, r0, wx0, py0 = compute_behavior_cell(
+            ram0,
+            ram_map,
+            flag_addrs=flag_addrs,
+            oam_bytes=oam0,
+            wram=wram0,
+        )
+        root_rec = CellRecord(
+            cell_key=k0,
+            min_frame=len(base_prefix),
+            room=r0,
+            world_x=wx0,
+            player_y=py0,
+            native_state=st0,
+            ram=ram0,
+            metrohash=mh0,
+            path_entries=list(base_prefix),
+            ciram_sig=_compute_ciram_fnv1a_sig(ciram0),
+        )
+        archive = GoExploreArchive(root_rec)
+
+        if seed_checkpoints:
+            for sc in seed_checkpoints:
+                sc_prefix = [l for l in sc.movie_prefix if l.startswith("|")]
+                if sc.native_state is not None:
+                    if c.state_mask_flags != 0 and len(sc.native_state) != h0.state_size():
+                        st_s = h0.convert_state(sc.native_state, 0, c.state_mask_flags)
+                    else:
+                        st_s = sc.native_state
+                else:
+                    h0.reset()
+                    h0.step_many(sc_prefix, render=False)
+                    st_s = h0.save_state()
+                h0.load_state(st_s)
+                ram_s = h0.ram_bytes()
+                oam_s = h0.read_domain("OAM")
+                wram_s = h0.read_domain("WRAM")
+                ciram_s = h0.read_domain("CIRAM (nametables)")
+                mh_s = h0.metrohash128(include_phase=False)
+                ks, rs, wxs, pys = compute_behavior_cell(
+                    ram_s,
+                    ram_map,
+                    flag_addrs=flag_addrs,
+                    oam_bytes=oam_s,
+                    wram=wram_s,
+                )
+                archive.add_or_update(
+                    CellRecord(
+                        cell_key=ks,
+                        min_frame=len(sc_prefix),
+                        room=rs,
+                        world_x=wxs,
+                        player_y=pys,
+                        native_state=st_s,
+                        ram=ram_s,
+                        metrohash=mh_s,
+                        path_entries=sc_prefix,
+                        frontier_score=max(0.0, float(abs(wxs - wx0) + abs(pys - py0)) / 32.0),
+                        ciram_sig=_compute_ciram_fnv1a_sig(ciram_s),
+                    )
+                )
+
+    earlier_rooms: set[tuple[int, ...]] = set(archive.rooms_seen)
+    seen_pc_bitmap = bytearray(8192)
+    if c.track_pc_novelty:
+        init_bmap, _, _, _ = adapter.run_pc_probe(start_ckpt, ["|........|"])
+        if len(init_bmap) == len(seen_pc_bitmap):
+            seen_pc_bitmap[:] = init_bmap
 
     macros: list[list[str]] = [list(m[: c.horizon_frames]) for m in _BASE_MACROS]
     if macro_library:
@@ -469,6 +742,9 @@ def run_go_explore_nes(
     if not macro_pad_bytes:
         macro_pad_bytes.append(bytes([0x80] * max(1, c.horizon_frames)))
 
+    exploit_strats = tuple(
+        s for s in (WALL_CLIP_STRATEGIES + PHASE4C_EXPLOIT_STRATEGIES) if c.allow_socd or s != "opposite_dir_cancel"
+    )
     explore_spec, n_rooms = _build_explore_spec(ram_map, flag_addrs)
 
     discoveries: list[GoExploreDiscovery] = []
@@ -479,6 +755,17 @@ def run_go_explore_nes(
     concolic_used = 0
     concolic_tried_cells: set[CellKey] = set()
     t_start = time.perf_counter()
+
+    def _count_novel_pcs_row(row_off: int, tlen: int, c_frames: Any) -> int:
+        if not c.track_pc_novelty or tlen <= 0:
+            return 0
+        added = 0
+        for fi in range(tlen):
+            pc_v = int(c_frames[row_off + fi].pc)
+            if pc_v >= 0x8000 and not pc_bitmap_has(seen_pc_bitmap, pc_v):
+                seen_pc_bitmap[pc_v >> 3] |= 1 << (pc_v & 7)
+                added += 1
+        return added
 
     with QuickerNesWorkerPool(
         rom_bytes,
@@ -557,6 +844,18 @@ def run_go_explore_nes(
                 for ti in range(tpc):
                     if ti < len(macro_pad_bytes):
                         pseq = macro_pad_bytes[ti]
+                    elif ti % 5 == 0 and exploit_strats:
+                        seed_s = list(rng.choice(macros))
+                        _st_name, mseq = targeted_hunt_mutations(
+                            seed_s,
+                            rng,
+                            allowed_buttons=0xFF,
+                            strategy=rng.choice(exploit_strats),
+                            allow_socd=c.allow_socd,
+                        )
+                        pseq = entries_to_pad_bytes(mseq)
+                        if not c.allow_socd:
+                            pseq = bytes(SOCD_CLEAN_PAD_TABLE[b] for b in pseq)
                     elif ti % 8 == 0:
                         seed_s = list(rng.choice(macros))
                         mseq = mutate_nes_entries(
@@ -603,8 +902,8 @@ def run_go_explore_nes(
             st_mv = res["states_view"]
 
             # Collect mid-horizon novel/faster cell candidates that need parallel state serialization
-            mid_candidates: dict[CellKey, tuple[int, int, bytes, CellKey, tuple[int, ...], int, int, bool, int]] = {}
-            missing_end_reqs: list[tuple[int, int, bytes, CellKey, tuple[int, ...], int, int, int, bool, tuple[int, int], bytes]] = []
+            mid_candidates: dict[CellKey, tuple[int, int, bytes, CellKey, tuple[int, ...], int, int, bool, int, int, int, int]] = {}
+            missing_end_reqs: list[tuple[int, int, bytes, CellKey, tuple[int, ...], int, int, int, bool, tuple[int, int], bytes, int, int, int]] = []
 
             for idx, (ci, pseq) in enumerate(wave_trials):
                 tlen = lengths[idx]
@@ -614,6 +913,9 @@ def run_go_explore_nes(
                 tr_out = c_trials[idx]
                 bad_acc = bool(tr_out.bad_access)
                 lag_f = int(tr_out.lag_frames)
+                max_dx = int(tr_out.max_abs_dx)
+                max_dy = int(tr_out.max_abs_dy)
+                end_pc = int(tr_out.end_pc)
                 mh = (int(tr_out.hash_hi), int(tr_out.hash_lo))
 
                 # Scan intermediate frames 0 .. tlen - 2 for transient room transitions / faster cells
@@ -645,6 +947,9 @@ def run_go_explore_nes(
                                 py_mid,
                                 f_bad,
                                 lag_f,
+                                int(fr.ciram_sig),
+                                idx,
+                                f_idx + 1,
                             )
 
                 # End-of-trial frame (tlen - 1) — savestate already serialized in parallel by C++ worker!
@@ -653,6 +958,7 @@ def run_go_explore_nes(
                 rm_end = _unpack_room_tuple(int(fr_end.room_packed), n_rooms)
                 wx_end = int(fr_end.world_x)
                 py_end = int(fr_end.world_y)
+                ciram_end = int(fr_end.ciram_sig)
                 ck_end: CellKey = (
                     rm_end,
                     wx_end // 16,
@@ -672,6 +978,7 @@ def run_go_explore_nes(
                         st_new = bytes(st_mv[idx * st_stride : (idx + 1) * st_stride])
                         seq_lines = [PAD_BYTE_TO_LINE[b] for b in pseq]
                         full_path = list(cell.path_entries) + seq_lines
+                        novel_pcs = _count_novel_pcs_row(row_off, tlen, c_frames)
                         is_new, saved_frames = archive.add_or_update(
                             CellRecord(
                                 cell_key=ck_end,
@@ -686,12 +993,34 @@ def run_go_explore_nes(
                                 bad_access_seen=bad_acc,
                                 lag_frames=lag_f,
                                 frontier_score=max(0.0, float(abs(wx_end - cell.world_x) + abs(py_end - cell.player_y)) / 16.0),
+                                pc_novel_count=novel_pcs,
+                                ciram_sig=ciram_end,
                             )
                         )
                         if saved_frames > 0:
                             dkey = ("timesave", ck_end, end_frame)
                             if dkey not in seen_disc_keys:
                                 seen_disc_keys.add(dkey)
+                                cls, det = _classify_explore_discovery(
+                                    base_kind="timesave",
+                                    saved_frames=saved_frames,
+                                    c_frames=c_frames,
+                                    row_off=row_off,
+                                    tlen=tlen,
+                                    cell=cell,
+                                    rm_end=rm_end,
+                                    wx_end=wx_end,
+                                    max_abs_dx=max_dx,
+                                    max_abs_dy=max_dy,
+                                    bad_acc=bad_acc,
+                                    end_pc=end_pc,
+                                    lag_frames=lag_f,
+                                    ram_map=ram_map,
+                                    n_rooms=n_rooms,
+                                    earlier_rooms=earlier_rooms,
+                                    ciram_bytes=ciram0,
+                                    wall_barriers=c.wall_barriers,
+                                )
                                 discoveries.append(
                                     GoExploreDiscovery(
                                         kind="timesave",
@@ -702,12 +1031,34 @@ def run_go_explore_nes(
                                         world_x=wx_end,
                                         room=rm_end,
                                         entries=full_path,
+                                        classification=cls,
+                                        details=det,
                                     )
                                 )
                         elif is_new and rm_end != cell.room:
                             dkey = ("room_transition", ck_end, end_frame)
                             if dkey not in seen_disc_keys:
                                 seen_disc_keys.add(dkey)
+                                cls, det = _classify_explore_discovery(
+                                    base_kind="room_transition",
+                                    saved_frames=0,
+                                    c_frames=c_frames,
+                                    row_off=row_off,
+                                    tlen=tlen,
+                                    cell=cell,
+                                    rm_end=rm_end,
+                                    wx_end=wx_end,
+                                    max_abs_dx=max_dx,
+                                    max_abs_dy=max_dy,
+                                    bad_acc=bad_acc,
+                                    end_pc=end_pc,
+                                    lag_frames=lag_f,
+                                    ram_map=ram_map,
+                                    n_rooms=n_rooms,
+                                    earlier_rooms=earlier_rooms,
+                                    ciram_bytes=ciram0,
+                                    wall_barriers=c.wall_barriers,
+                                )
                                 discoveries.append(
                                     GoExploreDiscovery(
                                         kind="room_transition",
@@ -718,11 +1069,13 @@ def run_go_explore_nes(
                                         world_x=wx_end,
                                         room=rm_end,
                                         entries=full_path,
+                                        classification=cls,
+                                        details=det,
                                     )
                                 )
                     else:
                         missing_end_reqs.append(
-                            (end_frame, ci, pseq, ck_end, rm_end, wx_end, py_end, lag_f, bad_acc, mh, end_ram)
+                            (end_frame, ci, pseq, ck_end, rm_end, wx_end, py_end, lag_f, bad_acc, mh, end_ram, ciram_end, idx, tlen)
                         )
 
                 if bad_acc:
@@ -730,6 +1083,26 @@ def run_go_explore_nes(
                     if dkey not in seen_disc_keys:
                         seen_disc_keys.add(dkey)
                         seq_lines = [PAD_BYTE_TO_LINE[b] for b in pseq]
+                        cls, det = _classify_explore_discovery(
+                            base_kind="bad_access_or_glitch",
+                            saved_frames=0,
+                            c_frames=c_frames,
+                            row_off=row_off,
+                            tlen=tlen,
+                            cell=cell,
+                            rm_end=rm_end,
+                            wx_end=wx_end,
+                            max_abs_dx=max_dx,
+                            max_abs_dy=max_dy,
+                            bad_acc=bad_acc,
+                            end_pc=end_pc,
+                            lag_frames=lag_f,
+                            ram_map=ram_map,
+                            n_rooms=n_rooms,
+                            earlier_rooms=earlier_rooms,
+                            ciram_bytes=ciram0,
+                            wall_barriers=c.wall_barriers,
+                        )
                         discoveries.append(
                             GoExploreDiscovery(
                                 kind="bad_access_or_glitch",
@@ -740,21 +1113,23 @@ def run_go_explore_nes(
                                 world_x=wx_end,
                                 room=rm_end,
                                 entries=list(cell.path_entries) + seq_lines,
+                                classification=cls,
+                                details=det,
                             )
                         )
 
             # Save any mid-horizon or dedup-collided states in ONE parallel C++ pool call (zero single-thread replay!)
             save_jobs: list[tuple[int, bytes]] = []
-            save_meta: list[tuple[int, int, bytes, CellKey, tuple[int, ...], int, int, bool, int]] = []
+            save_meta: list[tuple[int, int, bytes, CellKey, tuple[int, ...], int, int, bool, int, int, int, int]] = []
             for item in mid_candidates.values():
-                f_abs, ci, psub, ck_m, rm_m, wx_m, py_m, bad_m, lag_m = item
+                f_abs, ci, psub, ck_m, rm_m, wx_m, py_m, bad_m, lag_m, csig_m, tidx_m, tsub_m = item
                 if not archive.has_better_or_equal(ck_m, f_abs):
                     save_jobs.append((ci, psub))
                     save_meta.append(item)
-            for end_f, ci, pseq, ck_e, rm_e, wx_e, py_e, lag_e, bad_e, _mh_e, _ram_e in missing_end_reqs:
+            for end_f, ci, pseq, ck_e, rm_e, wx_e, py_e, lag_e, bad_e, _mh_e, _ram_e, csig_e, tidx_e, tsub_e in missing_end_reqs:
                 if not archive.has_better_or_equal(ck_e, end_f):
                     save_jobs.append((ci, pseq))
-                    save_meta.append((end_f, ci, pseq, ck_e, rm_e, wx_e, py_e, bad_e, lag_e))
+                    save_meta.append((end_f, ci, pseq, ck_e, rm_e, wx_e, py_e, bad_e, lag_e, csig_e, tidx_e, tsub_e))
 
             if save_jobs:
                 saved_parallel = pool.save_states_parallel(
@@ -762,13 +1137,16 @@ def run_go_explore_nes(
                     save_jobs,
                     state_mask_flags=c.state_mask_flags,
                 )
-                for (st_p, ram_p, mh_p), (f_abs, ci, psub, ck_p, rm_p, wx_p, py_p, bad_p, lag_p) in zip(
+                for (st_p, ram_p, mh_p), (f_abs, ci, psub, ck_p, rm_p, wx_p, py_p, bad_p, lag_p, csig_p, tidx_p, tsub_p) in zip(
                     saved_parallel, save_meta
                 ):
                     if archive.has_better_or_equal(ck_p, f_abs):
                         continue
                     cell = chosen_cells[ci]
+                    tr_out_p = c_trials[tidx_p]
+                    row_off_p = tidx_p * max_h
                     full_path = list(cell.path_entries) + [PAD_BYTE_TO_LINE[b] for b in psub]
+                    novel_pcs = _count_novel_pcs_row(row_off_p, tsub_p, c_frames)
                     is_new, saved_frames = archive.add_or_update(
                         CellRecord(
                             cell_key=ck_p,
@@ -783,12 +1161,34 @@ def run_go_explore_nes(
                             bad_access_seen=bad_p,
                             lag_frames=lag_p,
                             frontier_score=max(0.0, float(abs(wx_p - cell.world_x) + abs(py_p - cell.player_y)) / 16.0),
+                            pc_novel_count=novel_pcs,
+                            ciram_sig=csig_p,
                         )
                     )
                     if saved_frames > 0:
                         dkey = ("timesave", ck_p, f_abs)
                         if dkey not in seen_disc_keys:
                             seen_disc_keys.add(dkey)
+                            cls, det = _classify_explore_discovery(
+                                base_kind="timesave",
+                                saved_frames=saved_frames,
+                                c_frames=c_frames,
+                                row_off=row_off_p,
+                                tlen=tsub_p,
+                                cell=cell,
+                                rm_end=rm_p,
+                                wx_end=wx_p,
+                                max_abs_dx=int(tr_out_p.max_abs_dx),
+                                max_abs_dy=int(tr_out_p.max_abs_dy),
+                                bad_acc=bad_p,
+                                end_pc=int(tr_out_p.end_pc),
+                                lag_frames=lag_p,
+                                ram_map=ram_map,
+                                n_rooms=n_rooms,
+                                earlier_rooms=earlier_rooms,
+                                ciram_bytes=ciram0,
+                                wall_barriers=c.wall_barriers,
+                            )
                             discoveries.append(
                                 GoExploreDiscovery(
                                     kind="timesave",
@@ -799,12 +1199,34 @@ def run_go_explore_nes(
                                     world_x=wx_p,
                                     room=rm_p,
                                     entries=full_path,
+                                    classification=cls,
+                                    details=det,
                                 )
                             )
                     elif is_new and rm_p != cell.room:
                         dkey = ("room_transition", ck_p, f_abs)
                         if dkey not in seen_disc_keys:
                             seen_disc_keys.add(dkey)
+                            cls, det = _classify_explore_discovery(
+                                base_kind="room_transition",
+                                saved_frames=0,
+                                c_frames=c_frames,
+                                row_off=row_off_p,
+                                tlen=tsub_p,
+                                cell=cell,
+                                rm_end=rm_p,
+                                wx_end=wx_p,
+                                max_abs_dx=int(tr_out_p.max_abs_dx),
+                                max_abs_dy=int(tr_out_p.max_abs_dy),
+                                bad_acc=bad_p,
+                                end_pc=int(tr_out_p.end_pc),
+                                lag_frames=lag_p,
+                                ram_map=ram_map,
+                                n_rooms=n_rooms,
+                                earlier_rooms=earlier_rooms,
+                                ciram_bytes=ciram0,
+                                wall_barriers=c.wall_barriers,
+                            )
                             discoveries.append(
                                 GoExploreDiscovery(
                                     kind="room_transition",
@@ -815,6 +1237,8 @@ def run_go_explore_nes(
                                     world_x=wx_p,
                                     room=rm_p,
                                     entries=full_path,
+                                    classification=cls,
+                                    details=det,
                                 )
                             )
         total_l1 = pool.dedup_l1_hits
@@ -823,10 +1247,11 @@ def run_go_explore_nes(
     elapsed = max(1e-6, time.perf_counter() - t_start)
     fps = total_frames / elapsed
 
-    # Cold verify top discoveries through reference chimera-run
+    # Cold verify highest-leverage discoveries through reference chimera-run
     verify_targets = sorted(
         discoveries,
         key=lambda d: (
+            _CLASSIFICATION_PRIORITY.get(d.classification, 50),
             1 if d.kind == "timesave" else (2 if d.kind == "room_transition" else 3),
             -d.timesave_frames,
             d.frame,
@@ -877,3 +1302,89 @@ def run_go_explore_nes(
         discoveries=discoveries,
         archive_summary=summary,
     )
+
+
+def build_go_explore_seeds_from_entries(
+    adapter: ChimeraAdapter,
+    start_ckpt: Checkpoint,
+    entries: Sequence[str],
+    ram_map: NesRamMap,
+    *,
+    stride_frames: int = 40,
+    state_mask_flags: int = 0,
+    flat_code_map: bool = False,
+) -> list[Checkpoint]:
+    """Extract evenly spaced, room-transition, and wall-contact warm-start Checkpoints along `entries`."""
+    if not quickernes_native_available():
+        return []
+    seq = [line for line in entries if line.startswith("|")]
+    if not seq:
+        return []
+    rom_bytes = adapter.game.read_bytes()
+    header_lines = [l for l in start_ckpt.movie_prefix if not l.startswith("|")]
+    base_prefix = [l for l in start_ckpt.movie_prefix if l.startswith("|")]
+    out: list[Checkpoint] = []
+    stride = max(8, stride_frames)
+
+    def _read_room(ram: bytes, wram: bytes) -> tuple[int, ...]:
+        return tuple(
+            int(v)
+            for a in ram_map.room_addrs[:4]
+            if (v := read_nes_address_safe(ram, a, wram=wram)) is not None
+        )
+
+    with QuickerNesHandle(
+        rom_bytes,
+        flat_code_map=flat_code_map,
+        state_mask_flags=state_mask_flags,
+    ) as h:
+        if start_ckpt.native_state is not None:
+            if state_mask_flags != 0 and len(start_ckpt.native_state) != h.state_size():
+                st_cur = h.convert_state(start_ckpt.native_state, 0, state_mask_flags)
+                h.load_state(st_cur)
+            else:
+                h.load_state(start_ckpt.native_state)
+        else:
+            h.step_many(base_prefix, render=False)
+        ram_prev = h.ram_bytes()
+        wram_prev = h.read_domain("WRAM")
+        prev_room = _read_room(ram_prev, wram_prev)
+        prev_x = _extract_world_x(ram_prev, ram_map)
+        stall_run = 0
+        last_saved = -stride
+        pad_seq = entries_to_pad_bytes(seq)
+
+        for idx, (line, pb) in enumerate(zip(seq, pad_seq, strict=True)):
+            h.step(pb, render=False)
+            ram_now = h.ram_bytes()
+            wram_now = h.read_domain("WRAM") if ram_map.room_addrs and any(a >= 0x6000 for a in ram_map.room_addrs) else b""
+            room_now = _read_room(ram_now, wram_now)
+            x_now = _extract_world_x(ram_now, ram_map)
+            dir_held = len(line) >= 10 and any(line[pos] != "." for pos in (5, 6, 7, 8))
+            if dir_held and prev_x is not None and x_now is not None and x_now == prev_x:
+                stall_run += 1
+            else:
+                stall_run = 0
+            room_changed = bool(room_now and room_now != prev_room)
+            wall_hit = stall_run == 8
+            on_stride = (idx - last_saved) >= stride
+            if room_changed or wall_hit or on_stride or idx == len(seq) - 1:
+                last_saved = idx
+                out.append(
+                    Checkpoint(
+                        frame=start_ckpt.frame + idx + 1,
+                        project=start_ckpt.project,
+                        state_file=None,
+                        ram=ram_now,
+                        prg_rom=start_ckpt.prg_rom,
+                        registers=h.registers(),
+                        input_key=start_ckpt.input_key,
+                        movie_prefix=header_lines + base_prefix + list(seq[: idx + 1]),
+                        ines_header=start_ckpt.ines_header,
+                        mapper_id=start_ckpt.mapper_id,
+                        native_state=h.save_state(),
+                    )
+                )
+            prev_room = room_now
+            prev_x = x_now
+    return out

@@ -30,6 +30,7 @@ from retrotas.adapters.quickernes_native import (
     _parse_nes_line_bits,
     encode_watches,
 )
+from retrotas.analysis.game_memory import GameMemory
 from retrotas.analysis.ram_tracker import NesRamMap, auto_discover_nes_ram
 from retrotas.fuzz.mutators import (
     NES_BUTTON_CHARS,
@@ -841,31 +842,46 @@ def run_nes_controller(
 
 
 class RomAutoresearchCache:
-    """Per-ROM mute-signature & best-route cache under `.build/retrotas_cache/<rom_sha256[:16]>.json`."""
+    """Per-ROM mute-signature & best-route cache unified under `.retrotas/memory/<rom_sha256[:16]>/`."""
 
     def __init__(self, rom_path: Path, cache_dir: Path | None = None) -> None:
         self.rom_path = rom_path
-        self.cache_dir = cache_dir if cache_dir is not None else DEFAULT_CACHE_DIR
-        digest = sha256(rom_path.read_bytes()).hexdigest()[:16] if rom_path.exists() else sha256(str(rom_path).encode()).hexdigest()[:16]
-        self.file_path = self.cache_dir / f"{digest}.json"
+        self.memory: GameMemory | None = None
+        if cache_dir is None or cache_dir == DEFAULT_CACHE_DIR:
+            self.memory = GameMemory.for_rom(rom_path)
+            self.cache_dir = self.memory.memory_dir
+            self.file_path = self.cache_dir / "autoresearch_cache.json"
+        else:
+            self.cache_dir = cache_dir
+            digest = (
+                sha256(rom_path.read_bytes()).hexdigest()[:16]
+                if rom_path.exists()
+                else sha256(str(rom_path).encode()).hexdigest()[:16]
+            )
+            self.file_path = self.cache_dir / f"{digest}.json"
         self.mute_signatures: dict[str, set[str]] = {}
         self.kept_history: list[dict[str, Any]] = []
         self._load()
 
     def _load(self) -> None:
-        if not self.file_path.exists():
-            return
-        try:
-            raw = json.loads(self.file_path.read_text(encoding="utf-8"))
-        except Exception:
-            return
-        if isinstance(raw, dict):
-            ms = raw.get("mute_signatures", {})
-            if isinstance(ms, dict):
-                self.mute_signatures = {str(k): {str(x) for x in v} for k, v in ms.items() if isinstance(v, list)}
-            kh = raw.get("kept_history", [])
-            if isinstance(kh, list):
-                self.kept_history = [dict(x) for x in kh if isinstance(x, dict)]
+        if self.file_path.exists():
+            try:
+                raw = json.loads(self.file_path.read_text(encoding="utf-8"))
+            except Exception:
+                raw = None
+            if isinstance(raw, dict):
+                ms = raw.get("mute_signatures", {})
+                if isinstance(ms, dict):
+                    self.mute_signatures = {str(k): {str(x) for x in v} for k, v in ms.items() if isinstance(v, list)}
+                kh = raw.get("kept_history", [])
+                if isinstance(kh, list):
+                    self.kept_history = [dict(x) for x in kh if isinstance(x, dict)]
+        if self.memory is not None:
+            for msig in self.memory.load_muted_signatures():
+                if msig.kind == "autoresearch" and msig.signature.startswith("autoresearch|"):
+                    parts = msig.signature.split("|", 2)
+                    if len(parts) == 3:
+                        self.mute_signatures.setdefault(parts[1], set()).add(parts[2])
 
     def save(self) -> None:
         self.cache_dir.mkdir(parents=True, exist_ok=True)
@@ -881,6 +897,12 @@ class RomAutoresearchCache:
 
     def mark_muted(self, seg_key: str, tag: str) -> None:
         self.mute_signatures.setdefault(seg_key, set()).add(tag)
+        if self.memory is not None:
+            self.memory.mute_signature(
+                f"autoresearch|{seg_key}|{tag}",
+                kind="autoresearch",
+                reason=f"no timesave for {seg_key}",
+            )
 
     def record_keep(self, item: dict[str, Any]) -> None:
         self.kept_history.append(item)
@@ -905,7 +927,7 @@ class AutoresearchConfig:
     controller_code: str | None = None
     controller_cfg: ControllerConfig | None = None
     export_fm2_path: Path | None = None
-    cache_dir: Path | None = DEFAULT_CACHE_DIR
+    cache_dir: Path | None = None
     use_cache: bool = True
 
 
@@ -1233,3 +1255,366 @@ def run_autoresearch_segments(
             tc.close()
         ckpt0.close()
         adapter.close()
+
+
+@dataclass
+class FullLevelAutopilotResult:
+    total_frames: int
+    abs_frame: int
+    segments_run: int
+    scene_changes: int
+    stalls_encountered: int
+    stalls_bridged: int
+    rooms_visited: list[list[int]]
+    checkpoints_saved: int
+    chimera_entries: list[str]
+    full_movie_lines: list[str]
+    fm2_text: str
+    socd_used: bool
+    wake_reason: str
+    events: list[dict[str, Any]]
+    seed_entries_offsets: list[int]
+    final_ram: bytes
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "total_frames": self.total_frames,
+            "abs_frame": self.abs_frame,
+            "segments_run": self.segments_run,
+            "scene_changes": self.scene_changes,
+            "stalls_encountered": self.stalls_encountered,
+            "stalls_bridged": self.stalls_bridged,
+            "rooms_visited": self.rooms_visited,
+            "checkpoints_saved": self.checkpoints_saved,
+            "chimera_entries_count": len(self.chimera_entries),
+            "socd_used": self.socd_used,
+            "wake_reason": self.wake_reason,
+            "events": self.events,
+            "seed_entries_offsets": self.seed_entries_offsets,
+        }
+
+
+def build_universal_explorer_code(
+    ram_map: NesRamMap,
+    *,
+    cycle_frames: int = 44,
+    max_steps: int = 120,
+    reverse_bias: bool = False,
+) -> str:
+    """Build deterministic universal closed-loop Python controller navigating ledges, rooms, and obstacles."""
+    x_lo = ram_map.player_x_addr
+    x_hi = ram_map.player_x_hi_addr
+    room_addrs = tuple(int(a) for a in ram_map.room_addrs[:4])
+    fwd = "L" if reverse_bias else "R"
+    rev = "R" if reverse_bias else "L"
+    c_len = max(16, int(cycle_frames))
+    return (
+        f"_X_LO = {x_lo!r}\n"
+        f"_X_HI = {x_hi!r}\n"
+        f"_ROOMS = {room_addrs!r}\n"
+        f"_FWD = {fwd!r}\n"
+        f"_REV = {rev!r}\n"
+        f"_MAX_STEPS = {max(1, int(max_steps))}\n"
+        f"_CYC = {c_len}\n"
+        "\n"
+        "def _read_wx(api):\n"
+        "    if _X_LO is None:\n"
+        "        return 0\n"
+        "    lo = api.ram(_X_LO)\n"
+        "    hi = api.ram(_X_HI) if _X_HI is not None else 0\n"
+        "    return (hi << 8) | lo\n"
+        "\n"
+        "def _read_room(api):\n"
+        "    return tuple(api.ram(a) for a in _ROOMS)\n"
+        "\n"
+        "def run(api):\n"
+        "    stuck = 0\n"
+        "    for step in range(_MAX_STEPS):\n"
+        "        x0 = _read_wx(api)\n"
+        "        rm0 = _read_room(api)\n"
+        "        if stuck == 0:\n"
+        "            mode = step % 3\n"
+        "            if mode == 0:\n"
+        "                if api.act('B+' + _FWD, min(22, _CYC)): return\n"
+        "                if api.act('A+B+' + _FWD, 14): return\n"
+        "            elif mode == 1:\n"
+        "                if api.act('B+' + _FWD, 16): return\n"
+        "                if api.act('A+B+' + _FWD, 18): return\n"
+        "            else:\n"
+        "                if api.act(_FWD, 14): return\n"
+        "                if api.act('A+' + _FWD, 14): return\n"
+        "        elif stuck == 1:\n"
+        "            if api.act('A+B+' + _FWD, 22): return\n"
+        "            if api.act(_FWD, 10): return\n"
+        "            if api.act('B+' + _FWD, 12): return\n"
+        "        elif stuck == 2:\n"
+        "            if api.act('B+' + _REV, 12): return\n"
+        "            if api.act('B+' + _FWD, 16): return\n"
+        "            if api.act('A+B+' + _FWD, 20): return\n"
+        "        elif stuck == 3:\n"
+        "            if api.act('U', 12): return\n"
+        "            if api.act('D', 10): return\n"
+        "            if api.act('B+' + _REV, 18): return\n"
+        "            if api.act('A+B+' + _REV, 16): return\n"
+        "        else:\n"
+        "            if api.act('U+' + _FWD, 14): return\n"
+        "            if api.act('D+' + _FWD, 12): return\n"
+        "            if api.act('B+' + _REV, 14): return\n"
+        "        x1 = _read_wx(api)\n"
+        "        rm1 = _read_room(api)\n"
+        "        if rm1 != rm0 or abs(x1 - x0) >= 4:\n"
+        "            stuck = 0\n"
+        "        else:\n"
+        "            stuck += 1\n"
+    )
+
+
+def run_full_level_autopilot(
+    adapter: ChimeraAdapter,
+    start_ckpt: Checkpoint,
+    ram_map: NesRamMap,
+    *,
+    max_frames: int = 2400,
+    segment_max_frames: int = 400,
+    stagnation_frames: int = 72,
+    go_explore_burst_waves: int = 6,
+    go_explore_horizon: int = 28,
+    workers: int = 8,
+    allow_socd: bool = False,
+    allowed_buttons: int = 0xF3,
+    save_memory: bool = True,
+    goal_ram_addr: int | None = None,
+    goal_ram_val: int = 1,
+    goal_rooms: tuple[tuple[int, ...], ...] = (),
+    seed: int = 20261204,
+) -> FullLevelAutopilotResult:
+    """Drive long-horizon (`1,500-6,000+` frame) AutoPILOT traversal using Go-Explore bursts to bridge stalls."""
+    from retrotas.fuzz.go_explore import GoExploreConfig, run_go_explore_nes
+
+    def _obs_room(ram: bytes, wram: bytes) -> tuple[int, ...]:
+        return tuple(
+            int(v)
+            for a in ram_map.room_addrs[:4]
+            if (v := read_nes_address_safe(ram, a, wram=wram)) is not None
+        )
+
+    def _obs_wx(ram: bytes, wram: bytes) -> int:
+        if ram_map.player_x_addr is None:
+            return 0
+        lo = read_nes_address_safe(ram, ram_map.player_x_addr, wram=wram) or 0
+        hi = (
+            read_nes_address_safe(ram, ram_map.player_x_hi_addr, wram=wram) or 0
+            if ram_map.player_x_hi_addr is not None
+            else 0
+        )
+        return (hi << 8) | lo
+
+    memory: GameMemory | None = GameMemory.for_rom(adapter.game) if save_memory else None
+    cur_ckpt = start_ckpt
+    temp_ckpts: list[Checkpoint] = []
+    collected: list[str] = []
+    events: list[dict[str, Any]] = []
+    seed_offsets: list[int] = [0]
+    seen_rooms: set[tuple[int, ...]] = set()
+    bridged_spots: set[tuple[tuple[int, ...], int]] = set()
+
+    cur_wram0 = adapter.read_domains_at(cur_ckpt, None, domains=("WRAM",))[0].get("WRAM", b"")
+    init_room = _obs_room(cur_ckpt.ram, cur_wram0)
+    if init_room:
+        seen_rooms.add(init_room)
+
+    horizon_budget = max(64, int(max_frames))
+    scene_changes = 0
+    stalls_encountered = 0
+    stalls_bridged = 0
+    segments_run = 0
+    consecutive_unbridged = 0
+    reverse_next = False
+    last_wake_reason = "max_frames"
+    any_socd = False
+    max_segments = 48
+
+    try:
+        while len(collected) < horizon_budget and segments_run < max_segments:
+            remaining = horizon_budget - len(collected)
+            seg_budget = min(max(32, int(segment_max_frames)), remaining)
+            code = build_universal_explorer_code(
+                ram_map,
+                reverse_bias=reverse_next,
+            )
+            reverse_next = False
+            ctrl = run_nes_controller(
+                adapter,
+                cur_ckpt,
+                code,
+                cfg=ControllerConfig(
+                    max_frames=seg_budget,
+                    stagnation_frames=stagnation_frames,
+                    allow_socd=allow_socd,
+                    allowed_buttons=allowed_buttons,
+                    goal_ram_addr=goal_ram_addr,
+                    goal_ram_val=goal_ram_val,
+                    goal_rooms=goal_rooms,
+                    detect_scene_change=True,
+                ),
+                ram_map=ram_map,
+            )
+            segments_run += 1
+            last_wake_reason = ctrl.wake_reason
+            any_socd = any_socd or ctrl.socd_used
+
+            if ctrl.wake_reason == "reset":
+                events.append(
+                    {
+                        "segment": segments_run,
+                        "frame": len(collected),
+                        "event": "reset",
+                        "details": ctrl.wake_details,
+                    }
+                )
+                break
+
+            seg_entries = ctrl.chimera_entries[:remaining]
+            if seg_entries:
+                collected.extend(seg_entries)
+                cur_ckpt = adapter.advance_checkpoint(cur_ckpt, seg_entries)
+                temp_ckpts.append(cur_ckpt)
+                seed_offsets.append(len(collected))
+
+            obs = ctrl.final_observation
+            obs_ram = bytes(obs.get("ram", b"")) or cur_ckpt.ram
+            obs_wram = bytes(obs.get("wram", b""))
+            cur_room = tuple(int(v) for v in obs.get("room", ())) or _obs_room(obs_ram, obs_wram)
+            cur_wx = _obs_wx(obs_ram, obs_wram)
+            if cur_room:
+                seen_rooms.add(cur_room)
+
+            events.append(
+                {
+                    "segment": segments_run,
+                    "frame": len(collected),
+                    "wake_reason": ctrl.wake_reason,
+                    "room": list(cur_room),
+                    "world_x": cur_wx,
+                    "details": ctrl.wake_details,
+                }
+            )
+
+            if ctrl.wake_reason == "goal":
+                break
+
+            if ctrl.wake_reason == "scene_change":
+                scene_changes += 1
+                consecutive_unbridged = 0
+                continue
+
+            if ctrl.wake_reason == "stagnation":
+                stalls_encountered += 1
+                spot = (cur_room, cur_wx // 16)
+                rem_after = horizon_budget - len(collected)
+                if spot not in bridged_spots and go_explore_burst_waves > 0 and rem_after >= 16:
+                    bridged_spots.add(spot)
+                    ge_res = run_go_explore_nes(
+                        adapter,
+                        cur_ckpt,
+                        ram_map,
+                        cfg=GoExploreConfig(
+                            waves=go_explore_burst_waves,
+                            cells_per_wave=2,
+                            trials_per_cell=16,
+                            horizon_frames=min(go_explore_horizon, rem_after),
+                            workers=workers,
+                            allow_socd=allow_socd,
+                            verify_runs=0,
+                            verify_top_k=0,
+                            save_memory=save_memory,
+                            track_pc_novelty=True,
+                            seed=seed + stalls_encountered * 17,
+                        ),
+                    )
+                    ckpt_pfx_n = sum(1 for line in cur_ckpt.movie_prefix if line.startswith("|"))
+                    best_delta = ge_res.furthest_path[ckpt_pfx_n : ckpt_pfx_n + rem_after]
+                    new_room = tuple(int(v) for v in ge_res.furthest_cell.get("room", ()))
+                    new_wx = int(ge_res.furthest_cell.get("world_x", cur_wx))
+                    for d in ge_res.discoveries:
+                        if d.room != cur_room and len(d.entries) > ckpt_pfx_n:
+                            cand_d = d.entries[ckpt_pfx_n : ckpt_pfx_n + rem_after]
+                            if cand_d:
+                                best_delta = cand_d
+                                new_room = d.room
+                                new_wx = d.world_x
+                                break
+                    progressed = bool(best_delta and (new_room != cur_room or abs(new_wx - cur_wx) >= 16))
+                    if progressed:
+                        stalls_bridged += 1
+                        consecutive_unbridged = 0
+                        collected.extend(best_delta)
+                        cur_ckpt = adapter.advance_checkpoint(cur_ckpt, best_delta)
+                        temp_ckpts.append(cur_ckpt)
+                        seed_offsets.append(len(collected))
+                        if new_room:
+                            seen_rooms.add(new_room)
+                        if memory is not None:
+                            memory.save_skill(
+                                f"stall_bridge_{stalls_encountered}",
+                                code,
+                                macro_entries=best_delta[:go_explore_horizon],
+                            )
+                        events.append(
+                            {
+                                "segment": segments_run,
+                                "frame": len(collected),
+                                "event": "go_explore_stall_bridge",
+                                "frames_added": len(best_delta),
+                                "new_room": list(new_room),
+                                "new_world_x": new_wx,
+                            }
+                        )
+                        continue
+                consecutive_unbridged += 1
+                if consecutive_unbridged == 1:
+                    reverse_next = True
+                elif consecutive_unbridged >= 2:
+                    break
+            elif not seg_entries:
+                break
+
+        full_movie = list(start_ckpt.movie_prefix) + collected
+        fm2_text, fm2_socd = nes_entries_to_fm2(
+            full_movie,
+            rom_name=adapter.game.name,
+            allow_socd=allow_socd,
+            comment=(
+                f"AutoPILOT full-level frames={len(collected)} rooms={len(seen_rooms)} "
+                f"stalls_bridged={stalls_bridged}/{stalls_encountered}"
+            ),
+        )
+        if memory is not None and collected:
+            memory.append_finding_note(
+                "Full-level AutoPILOT",
+                f"frames={len(collected)}, rooms={len(seen_rooms)}, "
+                f"scene_changes={scene_changes}, stalls_bridged={stalls_bridged}/{stalls_encountered}",
+            )
+            memory.save_regression_fm2("full_level_autopilot", collected, allow_socd=allow_socd)
+
+        return FullLevelAutopilotResult(
+            total_frames=len(collected),
+            abs_frame=start_ckpt.frame + len(collected),
+            segments_run=segments_run,
+            scene_changes=scene_changes,
+            stalls_encountered=stalls_encountered,
+            stalls_bridged=stalls_bridged,
+            rooms_visited=[list(r) for r in sorted(seen_rooms)],
+            checkpoints_saved=len(temp_ckpts),
+            chimera_entries=collected,
+            full_movie_lines=full_movie,
+            fm2_text=fm2_text,
+            socd_used=any_socd or fm2_socd,
+            wake_reason=last_wake_reason,
+            events=events,
+            seed_entries_offsets=seed_offsets,
+            final_ram=cur_ckpt.ram,
+        )
+    finally:
+        for tc in temp_ckpts:
+            tc.close()

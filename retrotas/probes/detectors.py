@@ -384,6 +384,7 @@ def detect_nes_physics_clip_or_skip(
     x_key: str | None,
     y_key: str | None,
     x_hi_key: str | None = None,
+    subpixel_keys: tuple[str, ...] = (),
     room_keys: tuple[str, ...] = (),
     normal_max_dx: int = 6,
     normal_max_dy: int = 8,
@@ -391,6 +392,7 @@ def detect_nes_physics_clip_or_skip(
     earlier_rooms: set[tuple[int, ...]] | None = None,
     forward_later_rooms: set[tuple[int, ...]] | None = None,
     ciram_bytes: bytes = b"",
+    ciram_sigs: list[int] | tuple[int, ...] | None = None,
     passable_tiles: set[int] | None = None,
     solid_tiles: set[int] | None = None,
     wall_barriers: tuple[WallBarrier, ...] = (),
@@ -471,15 +473,31 @@ def detect_nes_physics_clip_or_skip(
             and py <= ppy - 48
             and (abs((wx or 0) - (pwx or 0)) >= 32)
         )
+        ciram_unchanged = (
+            ciram_sigs is not None
+            and pos < len(ciram_sigs)
+            and ciram_sigs[pos] == ciram_sigs[pos - 1]
+        )
         edge_x = False
         if px is not None and ppx is not None:
-            if x_hi_key is None:
+            if ciram_unchanged:
+                # Proven identical CIRAM nametables on this frame -> preserve real screen-seam wall zips!
+                edge_x = False
+            elif x_hi_key is None:
                 edge_x = ppx <= 16 or ppx >= 240 or px <= 16 or px >= 240
             else:
                 prev_hi = prev.get(x_hi_key, 0)
                 cur_hi = row.get(x_hi_key, 0)
-                edge_x = (prev_hi == 0 and ppx <= 16) or (cur_hi == 0 and px <= 16)
-        edge_y = py is not None and ppy is not None and (ppy <= 16 or ppy >= 224 or py <= 16 or py >= 224)
+                if prev_hi != cur_hi:
+                    edge_x = (prev_hi == 0 and ppx <= 16) or (cur_hi == 0 and px <= 16)
+                else:
+                    # Same room AND same 16-bit screen page -> only suppress world-leftmost clamp (<= 2)
+                    edge_x = prev_hi == 0 and (ppx <= 2 or px <= 2)
+        edge_y = (
+            False
+            if ciram_unchanged
+            else (py is not None and ppy is not None and (ppy <= 16 or ppy >= 224 or py <= 16 or py >= 224))
+        )
         at_screen_edge = edge_x or edge_y
 
         if same_room and not_hidden and not respawn_freeze and not pit_respawn and not at_screen_edge:
@@ -569,12 +587,37 @@ def detect_nes_physics_clip_or_skip(
                 )
             )
 
+    if subpixel_keys and "subpixel_zip_anomaly" not in seen_kinds:
+        sub_evs = detect_subpixel_zip(
+            cand_timeline,
+            x_key=x_key,
+            y_key=y_key,
+            subpixel_keys=subpixel_keys,
+            room_keys=room_keys,
+            baseline_timeline=baseline_timeline,
+            max_safe_speed=max(normal_max_dx * 2 + 2, normal_max_dy * 2 + 2, 8),
+        )
+        for sev in sub_evs:
+            s_pos = max(0, min(len(cand_timeline) - 1, (sev.frame or 1) - 1))
+            if not _is_respawn_freeze(cand_timeline, s_pos, x_key, y_key):
+                seen_kinds.add("subpixel_zip_anomaly")
+                events.append(
+                    ClipOrZipEvent(
+                        kind="subpixel_zip_anomaly",
+                        frame=sev.frame or 1,
+                        description=sev.description,
+                        details=dict(sev.details),
+                    )
+                )
+                break
+
     if baseline_timeline and events:
         base_events = detect_nes_physics_clip_or_skip(
             baseline_timeline,
             x_key=x_key,
             y_key=y_key,
             x_hi_key=x_hi_key,
+            subpixel_keys=subpixel_keys,
             room_keys=room_keys,
             normal_max_dx=normal_max_dx,
             normal_max_dy=normal_max_dy,
@@ -582,6 +625,7 @@ def detect_nes_physics_clip_or_skip(
             earlier_rooms=earlier_rooms,
             forward_later_rooms=forward_later_rooms,
             ciram_bytes=ciram_bytes,
+            ciram_sigs=None,
             passable_tiles=passable_tiles,
             solid_tiles=solid_tiles,
             wall_barriers=wall_barriers,

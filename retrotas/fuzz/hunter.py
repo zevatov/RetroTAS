@@ -36,7 +36,9 @@ from retrotas.probes.detectors import (
     DetectorSuite,
     WallBarrier,
     _is_respawn_freeze,
+    detect_lag_frame_trigger,
     detect_nes_physics_clip_or_skip,
+    detect_subpixel_zip,
 )
 from retrotas.probes.oracles import (
     DiscoveryReport,
@@ -51,7 +53,14 @@ from retrotas.verify.verifier import verify_chimera_cold
 
 from .amplifier import amplify_nes_finding
 from .findings import FindingGraph
-from .mutators import WALL_CLIP_STRATEGIES, has_socd_conflict, make_nes_line, parse_nes_line, targeted_hunt_mutations
+from .mutators import (
+    PHASE4C_EXPLOIT_STRATEGIES,
+    WALL_CLIP_STRATEGIES,
+    has_socd_conflict,
+    make_nes_line,
+    parse_nes_line,
+    targeted_hunt_mutations,
+)
 from .navigator import NesNavConfig, reach_nes_target
 
 
@@ -420,12 +429,26 @@ def hunt_nes_flaws(
             except Exception:
                 pass
 
+            flaw_strat_bias: str | None = None
+            if flaw.kind == "dpcm_controller_glitch":
+                flaw_strat_bias = "dpcm_parity"
+            elif flaw.kind == "subpixel_zipping_candidate":
+                flaw_strat_bias = "subpixel_zip_osc"
+            elif flaw.kind == "lag_pause_window":
+                flaw_strat_bias = "lag_pause_buffer"
+
             for i_mut in range(hcfg.fuzz_trials):
                 tid = next_tid + i_mut
+                chosen_strat: str | None = None
+                if flaw_strat_bias is not None and i_mut % 2 == 0:
+                    chosen_strat = flaw_strat_bias
+                elif i_mut % 5 == 0 and PHASE4C_EXPLOIT_STRATEGIES:
+                    chosen_strat = rng.choice(PHASE4C_EXPLOIT_STRATEGIES)
                 strat, seq = targeted_hunt_mutations(
                     seed_local_seq,
                     rng,
                     allowed_buttons=hcfg.allowed_buttons,
+                    strategy=chosen_strat,
                     allow_socd=hcfg.allow_socd,
                 )
                 trials.append((tid, strat, seq))
@@ -534,6 +557,17 @@ def hunt_nes_flaws(
                 clip_watches.append(ProbeWatch(x_hi_k, "RAM", effective_x_hi, 1))
             if effective_y is not None and yk is not None:
                 clip_watches.append(ProbeWatch(yk, "RAM", effective_y, 1))
+            sub_keys_list: list[str] = []
+            x_sub_a = getattr(ram_map, "x_subpixel_addr", None) if ram_map else None
+            y_sub_a = getattr(ram_map, "y_subpixel_addr", None) if ram_map else None
+            if x_sub_a is not None:
+                sk_x = f"clip_xsub_{x_sub_a:04x}"
+                clip_watches.append(ProbeWatch(sk_x, "RAM", x_sub_a, 1))
+                sub_keys_list.append(sk_x)
+            if y_sub_a is not None:
+                sk_y = f"clip_ysub_{y_sub_a:04x}"
+                clip_watches.append(ProbeWatch(sk_y, "RAM", y_sub_a, 1))
+                sub_keys_list.append(sk_y)
             rkeys = tuple(f"clip_r_{ra:04x}" for ra in effective_rooms)
             for rk, ra in zip(rkeys, effective_rooms, strict=True):
                 clip_watches.append(ProbeWatch(rk, "RAM", ra, 1))
@@ -546,6 +580,7 @@ def hunt_nes_flaws(
                 x_key=xk,
                 x_hi_key=x_hi_k,
                 y_key=yk,
+                subpixel_keys=tuple(sub_keys_list),
                 room_keys=rkeys,
                 normal_max_dx=max_dx,
                 normal_max_dy=max_dy,
@@ -624,6 +659,9 @@ def hunt_nes_flaws(
             ram_diffs_sample=ram_diffs_txt,
         )
         disc.evidence["socd_used"] = any(has_socd_conflict(line) for line in full_cand_seq)
+        disc.evidence["requires_cycle_accurate_emu"] = bool(
+            flaw.kind == "dpcm_controller_glitch" or best_strat == "dpcm_parity"
+        )
         disc.evidence["clip_events"] = [
             {"kind": c.kind, "frame": c.frame, "desc": c.description} for c in clip_events
         ]
@@ -1819,6 +1857,14 @@ def _assault_wall_barriers(
     yk = "cy" if ram_map.player_y_addr is not None else None
     if ram_map.player_y_addr is not None and yk is not None:
         watches.append(ProbeWatch(yk, "RAM", ram_map.player_y_addr, 1))
+    w_sub_list: list[str] = []
+    if getattr(ram_map, "x_subpixel_addr", None) is not None and ram_map.x_subpixel_addr is not None:
+        watches.append(ProbeWatch("cx_sub", "RAM", ram_map.x_subpixel_addr, 1))
+        w_sub_list.append("cx_sub")
+    if getattr(ram_map, "y_subpixel_addr", None) is not None and ram_map.y_subpixel_addr is not None:
+        watches.append(ProbeWatch("cy_sub", "RAM", ram_map.y_subpixel_addr, 1))
+        w_sub_list.append("cy_sub")
+    w_sub_keys = tuple(w_sub_list)
     rkeys = tuple(f"cr_{ra:04x}" for ra in ram_map.room_addrs)
     for rk, ra in zip(rkeys, ram_map.room_addrs, strict=True):
         watches.append(ProbeWatch(rk, "RAM", ra, 1))
@@ -1884,6 +1930,7 @@ def _assault_wall_barriers(
                     x_key="cx",
                     x_hi_key=x_hi_k,
                     y_key=yk,
+                    subpixel_keys=w_sub_keys,
                     room_keys=rkeys,
                     normal_max_dx=ram_map.normal_max_dx,
                     normal_max_dy=ram_map.normal_max_dy,
@@ -1996,6 +2043,14 @@ def hunt_autonomous_nes(
             watches.append(ProbeWatch(x_hi_k, "RAM", ram_map.player_x_hi_addr, 1))
         if ram_map.player_y_addr is not None and yk is not None:
             watches.append(ProbeWatch(yk, "RAM", ram_map.player_y_addr, 1))
+        f_sub_list: list[str] = []
+        if getattr(ram_map, "x_subpixel_addr", None) is not None and ram_map.x_subpixel_addr is not None:
+            watches.append(ProbeWatch("fx_sub", "RAM", ram_map.x_subpixel_addr, 1))
+            f_sub_list.append("fx_sub")
+        if getattr(ram_map, "y_subpixel_addr", None) is not None and ram_map.y_subpixel_addr is not None:
+            watches.append(ProbeWatch("fy_sub", "RAM", ram_map.y_subpixel_addr, 1))
+            f_sub_list.append("fy_sub")
+        f_sub_keys = tuple(f_sub_list)
         rkeys = tuple(f"fr_{ra:04x}" for ra in ram_map.room_addrs)
         for rk, ra in zip(rkeys, ram_map.room_addrs, strict=True):
             watches.append(ProbeWatch(rk, "RAM", ra, 1))
@@ -2086,6 +2141,7 @@ def hunt_autonomous_nes(
                                 x_key=xk,
                                 x_hi_key=x_hi_k,
                                 y_key=yk,
+                                subpixel_keys=f_sub_keys,
                                 room_keys=rkeys,
                                 normal_max_dx=ram_map.normal_max_dx,
                                 normal_max_dy=ram_map.normal_max_dy,
