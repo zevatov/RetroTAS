@@ -21,6 +21,7 @@ from retrotas.adapters.ccleste_adapter import (
     CelesteState,
 )
 from retrotas.adapters.chimera_client import Checkpoint, ChimeraAdapter
+from retrotas.adapters.quickernes_native import pc_bitmap_has
 from retrotas.fuzz.mutators import NES_BUTTON_CHARS, make_nes_line
 
 
@@ -743,8 +744,8 @@ def _check_pc_hit(
     entries: list[str],
     target_pc: int,
 ) -> bool:
-    """Check whether `entries` executes `target_pc` from `ckpt`."""
+    """Check whether `entries` executes `target_pc` across 100% of frames from `ckpt`."""
     if not entries:
         return ckpt.registers.get("PC") == target_pc
-    _, steps, regs = adapter.inspect_sequence(ckpt, entries, trace_frames=len(entries))
-    return regs.get("PC") == target_pc or any(s.pc == target_pc for s in steps)
+    bmap, _, end_pc, _ = adapter.run_pc_probe(ckpt, entries)
+    return end_pc == target_pc or pc_bitmap_has(bmap, target_pc)

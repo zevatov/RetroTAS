@@ -63,6 +63,8 @@ class StaticFlaw:
     z3_witness: dict[str, int] | None = None
     taint_sources: list[str] = field(default_factory=list)
     noise_reason: str = ""
+    requires_cycle_accurate_emu: bool = False
+    dynamic_pc_hit: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -431,6 +433,122 @@ def _collect_reachable_pcs(all_banks: AllBankDisassembly, entry_pc: int | None) 
     return visited
 
 
+def _detect_dmc_dma_usage(all_banks: AllBankDisassembly) -> bool:
+    """Return True only if ROM actually configures APU DMC DMA ($4012/$4013, non-zero $4010, or $4015 bit 4 #$10)."""
+
+    def _is_zero_init_store(block: list[Any], idx: int, mnem: str) -> bool:
+        reg_ld = "LDA" if mnem == "STA" else ("LDX" if mnem == "STX" else "LDY")
+        win = block[max(0, idx - 8) : idx]
+        for k in range(len(win) - 1, -1, -1):
+            p = win[k]
+            if p.mnemonic == reg_ld:
+                if p.mode == "imm" and len(p.raw) >= 2:
+                    if p.raw[1] == 0x00:
+                        return True
+                    # Standard NES reset sequence: LDX #$FF; TXS; INX -> X == 0 -> STX $4010 disables DMC IRQ
+                    if (
+                        mnem == "STX"
+                        and p.raw[1] == 0xFF
+                        and any(w.mnemonic == "INX" for w in win[k + 1 :])
+                    ):
+                        return True
+                return False
+            if mnem == "STA" and p.mnemonic in ("ADC", "SBC", "AND", "ORA", "EOR", "LDA", "TXA", "TYA", "PLA"):
+                return False
+            if mnem == "STX" and p.mnemonic in ("LDX", "DEX", "TAX", "TSX"):
+                return False
+            if mnem == "STY" and p.mnemonic in ("LDY", "DEY", "TAY"):
+                return False
+        return False
+
+    for b in all_banks.banks:
+        for block in _split_contiguous_blocks(b):
+            if _is_repeated_data_table(block):
+                continue
+            for idx, bi in enumerate(block):
+                if bi.confidence == "island":
+                    continue
+                if bi.memory_address in (0x4012, 0x4013) and bi.mnemonic in ("STA", "STX", "STY"):
+                    return True
+                if bi.memory_address == 0x4010 and bi.mnemonic in ("STA", "STX", "STY"):
+                    if not _is_zero_init_store(block, idx, bi.mnemonic):
+                        return True
+                if bi.memory_address == 0x4015 and bi.mnemonic in ("STA", "STX", "STY"):
+                    load_mnems = ("LDA", "ORA") if bi.mnemonic == "STA" else (("LDX",) if bi.mnemonic == "STX" else ("LDY",))
+                    for prev in reversed(block[max(0, idx - 3) : idx]):
+                        if prev.mnemonic in load_mnems and prev.mode == "imm" and len(prev.raw) >= 2:
+                            if (prev.raw[1] & 0x10) != 0:
+                                return True
+                            break
+                        if prev.mnemonic in ("LDA", "LDX", "LDY", "PLA", "TXA", "TYA"):
+                            break
+    return False
+
+
+def _infer_joypad_start_masks(
+    all_banks: AllBankDisassembly,
+    known_vars: dict[int, str] | None = None,
+) -> dict[int, int]:
+    """Infer controller RAM mirrors and their Start-button bitmask (#$10 for ROL/direct, #$08 for ROR)."""
+    masks: dict[int, int] = {}
+
+    # Pass 1: find RAM addresses directly shifted/written from $4016 polling
+    for b in all_banks.banks:
+        for block in _split_contiguous_blocks(b):
+            if _is_repeated_data_table(block):
+                continue
+            for idx, ins in enumerate(block):
+                if ins.memory_address != 0x4016 or ins.mnemonic not in ("LDA", "LDX", "LDY", "BIT"):
+                    continue
+                tail = block[idx + 1 : min(len(block), idx + 14)]
+                for t in tail:
+                    if t.memory_address is not None and _is_writable_ram(t.memory_address) and t.memory_address < 0x0800:
+                        if t.mnemonic == "ROL":
+                            masks[t.memory_address] = 0x10
+                            break
+                        if t.mnemonic == "ROR":
+                            masks[t.memory_address] = 0x08
+                            break
+                        if t.mnemonic in ("STA", "STX", "STY") and t.mode in ("zp", "abs"):
+                            masks.setdefault(t.memory_address, 0x10)
+                            break
+
+    # Pass 2: propagate 1 hop to edge-triggered `new_buttons = (pad ^ prev) & pad` bytes
+    if masks:
+        base_masks = dict(masks)
+        for b in all_banks.banks:
+            for block in _split_contiguous_blocks(b):
+                if _is_repeated_data_table(block):
+                    continue
+                for idx, ins in enumerate(block):
+                    if ins.mnemonic == "LDA" and ins.mode in ("zp", "abs") and ins.memory_address in base_masks:
+                        src_mask = base_masks[ins.memory_address]
+                        for t in block[idx + 1 : min(len(block), idx + 7)]:
+                            if t.mnemonic in ("LDA", "PLA", "TXA", "TYA", "LSR", "ASL", "ROL", "ROR"):
+                                break
+                            if (
+                                t.mnemonic == "STA"
+                                and t.mode in ("zp", "abs")
+                                and t.memory_address is not None
+                                and _is_writable_ram(t.memory_address)
+                                and t.memory_address < 0x0800
+                            ):
+                                masks.setdefault(t.memory_address, src_mask)
+
+    default_mask = 0x08 if (masks and all(v == 0x08 for v in masks.values())) else 0x10
+    for addr, label in (known_vars or {}).items():
+        low = label.lower()
+        if any(tok in low for tok in ("ctrl", "controller", "pad", "joy", "btn", "input")):
+            masks.setdefault(addr, default_mask)
+    return masks
+
+
+def _pc_in_bitmap(bitmap: bytes | None, pc: int) -> bool:
+    if bitmap is None or len(bitmap) < 8192 or not (0 <= pc <= 0xFFFF):
+        return False
+    return (bitmap[pc >> 3] & (1 << (pc & 7))) != 0
+
+
 def scan_static_flaws(
     all_banks: AllBankDisassembly,
     *,
@@ -441,6 +559,7 @@ def scan_static_flaws(
     use_z3: bool = False,
     filter_noise: bool = True,
     known_vars: dict[int, str] | None = None,
+    visited_pc_bitmap: bytes | None = None,
 ) -> list[StaticFlaw]:
     """Scan all PRG banks for 6502 WR/speedrun, ACE, and v3 zero-day logic flaw patterns."""
     flaws: list[StaticFlaw] = []
@@ -453,9 +572,17 @@ def scan_static_flaws(
         if tf.sink_ram is not None:
             taint_by_ram.setdefault(tf.sink_ram, []).append(tf.source_label)
 
+    coord_known_addrs: set[int] = set()
+    for k_addr, k_lbl in (known_vars or {}).items():
+        low_l = k_lbl.lower()
+        if any(tok in low_l for tok in ("x", "y", "vel", "spd", "speed", "pos", "sub")):
+            coord_known_addrs.add(int(k_addr))
+
     def add_flaw(flaw: StaticFlaw) -> None:
         if oracle_filter != "all" and oracle_filter not in flaw.oracle_track:
             return
+        if _pc_in_bitmap(visited_pc_bitmap, flaw.pc):
+            flaw.dynamic_pc_hit = True
         if not flaw.taint_sources:
             srcs = list(dict.fromkeys(
                 taint_by_pc.get(flaw.pc, []) + (taint_by_ram.get(flaw.target_ram, []) if flaw.target_ram is not None else [])
@@ -466,13 +593,10 @@ def scan_static_flaws(
             seen_keys.add(key)
             flaws.append(flaw)
 
-    # Precompute NMI vs Main reachability for nmi_main_desync detection
+    # Precompute NMI vs Main reachability, real DMC DMA usage, and controller Start masks
     nmi_pcs = _collect_reachable_pcs(all_banks, all_banks.vectors.get("NMI"))
-    rom_writes_dmc = any(
-        "dmc_dma_register" in bi.hazard_tags
-        for b in all_banks.banks
-        for bi in b.instructions
-    )
+    rom_writes_dmc = _detect_dmc_dma_usage(all_banks)
+    joypad_start_masks = _infer_joypad_start_masks(all_banks, known_vars=known_vars)
     reset_pcs = _collect_reachable_pcs(all_banks, all_banks.vectors.get("RESET")) - nmi_pcs
     main_writes: dict[int, tuple[int, int]] = {}  # ram_addr -> (bank_idx, pc)
     for bank in all_banks.banks:
@@ -787,38 +911,75 @@ def scan_static_flaws(
                     and block[i - 1].operand_text in ("#$00", "#$FF")
                 ):
                     reg = "Y" if insn.mode in ("zpy", "aby") else "X"
+                    step_ops = ("INY", "DEY") if reg == "Y" else ("INX", "DEX")
                     span = 16 if (insn.memory_address is not None and 0x0300 <= insn.memory_address < 0x0800) else 8
                     tail = block[i + 1 : min(len(block), i + span)]
-                    reused = next(
-                        (
-                            t for t in tail
-                            if t.mnemonic in ("STA", "LDA", "INC", "DEC")
-                            and t.mode in ("zpx", "abx", "zpy", "aby")
-                            and t.memory_address != insn.memory_address
-                            and (("Y" if t.mode in ("zpy", "aby") else "X") == reg)
-                        ),
-                        None,
-                    )
-                    rechecked = any(t.mnemonic in ("BEQ", "BNE", "BMI", "BPL") for t in tail[:3])
-                    if reused is not None and not rechecked:
-                        add_flaw(
-                            StaticFlaw(
-                                flaw_id=f"flaw_b{bank.bank_index}_{reused.address:04x}_uafslot",
-                                kind="slot_use_after_despawn",
-                                oracle_track="WR+ACE",
-                                severity="high",
-                                bank_index=bank.bank_index,
-                                cpu_base=bank.cpu_base,
-                                pc=reused.address,
-                                target_ram=reused.memory_address,
-                                confidence=insn.confidence,
-                                title=f"Slot {reg} reused at {reused.mnemonic} {reused.operand_text} after despawn store",
-                                rationale=(
-                                    f"Despawns slot via {block[i - 1].operand_text} -> STA ${insn.memory_address or 0:04X},{reg} and continues indexing {reg} without an alive check."
-                                ),
-                                context=_format_window(block, i, 4),
+                    loop_tail = block[i + 1 : min(len(block), i + span + 6)]
+
+                    # Reject bulk init/clear loops (e.g. FamiTone2 / SBP `LDA #$00; STA ...,X; STA ...,X; DEX; BPL loop`)
+                    is_init_clear_loop = False
+                    for lt_i, lt in enumerate(loop_tail):
+                        if lt.mnemonic in step_ops:
+                            for br in loop_tail[lt_i + 1 : lt_i + 4]:
+                                if br.mnemonic in ("BPL", "BNE", "BCC") and (
+                                    br.target_address is None or br.target_address <= insn.address
+                                ):
+                                    is_init_clear_loop = True
+                                    break
+                        if is_init_clear_loop:
+                            break
+
+                    if not is_init_clear_loop:
+                        a_reloaded_nonzero = False
+                        reused: DisassembledInsn | None = None
+                        rechecked = False
+                        for t_idx, t in enumerate(tail):
+                            if t_idx < 3 and t.mnemonic in ("BEQ", "BNE", "BMI", "BPL"):
+                                rechecked = True
+                                break
+                            if t.mnemonic in ("RTS", "RTI", "JMP"):
+                                break
+                            if t.mnemonic in ("LDX", "TAX", "TSX") and reg == "X":
+                                break
+                            if t.mnemonic in ("LDY", "TAY") and reg == "Y":
+                                break
+                            if t.mnemonic == "LDA":
+                                a_reloaded_nonzero = t.operand_text not in ("#$00", "#$FF")
+                            elif t.mnemonic in ("PLA", "TXA", "TYA"):
+                                a_reloaded_nonzero = True
+
+                            if (
+                                t.mode in ("zpx", "abx", "zpy", "aby")
+                                and t.memory_address != insn.memory_address
+                                and (("Y" if t.mode in ("zpy", "aby") else "X") == reg)
+                            ):
+                                # Require genuine read/use OR non-zero/reloaded mutation (never consecutive #$00/#$FF field clear)
+                                if t.mnemonic in ("LDA", "CMP", "ADC", "SBC", "INC", "DEC", "ASL", "LSR", "ROL", "ROR"):
+                                    reused = t
+                                    break
+                                if t.mnemonic == "STA" and a_reloaded_nonzero:
+                                    reused = t
+                                    break
+
+                        if reused is not None and not rechecked:
+                            add_flaw(
+                                StaticFlaw(
+                                    flaw_id=f"flaw_b{bank.bank_index}_{reused.address:04x}_uafslot",
+                                    kind="slot_use_after_despawn",
+                                    oracle_track="WR+ACE",
+                                    severity="high",
+                                    bank_index=bank.bank_index,
+                                    cpu_base=bank.cpu_base,
+                                    pc=reused.address,
+                                    target_ram=reused.memory_address,
+                                    confidence=insn.confidence,
+                                    title=f"Slot {reg} reused at {reused.mnemonic} {reused.operand_text} after despawn store",
+                                    rationale=(
+                                        f"Despawns slot via {block[i - 1].operand_text} -> STA ${insn.memory_address or 0:04X},{reg} and continues indexing {reg} without an alive check."
+                                    ),
+                                    context=_format_window(block, i, 4),
+                                )
                             )
-                        )
 
                 # 10. v3 detector: Subpixel / 16-bit shift collision asymmetry
                 if (
@@ -893,7 +1054,7 @@ def scan_static_flaws(
                         )
                     )
 
-                # 13. v4c detector: DPCM DMA ($4010-$4015) + unsafe $4016 single-pass joypad read
+                # 13. v4c detector: DPCM DMA ($4010/$4012/$4013 or $4015 bit 4) + unsafe $4016 single-pass joypad read
                 if (
                     rom_writes_dmc
                     and insn.mnemonic in ("LDA", "LDX", "LDY")
@@ -901,10 +1062,13 @@ def scan_static_flaws(
                 ):
                     win_ctrl = block[i + 1 : min(len(block), i + 28)]
                     has_reread_cmp = (
-                        any(w.memory_address == 0x4016 for w in win_ctrl)
+                        any(w.mnemonic in ("LDA", "LDX", "LDY", "BIT") and w.memory_address == 0x4016 for w in win_ctrl)
                         and any(w.mnemonic in ("CMP", "EOR", "CPX", "CPY") for w in win_ctrl)
                     )
-                    first_ctrl = not any(p.memory_address == 0x4016 for p in block[max(0, i - 16) : i])
+                    first_ctrl = not any(
+                        p.mnemonic in ("LDA", "LDX", "LDY", "BIT") and p.memory_address == 0x4016
+                        for p in block[max(0, i - 16) : i]
+                    )
                     if first_ctrl and not has_reread_cmp:
                         add_flaw(
                             StaticFlaw(
@@ -919,9 +1083,11 @@ def scan_static_flaws(
                                 confidence=insn.confidence,
                                 title="Single-pass $4016 joypad read with active DMC DMA registers",
                                 rationale=(
-                                    "ROM writes DMC channel ($4010-$4015) while reading $4016 without double-read verification; DMC cycle steals inject ghost Right/Start controller bits."
+                                    "ROM enables DMC DMA ($4010/$4012/$4013 or $4015 bit 4) while polling $4016 without double-read verification; "
+                                    "hardware DMC cycle steals can inject ghost Right/Start bits (requires_cycle_accurate_emu=True: quickerNES models 4-cycle DMC wait without $4016 bit deletion; verify on Mesen2/hardware)."
                                 ),
                                 context=_format_window(block, i, 4),
+                                requires_cycle_accurate_emu=True,
                             )
                         )
 
@@ -943,12 +1109,18 @@ def scan_static_flaws(
                 ):
                     lo_ram = block[i + 1].memory_address or 0
                     hi_ram = block[i + 4].memory_address or 0
+                    near_coord = any(
+                        abs(lo_ram - ka) <= 4 or abs(hi_ram - ka) <= 4
+                        for ka in coord_known_addrs
+                    )
+                    dyn_hit = _pc_in_bitmap(visited_pc_bitmap, insn.address)
+                    sub_sev = "high" if (near_coord or dyn_hit) else "medium"
                     add_flaw(
                         StaticFlaw(
                             flaw_id=f"flaw_b{bank.bank_index}_{insn.address:04x}_subpxzip",
                             kind="subpixel_zipping_candidate",
                             oracle_track="WR",
-                            severity="medium",
+                            severity=sub_sev,
                             bank_index=bank.bank_index,
                             cpu_base=bank.cpu_base,
                             pc=insn.address,
@@ -956,42 +1128,50 @@ def scan_static_flaws(
                             confidence=insn.confidence,
                             title=f"Unclamped 16-bit subpixel math (${lo_ram:04X}/${hi_ram:04X})",
                             rationale=(
-                                f"16-bit fixed-point coordinate update (${lo_ram:04X} carry into ${hi_ram:04X}) lacks post-update overflow clamp; subpixel pumping/velocity carry can zip past thin tile edges."
+                                f"16-bit fixed-point coordinate update (${lo_ram:04X} carry into ${hi_ram:04X}) lacks post-update overflow clamp; subpixel pumping/velocity carry can zip past thin tile edges"
+                                + (" [matched active player coordinate/velocity]." if near_coord else ".")
                             ),
                             context=_format_window(block, i + 4, 4),
+                            dynamic_pc_hit=dyn_hit,
                         )
                     )
 
-                # 15. v4c detector: Lag-frame wait loop / Start-pause gating window
+                # 15. v4c detector: Lag-frame wait loop / Start-pause gating window (verified against controller_addr & Start bitmask)
                 if (
                     insn.mnemonic == "AND"
-                    and insn.operand_text == "#$10"
+                    and insn.operand_text in ("#$10", "#$08")
                     and i + 1 < len(block)
                     and block[i + 1].mnemonic in ("BEQ", "BNE")
                     and i >= 1
                     and block[i - 1].mnemonic in ("LDA", "BIT")
+                    and block[i - 1].memory_address is not None
                     and _is_writable_ram(block[i - 1].memory_address)
                 ):
-                    win_nmi = block[max(0, i - 10) : min(len(block), i + 10)]
-                    if any(w.address in nmi_pcs or w.memory_address == 0x2002 for w in win_nmi):
-                        add_flaw(
-                            StaticFlaw(
-                                flaw_id=f"flaw_b{bank.bank_index}_{insn.address:04x}_lagpause",
-                                kind="lag_pause_window",
-                                oracle_track="WR",
-                                severity="medium",
-                                bank_index=bank.bank_index,
-                                cpu_base=bank.cpu_base,
-                                pc=insn.address,
-                                target_ram=block[i - 1].memory_address,
-                                confidence=insn.confidence,
-                                title="Start-button pause/lag-buffer gate adjacent to frame wait/NMI",
-                                rationale=(
-                                    "Gates #$10 (Start) inside frame-sync logic; 1-frame pause buffering or sprite-overload lag can advance timers/RNG without advancing physics ticks."
-                                ),
-                                context=_format_window(block, i, 3),
+                    ctrl_cand = block[i - 1].memory_address
+                    expected_start_mask = joypad_start_masks.get(ctrl_cand) if ctrl_cand is not None else None
+                    mask_val = 0x10 if insn.operand_text == "#$10" else 0x08
+                    if expected_start_mask == mask_val:
+                        win_nmi = block[max(0, i - 10) : min(len(block), i + 10)]
+                        if any(w.address in nmi_pcs or w.memory_address == 0x2002 for w in win_nmi):
+                            add_flaw(
+                                StaticFlaw(
+                                    flaw_id=f"flaw_b{bank.bank_index}_{insn.address:04x}_lagpause",
+                                    kind="lag_pause_window",
+                                    oracle_track="WR",
+                                    severity="medium",
+                                    bank_index=bank.bank_index,
+                                    cpu_base=bank.cpu_base,
+                                    pc=insn.address,
+                                    target_ram=ctrl_cand,
+                                    confidence=insn.confidence,
+                                    title=f"Start-button pause/lag-buffer gate (${ctrl_cand:04X} & {insn.operand_text}) near NMI/wait",
+                                    rationale=(
+                                        f"Gates verified controller mirror ${ctrl_cand:04X} on Start mask {insn.operand_text} inside frame-sync logic; "
+                                        "1-frame pause buffering or sprite-overload lag can advance timers/RNG without advancing physics ticks."
+                                    ),
+                                    context=_format_window(block, i, 3),
+                                )
                             )
-                        )
 
     kind_priority = {
         "unbounded_indirect_jmp": 0,
@@ -1010,9 +1190,11 @@ def scan_static_flaws(
         "unbounded_indexed_write": 11,
         "oam_or_stack_risk": 12,
     }
+    conf_rank = {"cfg": 0, "speculative": 1, "island": 2}
     flaws.sort(
         key=lambda f: (
-            0 if f.confidence == "cfg" else 1,
+            0 if f.dynamic_pc_hit else 1,
+            conf_rank.get(f.confidence, 2),
             0 if f.taint_sources else 1,
             -_SEVERITY_RANK.get(f.severity, 0),
             kind_priority.get(f.kind, 12),
@@ -1021,10 +1203,13 @@ def scan_static_flaws(
         )
     )
     if oracle_filter == "all" and len(flaws) > max_findings:
-        # Balance WR and ACE findings so neither track starves the other.
+        # Balance WR and ACE findings without duplicating WR+ACE items across both slices!
         half = max_findings // 2
         wr_items = [f for f in flaws if "WR" in f.oracle_track][:half]
-        ace_items = [f for f in flaws if "ACE" in f.oracle_track][: max_findings - len(wr_items)]
+        wr_ids = {f.flaw_id for f in wr_items}
+        ace_items = [f for f in flaws if "ACE" in f.oracle_track and f.flaw_id not in wr_ids][
+            : max_findings - len(wr_items)
+        ]
         merged = wr_items + ace_items
         seen_ids = {f.flaw_id for f in merged}
         for f in flaws:

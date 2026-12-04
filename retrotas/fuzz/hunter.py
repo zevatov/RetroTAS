@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 import random
 import re
@@ -11,6 +11,7 @@ from typing import Any, Callable
 
 from retrotas.adapters.base import ProbeWatch
 from retrotas.adapters.chimera_client import Checkpoint, ChimeraAdapter, ChimeraPipeClient, normalize_nes_watch
+from retrotas.adapters.quickernes_native import pc_bitmap_has
 from retrotas.analysis.coverage import CoverageTracker
 from retrotas.analysis.disasm6502 import AllBankDisassembly, disassemble_all_banks
 from retrotas.analysis.ram_tracker import (
@@ -123,8 +124,50 @@ def _extract_flaw_z3_and_taint_targets(
     return addrs, z3_goals
 
 
-def _pick_flaws(all_banks: AllBankDisassembly, cfg: HuntConfig) -> list[StaticFlaw]:
-    all_flaws = scan_static_flaws(all_banks, oracle_filter="all", filter_noise=True, use_z3=True, max_findings=100)
+def _ram_map_to_known_vars(ram_map: NesRamMap | None) -> dict[int, str]:
+    """Export discovered RAM addresses as `known_vars` for static flaw taint/coordinate/controller scoring."""
+    if ram_map is None:
+        return {}
+    known: dict[int, str] = {}
+    if ram_map.controller_addr is not None:
+        known[ram_map.controller_addr] = "controller"
+    if ram_map.player_x_addr is not None:
+        known[ram_map.player_x_addr] = "player_x"
+    if ram_map.player_x_hi_addr is not None:
+        known[ram_map.player_x_hi_addr] = "player_x_hi"
+    if ram_map.player_y_addr is not None:
+        known[ram_map.player_y_addr] = "player_y"
+    if ram_map.player_y_hi_addr is not None:
+        known[ram_map.player_y_hi_addr] = "player_y_hi"
+    if ram_map.x_vel_addr is not None:
+        known[ram_map.x_vel_addr] = "x_vel"
+    if ram_map.y_vel_addr is not None:
+        known[ram_map.y_vel_addr] = "y_vel"
+    if ram_map.x_subpixel_addr is not None:
+        known[ram_map.x_subpixel_addr] = "x_subpixel"
+    if ram_map.y_subpixel_addr is not None:
+        known[ram_map.y_subpixel_addr] = "y_subpixel"
+    for idx, ra in enumerate(ram_map.room_addrs):
+        known.setdefault(ra, f"room_id_{idx}")
+    return known
+
+
+def _pick_flaws(
+    all_banks: AllBankDisassembly,
+    cfg: HuntConfig,
+    *,
+    known_vars: dict[int, str] | None = None,
+    visited_pc_bitmap: bytes | None = None,
+) -> list[StaticFlaw]:
+    all_flaws = scan_static_flaws(
+        all_banks,
+        oracle_filter="all",
+        filter_noise=True,
+        use_z3=True,
+        max_findings=100,
+        known_vars=known_vars,
+        visited_pc_bitmap=visited_pc_bitmap,
+    )
     if cfg.flaw_id:
         match = [f for f in all_flaws if f.flaw_id == cfg.flaw_id]
         if not match:
@@ -187,8 +230,14 @@ def hunt_nes_flaws(
             ines_header=checkpoint.ines_header or None,
         )
 
-    selected_flaws = _pick_flaws(all_banks, hcfg)
-    taint_flows = analyze_taint_flows(all_banks, max_flows=40)
+    base_pc_bmap, _, _, _ = adapter.run_pc_probe(checkpoint, base_seq[: min(len(base_seq), 60)])
+    selected_flaws = _pick_flaws(
+        all_banks,
+        hcfg,
+        known_vars=_ram_map_to_known_vars(ram_map),
+        visited_pc_bitmap=base_pc_bmap,
+    )
+    taint_flows = analyze_taint_flows(all_banks, known_vars=_ram_map_to_known_vars(ram_map), max_flows=40)
     doms, _, _ = adapter.read_domains_at(checkpoint, None, domains=("OAM", "CIRAM (nametables)"))
     px = checkpoint.ram[effective_x] if (effective_x is not None and effective_x < len(checkpoint.ram)) else None
     py = checkpoint.ram[effective_y] if (effective_y is not None and effective_y < len(checkpoint.ram)) else None
@@ -1135,6 +1184,39 @@ def _hunt_room_seams_and_clips(
     }
 
 
+def _build_active_pc_probe_sequence(frames: int, allowed_buttons: int = 0xFF) -> list[str]:
+    """Synthesize a hardware-legal (`allow_socd=False`) active gameplay sequence to trigger physics/jump/turn/door PCs."""
+    total = max(8, frames)
+    script_masks = (
+        (0x01, 10),          # R
+        (0x81, 8),           # A + R (jump right)
+        (0x41, 8),           # B + R (run/attack right)
+        (0x02, 8),           # L (turnaround left)
+        (0x82, 6),           # A + L (jump left)
+        (0x04, 4),           # D (crouch / enter pipe)
+        (0x08, 4),           # U (enter door / climb)
+        (0x10, 1),           # S (1f pause check if allowed)
+        (0x00, 2),           # release
+        (0x10, 1),           # S unpause if paused
+        (0x01, 8),           # R resume
+    )
+    out: list[str] = []
+    while len(out) < total:
+        for raw_mask, count in script_masks:
+            eff_mask = raw_mask & allowed_buttons
+            # Ensure zero SOCD conflicts (never L+R or U+D simultaneously)
+            if (eff_mask & 0x03) == 0x03:
+                eff_mask &= ~0x02
+            if (eff_mask & 0x0C) == 0x0C:
+                eff_mask &= ~0x04
+            line = make_nes_line(eff_mask)
+            take = min(count, total - len(out))
+            out.extend([line] * take)
+            if len(out) >= total:
+                break
+    return out
+
+
 def _find_reachable_flaws_in_window(
     adapter: ChimeraAdapter,
     ckpt: Checkpoint,
@@ -1144,8 +1226,10 @@ def _find_reachable_flaws_in_window(
     ppu_stack_pcs: tuple[int, ...] = (),
     max_to_check: int = 18,
     limit: int = 4,
+    window_entries: list[str] | None = None,
+    allowed_buttons: int = 0xFF,
 ) -> list[StaticFlaw]:
-    """Use Chimera `pc_filter` to prioritize non-PPU static flaws that actually execute inside the active gameplay window."""
+    """Use lossless 64 KB `run_pc_probe` over active gameplay inputs to find non-PPU static flaws executed in-window."""
     if not flaws:
         return []
     ppu_set = set(ppu_stack_pcs)
@@ -1177,15 +1261,21 @@ def _find_reachable_flaws_in_window(
         filtered,
         key=lambda f: (priority_kinds.index(f.kind) if f.kind in priority_kinds else 99, f.bank_index, f.pc),
     )
+    probe_n = max(8, min(window_frames, 72))
+    probe_seq = (
+        list(window_entries[:probe_n])
+        if window_entries
+        else _build_active_pc_probe_sequence(probe_n, allowed_buttons=allowed_buttons)
+    )
+    bmap, _, _, _ = adapter.run_pc_probe(ckpt, probe_seq)
     hits: list[StaticFlaw] = []
-    with adapter.open_client(ckpt, frames=0, allow_changes=True) as client:
-        steps = client.trace_cpu(frames=max(1, min(window_frames, 48)), max_lines=5000)
-        visited_pcs = {s.pc for s in steps}
-        for flaw in ordered[: max(max_to_check, 40)]:
-            if flaw.pc in visited_pcs:
-                hits.append(flaw)
-                if len(hits) >= limit:
-                    break
+    check_cap = max(len(ordered), max_to_check)
+    for flaw in ordered[:check_cap]:
+        if pc_bitmap_has(bmap, flaw.pc):
+            flaw.dynamic_pc_hit = True
+            hits.append(flaw)
+            if len(hits) >= limit:
+                break
     return hits
 
 
@@ -1239,30 +1329,30 @@ def hunt_playthrough_nes(
             ram_timeline=timeline,
         )
         if hcfg.ram_x_addr is not None or hcfg.ram_y_addr is not None or hcfg.room_addrs:
-            ram_map = NesRamMap(
-                controller_addr=ram_map.controller_addr,
-                player_oam_slot=ram_map.player_oam_slot,
+            ram_map = replace(
+                ram_map,
                 player_x_addr=hcfg.ram_x_addr if hcfg.ram_x_addr is not None else ram_map.player_x_addr,
                 player_y_addr=hcfg.ram_y_addr if hcfg.ram_y_addr is not None else ram_map.player_y_addr,
-                x_vel_addr=ram_map.x_vel_addr,
-                y_vel_addr=ram_map.y_vel_addr,
                 room_addrs=hcfg.room_addrs or ram_map.room_addrs,
-                normal_max_dx=ram_map.normal_max_dx,
-                normal_max_dy=ram_map.normal_max_dy,
-                ppu_stack_pcs=ram_map.ppu_stack_pcs,
-                x_candidates=ram_map.x_candidates,
-                y_candidates=ram_map.y_candidates,
-                detail=ram_map.detail,
             )
 
         _, tr0, _ = adapter.inspect_sequence(ckpt0, rows[start_f : start_f + 40], trace_frames=40)
+        bmap0, _, _, _ = adapter.run_pc_probe(ckpt0, rows[start_f : start_f + min(120, len(rows) - start_f)])
         all_banks = disassemble_all_banks(
             ckpt0.prg_rom,
             visited_steps=tr0,
             mapper_id=ckpt0.mapper_id,
             ines_header=ckpt0.ines_header or None,
         )
-        all_flaws = scan_static_flaws(all_banks, oracle_filter="all", filter_noise=True, use_z3=True, max_findings=80)
+        all_flaws = scan_static_flaws(
+            all_banks,
+            oracle_filter="all",
+            filter_noise=True,
+            use_z3=True,
+            max_findings=80,
+            known_vars=_ram_map_to_known_vars(ram_map),
+            visited_pc_bitmap=bmap0,
+        )
         segments = segment_nes_movie_rooms(timeline, ram_map.room_addrs, offset_frame=start_f, min_duration=16)
         if not segments:
             segments = [
@@ -1341,6 +1431,8 @@ def hunt_playthrough_nes(
                     ppu_stack_pcs=ram_map.ppu_stack_pcs,
                     max_to_check=12,
                     limit=hcfg.top_flaws_per_segment,
+                    window_entries=seg_movie[: min(horizon, 72)],
+                    allowed_buttons=hcfg.allowed_buttons,
                 )
                 for rf in reach_flaws:
                     hunted_flaw_ids.add(rf.flaw_id)
@@ -1358,6 +1450,7 @@ def hunt_playthrough_nes(
                                 flaw_id=rf.flaw_id,
                                 auto_top_k=1,
                                 ram_x_addr=ram_map.player_x_addr,
+                                ram_x_hi_addr=ram_map.player_x_hi_addr,
                                 ram_y_addr=ram_map.player_y_addr,
                                 room_addrs=ram_map.room_addrs,
                                 progress_addrs=(),
@@ -1796,13 +1889,22 @@ def hunt_autonomous_nes(
                 "discoveries": [],
             }
         _, tr0, _ = adapter.inspect_sequence(ckpt0, rollout[:40], trace_frames=40)
+        bmap0, _, _, _ = adapter.run_pc_probe(ckpt0, rollout)
         all_banks = disassemble_all_banks(
             ckpt0.prg_rom,
             visited_steps=tr0,
             mapper_id=ckpt0.mapper_id,
             ines_header=ckpt0.ines_header or None,
         )
-        all_flaws = scan_static_flaws(all_banks, oracle_filter="all", filter_noise=True, use_z3=True, max_findings=80)
+        all_flaws = scan_static_flaws(
+            all_banks,
+            oracle_filter="all",
+            filter_noise=True,
+            use_z3=True,
+            max_findings=80,
+            known_vars=_ram_map_to_known_vars(ram_map),
+            visited_pc_bitmap=bmap0,
+        )
 
         # 3. Expand progressive exploration waves using macro chunks across the game
         macro_defs = ("R", "RA", "BR", "BRA", "L", "LA", "D", "U", "DR", "UR")
@@ -1955,6 +2057,7 @@ def hunt_autonomous_nes(
                         ppu_stack_pcs=ram_map.ppu_stack_pcs,
                         max_to_check=24,
                         limit=acfg.top_flaws_per_wave,
+                        allowed_buttons=acfg.allowed_buttons,
                     )
                     for rf in reach_flaws:
                         hunted_flaws.add(rf.flaw_id)

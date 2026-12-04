@@ -335,7 +335,11 @@ def _format_insn(
             hazards.append("jmp_indirect_page_wrap")
     if mode in ("zpx", "zpy", "izx", "izy") and mem_addr is not None and mem_addr >= 0xFE:
         hazards.append("zp_index_wrap")
-    if mem_addr is not None and 0x4010 <= mem_addr <= 0x4015 and mnem in ("STA", "STX", "STY", "INC", "DEC"):
+    if mem_addr == 0x4014 and mnem in ("STA", "STX", "STY"):
+        hazards.append("oam_dma_register")
+    # Only direct DMC sample/rate/length registers ($4010, $4012, $4013); NEVER $4014 OAMDMA!
+    # ($4015 bit 4 #$10 is checked contextually in static_flaws.py so FamiTone2 #$0F init never triggers.)
+    if mem_addr in (0x4010, 0x4012, 0x4013) and mnem in ("STA", "STX", "STY", "INC", "DEC", "ASL", "LSR", "ROL", "ROR"):
         hazards.append("dmc_dma_register")
     if mnem in ("STA", "STX", "STY", "INC", "DEC", "ASL", "LSR", "ROL", "ROR") and mode in (
         "zpx",
@@ -494,6 +498,23 @@ def disassemble_prg(
     )
 
 
+def _is_invalid_code_memory_op(insn: DisassembledInsn) -> bool:
+    """Reject data-table bytes misdecoded as RMW to PRG ROM (>= $8000) or writes to unmapped I/O."""
+    maddr = insn.memory_address
+    if maddr is None:
+        return False
+    is_rmw = insn.mnemonic in ("INC", "DEC", "ASL", "LSR", "ROL", "ROR")
+    is_store = insn.mnemonic in ("STA", "STX", "STY")
+    # RMW to PRG ROM (e.g. `INC $EAF6,X` in SBP b5 or `DEC $E176,X` in Nova b4) is data, except rare abs `INC $FFxx` MMC1 reset
+    if is_rmw and maddr >= 0x8000:
+        if not (insn.mnemonic == "INC" and insn.mode == "abs" and maddr >= 0xFF00):
+            return True
+    # Writes or RMW to PPU mirrors ($2008-$3FFF) or unmapped expansion I/O ($4018-$5FFF) indicate data tables
+    if (is_rmw or is_store) and ((0x2008 <= maddr < 0x4000) or (0x4018 <= maddr < 0x6000)):
+        return True
+    return False
+
+
 def _probe_subroutine_island(
     bank_bytes: bytes,
     start_off: int,
@@ -523,8 +544,8 @@ def _probe_subroutine_island(
         if not (cpu_base <= pc < end_addr):
             continue
         insn = _format_insn(pc, bank_bytes, off, bank_index=bank_index, confidence="island")
-        # Real code islands never rely on BRK ($00), illegal opcodes, long NOP sleds, or jumping below $8000.
-        if insn.mnemonic in (".BYTE", "BRK"):
+        # Real code islands never rely on BRK ($00), illegal opcodes, RMW to PRG ROM, invalid IO, or jumping below $8000.
+        if insn.mnemonic in (".BYTE", "BRK") or _is_invalid_code_memory_op(insn):
             return None
         if insn.mnemonic == "NOP":
             nop_run += 1
@@ -569,7 +590,7 @@ def _validate_entry_cfg(
     if not (cpu_base <= entry_pc < end_addr):
         return False
     first_op = bank_bytes[entry_pc - cpu_base]
-    if first_op in (0x00,) or first_op not in _OPCODES:
+    if first_op in (0x00, 0x40) or first_op not in _OPCODES:
         return False
     local: dict[int, DisassembledInsn] = {}
     queue = [entry_pc]
@@ -578,14 +599,14 @@ def _validate_entry_cfg(
         pc = queue.pop(0)
         if pc in local or not (cpu_base <= pc < end_addr):
             continue
-        insn = _format_insn(pc, bank_bytes, pc - cpu_base, bank_index=bank_index, confidence="cfg")
-        if insn.mnemonic in (".BYTE", "BRK"):
+        insn = _format_insn(pc, bank_bytes, pc - cpu_base, bank_index=bank_index, confidence="speculative")
+        if insn.mnemonic in (".BYTE", "BRK", "RTI") or _is_invalid_code_memory_op(insn):
             return False
         if insn.mnemonic in ("JMP", "JSR") and insn.target_address is not None:
-            if insn.target_address < 0x8000 or insn.target_address >= end_addr:
+            if insn.target_address < 0x8000:
                 return False
         local[pc] = insn
-        if insn.mnemonic in ("RTS", "RTI", "JMP"):
+        if insn.mnemonic in ("RTS", "JMP"):
             terminators += 1
             if insn.mnemonic == "JMP" and insn.target_address is not None and cpu_base <= insn.target_address < end_addr:
                 queue.append(insn.target_address)
@@ -593,7 +614,9 @@ def _validate_entry_cfg(
         if insn.target_address is not None and cpu_base <= insn.target_address < end_addr:
             queue.append(insn.target_address)
         queue.append(pc + len(insn.raw))
-    return len(local) >= 2 and terminators >= 1
+    return (len(local) >= 3 and terminators >= 1) or (
+        len(local) == 2 and terminators >= 1 and local[entry_pc].mnemonic != "NOP"
+    )
 
 
 def disassemble_bank(
@@ -607,7 +630,7 @@ def disassemble_bank(
     max_instructions: int = 8000,
     recover_islands: bool = True,
 ) -> BankDisassembly:
-    """Disassemble a single 16KB/32KB PRG bank via CFG seeds + optional validated subroutine island sweep."""
+    """Disassemble a single 16KB/32KB PRG bank via CFG seeds + validated speculative entries + island sweep."""
     end_addr = cpu_base + len(bank_bytes)
     vectors: dict[str, int] = {}
     if cpu_base + len(bank_bytes) == 0x10000 and len(bank_bytes) >= 6:
@@ -622,23 +645,26 @@ def disassemble_bank(
     for ep in entry_points or []:
         if cpu_base <= ep < end_addr:
             seeds.append(ep)
-    for ep in speculative_entries or []:
-        if _validate_entry_cfg(bank_bytes, ep, cpu_base, bank_index=bank_index):
-            seeds.append(ep)
     for s in visited_steps or []:
         if cpu_base <= s.pc < end_addr and bank_bytes[s.pc - cpu_base] == s.opcode:
             seeds.append(s.pc)
+
+    spec_seeds: list[int] = []
+    for ep in speculative_entries or []:
+        if _validate_entry_cfg(bank_bytes, ep, cpu_base, bank_index=bank_index):
+            spec_seeds.append(ep)
 
     # Detect leading JMP table at $8000 / $C000 (very common bank entry pattern on NES).
     if len(bank_bytes) >= 3 and bank_bytes[0] == 0x4C:
         off = 0
         while off + 3 <= min(len(bank_bytes), 96) and bank_bytes[off] == 0x4C:
-            seeds.append(cpu_base + off)
+            if _validate_entry_cfg(bank_bytes, cpu_base + off, cpu_base, bank_index=bank_index):
+                seeds.append(cpu_base + off)
             off += 3
     elif len(bank_bytes) >= 6 and bank_bytes[0] in _OPCODES and _MODE_SIZE[_OPCODES[bank_bytes[0]][1]] > 0:
-        # Also try bank start if it looks like a valid prologue (e.g. SEI/LDA/LDX/PHA/JSR/CLC/SEC).
         if bank_bytes[0] in (0x18, 0x38, 0x48, 0x78, 0xA0, 0xA2, 0xA9, 0xA5, 0xAD, 0x20, 0x4C):
-            seeds.append(cpu_base)
+            if vectors or _validate_entry_cfg(bank_bytes, cpu_base, cpu_base, bank_index=bank_index):
+                seeds.append(cpu_base)
 
     decoded: dict[int, DisassembledInsn] = {}
     queue = list(dict.fromkeys(seeds))
@@ -647,6 +673,8 @@ def disassemble_bank(
         if pc in decoded or not (cpu_base <= pc < end_addr):
             continue
         insn = _format_insn(pc, bank_bytes, pc - cpu_base, bank_index=bank_index, confidence="cfg")
+        if insn.mnemonic == ".BYTE" or (pc not in seeds and _is_invalid_code_memory_op(insn)):
+            continue
         decoded[pc] = insn
         if insn.target_address is not None:
             queue.append(insn.target_address)
@@ -654,6 +682,21 @@ def disassemble_bank(
             queue.append(pc + len(insn.raw))
 
     cfg_count = len(decoded)
+
+    # Speculative cross-bank entries stay tagged as confidence="speculative" (never masquerading as "cfg")
+    spec_queue = [ep for ep in dict.fromkeys(spec_seeds) if ep not in decoded]
+    while spec_queue and len(decoded) < max_instructions:
+        pc = spec_queue.pop(0)
+        if pc in decoded or not (cpu_base <= pc < end_addr):
+            continue
+        insn = _format_insn(pc, bank_bytes, pc - cpu_base, bank_index=bank_index, confidence="speculative")
+        if insn.mnemonic in (".BYTE", "BRK", "RTI") or _is_invalid_code_memory_op(insn):
+            continue
+        decoded[pc] = insn
+        if insn.target_address is not None:
+            spec_queue.append(insn.target_address)
+        if insn.mnemonic not in ("JMP", "RTS", "RTI", "BRK", ".BYTE"):
+            spec_queue.append(pc + len(insn.raw))
     island_count = 0
     if recover_islands and len(decoded) < max_instructions:
         occupied: set[int] = set()
@@ -1025,7 +1068,8 @@ def disassemble_all_banks(
 
     # Second pass: extract .lobytes/.hibytes and RTS dispatch tables and promote targets to CFG code
     all_tables: list[PointerTableInfo] = []
-    extra_entries_by_bank: dict[int, list[int]] = {}
+    extra_cfg_by_bank: dict[int, list[int]] = {}
+    extra_spec_by_bank: dict[int, list[int]] = {}
     for idx, b in enumerate(banks_out):
         tbls = _extract_bank_pointer_tables(
             raw_banks[idx],
@@ -1040,20 +1084,31 @@ def disassemble_all_banks(
             for tgt in tbl.targets:
                 for b_idx, b_base in enumerate(bank_bases):
                     if b_base <= tgt < b_base + len(raw_banks[b_idx]):
-                        extra_entries_by_bank.setdefault(b_idx, []).append(tgt)
-    for b_idx, eps in extra_entries_by_bank.items():
+                        if b_idx == idx:
+                            if _validate_entry_cfg(raw_banks[b_idx], tgt, b_base, bank_index=b_idx):
+                                extra_cfg_by_bank.setdefault(b_idx, []).append(tgt)
+                        else:
+                            extra_spec_by_bank.setdefault(b_idx, []).append(tgt)
+    all_second_banks = sorted(set(extra_cfg_by_bank) | set(extra_spec_by_bank))
+    for b_idx in all_second_banks:
         b_prev = banks_out[b_idx]
         known_cfg = {i.address for i in b_prev.instructions if i.confidence == "cfg"}
-        new_eps = [ep for ep in eps if ep not in known_cfg]
-        if new_eps:
+        known_any = {i.address for i in b_prev.instructions}
+        new_cfg_eps = [ep for ep in extra_cfg_by_bank.get(b_idx, []) if ep not in known_cfg]
+        base_specs = (
+            [t for t in cross_targets if bank_bases[b_idx] <= t < bank_bases[b_idx] + len(raw_banks[b_idx])]
+            if b_idx != hi_idx
+            else []
+        )
+        new_spec_eps = [ep for ep in extra_spec_by_bank.get(b_idx, []) if ep not in known_any]
+        if new_cfg_eps or new_spec_eps:
+            prev_cfg_seeds = [i.address for i in b_prev.instructions if i.confidence == "cfg"][:1]
             banks_out[b_idx] = disassemble_bank(
                 raw_banks[b_idx],
                 bank_index=b_idx,
                 cpu_base=bank_bases[b_idx],
-                entry_points=new_eps,
-                speculative_entries=[
-                    t for t in cross_targets if bank_bases[b_idx] <= t < bank_bases[b_idx] + len(raw_banks[b_idx])
-                ] if b_idx != hi_idx else None,
+                entry_points=prev_cfg_seeds + new_cfg_eps,
+                speculative_entries=base_specs + new_spec_eps,
                 visited_steps=steps_list,
                 max_instructions=max_instructions_per_bank,
                 recover_islands=recover_islands,

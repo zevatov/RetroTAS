@@ -284,6 +284,9 @@ class NesRamMap:
     normal_max_dx: int
     normal_max_dy: int
     player_x_hi_addr: int | None = None
+    player_y_hi_addr: int | None = None
+    x_subpixel_addr: int | None = None
+    y_subpixel_addr: int | None = None
     ppu_stack_pcs: tuple[int, ...] = ()
     x_candidates: tuple[int, ...] = ()
     y_candidates: tuple[int, ...] = ()
@@ -295,6 +298,9 @@ class NesRamMap:
         raw["player_x_hex"] = f"0x{self.player_x_addr:04X}" if self.player_x_addr is not None else None
         raw["player_x_hi_hex"] = f"0x{self.player_x_hi_addr:04X}" if self.player_x_hi_addr is not None else None
         raw["player_y_hex"] = f"0x{self.player_y_addr:04X}" if self.player_y_addr is not None else None
+        raw["player_y_hi_hex"] = f"0x{self.player_y_hi_addr:04X}" if self.player_y_hi_addr is not None else None
+        raw["x_subpixel_hex"] = f"0x{self.x_subpixel_addr:04X}" if self.x_subpixel_addr is not None else None
+        raw["y_subpixel_hex"] = f"0x{self.y_subpixel_addr:04X}" if self.y_subpixel_addr is not None else None
         raw["room_addrs_hex"] = [f"0x{a:04X}" for a in self.room_addrs]
         raw["ppu_stack_pcs_count"] = len(self.ppu_stack_pcs)
         return raw
@@ -356,6 +362,44 @@ def segment_nes_movie_rooms(
     return segments
 
 
+def _infer_hi_addr(
+    frames_ram: list[bytes],
+    lo_addr: int,
+    *,
+    exclude: set[int],
+) -> int | None:
+    """Detect the 16-bit high-byte / screen-page coordinate across $0000-$07FF incremented on 8-bit wrap (255->0)."""
+    if len(frames_ram) < 8 or lo_addr >= len(frames_ram[0]):
+        return None
+    carry_up: list[int] = []
+    carry_dn: list[int] = []
+    for i in range(1, len(frames_ram)):
+        x0, x1 = frames_ram[i - 1][lo_addr], frames_ram[i][lo_addr]
+        if x0 >= 192 and x1 <= 64:
+            carry_up.append(i)
+        elif x0 <= 64 and x1 >= 192:
+            carry_dn.append(i)
+    if not carry_up and not carry_dn:
+        return None
+    ram_limit = min(0x0800, len(frames_ram[0]))
+    best: tuple[float, int] = (0.0, -1)
+    for addr in range(ram_limit):
+        if addr in exclude or addr == lo_addr or 0x0100 <= addr <= 0x02FF:
+            continue
+        hits = sum(1 for i in carry_up if frames_ram[i][addr] == ((frames_ram[i - 1][addr] + 1) & 0xFF))
+        hits += sum(1 for i in carry_dn if frames_ram[i][addr] == ((frames_ram[i - 1][addr] - 1) & 0xFF))
+        if hits <= 0:
+            continue
+        total_changes = sum(1 for i in range(1, len(frames_ram)) if frames_ram[i][addr] != frames_ram[i - 1][addr])
+        if total_changes <= len(carry_up) + len(carry_dn) + 2:
+            zp_bonus = 4.0 if addr < 0x100 else 0.0
+            adj_bonus = 6.0 if abs(addr - lo_addr) == 1 else (3.0 if abs(addr - lo_addr) <= 4 else 0.0)
+            score = float(hits * 12 - total_changes * 2) + zp_bonus + adj_bonus
+            if score > best[0]:
+                best = (score, addr)
+    return best[1] if best[1] >= 0 else None
+
+
 def _infer_x_hi_addr(
     frames_ram: list[bytes],
     x_lo_addr: int,
@@ -363,29 +407,50 @@ def _infer_x_hi_addr(
     exclude: set[int],
 ) -> int | None:
     """Detect the high-byte / screen-page coordinate incremented on 8-bit X wraparound (255->0)."""
-    if len(frames_ram) < 8:
+    return _infer_hi_addr(frames_ram, x_lo_addr, exclude=exclude)
+
+
+def _infer_subpixel_addr(
+    frames_ram: list[bytes],
+    pixel_addr: int,
+    *,
+    exclude: set[int],
+) -> int | None:
+    """Identify an 8-bit fractional subpixel byte paired with `pixel_addr` across $0000-$07FF."""
+    n = len(frames_ram)
+    if n < 16 or pixel_addr >= len(frames_ram[0]):
         return None
-    carry_up: list[int] = []
-    carry_dn: list[int] = []
-    for i in range(1, len(frames_ram)):
-        x0, x1 = frames_ram[i - 1][x_lo_addr], frames_ram[i][x_lo_addr]
-        if x0 >= 192 and x1 <= 64:
-            carry_up.append(i)
-        elif x0 <= 64 and x1 >= 192:
-            carry_dn.append(i)
-    if not carry_up and not carry_dn:
+    moving_frames = [i for i in range(1, n) if frames_ram[i][pixel_addr] != frames_ram[i - 1][pixel_addr]]
+    still_frames = [i for i in range(1, n) if frames_ram[i][pixel_addr] == frames_ram[i - 1][pixel_addr]]
+    if len(moving_frames) < 6:
         return None
-    best: tuple[int, int] = (0, -1)
-    for addr in range(0x200):
-        if addr in exclude or addr == x_lo_addr or 0x0100 <= addr <= 0x01FF:
+    ram_limit = min(0x0800, len(frames_ram[0]))
+    best: tuple[float, int] = (0.0, -1)
+    for addr in range(ram_limit):
+        if addr in exclude or addr == pixel_addr or 0x0100 <= addr <= 0x02FF:
             continue
-        hits = sum(1 for i in carry_up if frames_ram[i][addr] == ((frames_ram[i - 1][addr] + 1) & 0xFF))
-        hits += sum(1 for i in carry_dn if frames_ram[i][addr] == ((frames_ram[i - 1][addr] - 1) & 0xFF))
-        total_changes = sum(1 for i in range(1, len(frames_ram)) if frames_ram[i][addr] != frames_ram[i - 1][addr])
-        if hits > 0 and total_changes <= len(carry_up) + len(carry_dn) + 2:
-            score = hits * 10 - total_changes
-            if score > best[0]:
-                best = (score, addr)
+        if abs(addr - pixel_addr) > 16 and addr >= 0x100:
+            continue
+        vals = [buf[addr] for buf in frames_ram]
+        span = max(vals) - min(vals)
+        if span < 96:
+            continue
+        mov_changes = sum(1 for i in moving_frames if vals[i] != vals[i - 1])
+        mov_ratio = mov_changes / max(1, len(moving_frames))
+        if mov_ratio < 0.45:
+            continue
+        wraps = sum(1 for i in moving_frames if abs(vals[i] - vals[i - 1]) >= 64)
+        if wraps < 2:
+            continue
+        still_changes = sum(1 for i in still_frames if vals[i] != vals[i - 1])
+        still_ratio = still_changes / max(1, len(still_frames)) if len(still_frames) >= 6 else 0.0
+        if still_ratio > 0.55:
+            continue
+        adj_bonus = 28.0 if abs(addr - pixel_addr) == 1 else (16.0 if abs(addr - pixel_addr) <= 3 else 0.0)
+        zp_bonus = 10.0 if addr < 0x100 else 0.0
+        score = mov_ratio * 30.0 + min(wraps, 16) * 2.5 - still_ratio * 25.0 + adj_bonus + zp_bonus
+        if score > best[0] and score >= 28.0:
+            best = (score, addr)
     return best[1] if best[1] >= 0 else None
 
 
@@ -591,9 +656,17 @@ def auto_reach_gameplay_with_status(
             def _detect_scene_candidates(body: list[str]) -> tuple[list[int], list[int]]:
                 """Run one fast each_frame CIRAM+PALRAM scan to find stabilized screen-transition checkpoints."""
                 n = len(body)
-                base_grid = list(range(step_frames, min(n, 360) + 1, step_frames))
-                if n > 360:
-                    base_grid.extend(range(min(n, 432), n + 1, max(72, step_frames * 3)))
+                if n <= 360:
+                    base_grid = list(range(step_frames, n + 1, step_frames))
+                else:
+                    # For long Stage B intros (>360f), focus candidates after dwell and right BEFORE button bursts
+                    # so mid-air jump frames never mask controllable Stage 1 entry!
+                    base_grid = [120, 240, 360]
+                    for f_i in range(384, n + 1, 48):
+                        base_grid.append(f_i)
+                    for idx_b in range(180, n):
+                        if body[idx_b] != "|........|" and body[idx_b - 1] == "|........|":
+                            base_grid.append(idx_b)
                     if n not in base_grid:
                         base_grid.append(n)
                 res = client.try_input(body, scene_watches, each_frame=True)
@@ -621,6 +694,8 @@ def auto_reach_gameplay_with_status(
                                 stab_f = min(n, idx + 2)
                                 transitions.append(last_change_f)
                                 cand_frames.add(stab_f)
+                                if stab_f + 24 <= n:
+                                    cand_frames.add(stab_f + 24)
                                 in_transition = False
                                 stable_run = 0
                         else:
@@ -813,23 +888,42 @@ def auto_reach_gameplay_with_status(
                     if step_frames > len(body):
                         continue
                     cand_frames, transitions = _detect_scene_candidates(body)
-                    if len(cand_frames) > 24:
-                        # Subsample evenly while preserving the final frame so long cutscenes always get checked after settling.
-                        idxs = sorted({round(i * (len(cand_frames) - 1) / 23) for i in range(24)})
+                    if len(cand_frames) > 36:
+                        idxs = sorted({round(i * (len(cand_frames) - 1) / 35) for i in range(36)})
                         cand_frames = [cand_frames[i] for i in idxs]
                     all_transitions.extend(transitions)
+                    prev_failed_f = 0
                     for cur_f in cand_frames:
                         tier = _classify_seq_gameplay(body[:cur_f])
                         if tier >= 3:
-                            final_body = list(body[:cur_f])
-                            final_f = cur_f
+                            best_f = cur_f
+                            best_prefix = list(body[:cur_f])
+                            # Dense rollback search in (prev_failed_f, cur_f) to enter Stage 1 at earliest frame!
+                            if cur_f - prev_failed_f >= 48:
+                                for rb_f in range(prev_failed_f + 24, cur_f, 24):
+                                    # Strip trailing button presses in last 24f if level already loaded so player isn't mid-jump
+                                    rb_clean = list(body[:rb_f])
+                                    if len(rb_clean) >= 24 and any(ln != "|........|" for ln in rb_clean[-20:]):
+                                        rb_neutral = rb_clean[:-20] + ["|........|"] * 20
+                                    else:
+                                        rb_neutral = rb_clean
+                                    for cand_rb in (rb_clean, rb_neutral):
+                                        if _classify_seq_gameplay(cand_rb) >= 3 and _has_immediate_oam_control(cand_rb):
+                                            best_f = len(cand_rb)
+                                            best_prefix = cand_rb
+                                            break
+                                    if best_f < cur_f:
+                                        break
+
+                            final_body = best_prefix
+                            final_f = best_f
                             # If screen/level intro is still fading in (sprites not yet active in 12f), settle until OAM responds.
                             if not _has_immediate_oam_control(final_body):
                                 for settle_f in (16, 24, 32):
                                     settled = final_body + ["|........|"] * settle_f
                                     if _has_immediate_oam_control(settled) and _classify_seq_gameplay(settled) >= 3:
                                         final_body = settled
-                                        final_f = cur_f + settle_f
+                                        final_f = best_f + settle_f
                                         break
                             return IntroReachResult(
                                 frame=final_f,
@@ -839,6 +933,7 @@ def auto_reach_gameplay_with_status(
                                 pattern_name=pname,
                                 scene_transitions=tuple(transitions),
                             )
+                        prev_failed_f = cur_f
                         if tier > 0 and (best_fallback is None or tier > best_fallback.tier):
                             best_fallback = IntroReachResult(
                                 frame=cur_f,
@@ -890,39 +985,70 @@ def auto_reach_gameplay(
     return res.frame, res.movie_lines
 
 
+def _is_oam_shadow_page(frames_ram: list[bytes], page_base: int) -> bool:
+    """Detect whether `$0300-$0700` page acts as a 64-sprite OAM shadow buffer (`>= 16` hidden Y bytes `$EF..$FF`)."""
+    if not frames_ram or page_base + 256 > len(frames_ram[0]):
+        return False
+    sample = frames_ram[len(frames_ram) // 2]
+    hidden = sum(1 for s in range(64) if sample[page_base + s * 4] >= 0xEF)
+    return hidden >= 16
+
+
 def _infer_room_addrs(
     frames_ram: list[bytes],
     *,
     exclude: set[int],
     x_addr: int | None,
     y_addr: int | None,
+    scene_transitions: set[int] | None = None,
 ) -> tuple[int, ...]:
-    """Identify plateau variables (room/screen/level IDs) synced with navigation transitions."""
+    """Identify plateau variables (room/screen/level IDs) cross-validated against CIRAM/PALRAM/96px transitions."""
     n = len(frames_ram)
     if n < 30:
         return ()
 
-    # Detect screen scroll / transition frames where X or Y jumps sharply (>= 32px) or wraps,
-    # plus non-OAM WRAM room-load bursts ($0300..$07FF).
-    scroll_frames: set[int] = set()
-    wram_bursts: list[int] = []
-    has_full_ram = len(frames_ram[0]) >= 0x800
+    # 1. Collect true screen/room transition frames:
+    #    - Explicit CIRAM/PALRAM scene bursts when measured from emulator;
+    #    - Large coordinate wraps/teleports (>= 80px in 1 frame, e.g. 248->8 screen wrap or 97->10 room warp);
+    #    - Offline fallback: non-OAM RAM room-load bursts (>= 48 bytes above 90th percentile).
+    coord_wrap_frames: set[int] = set()
     for i in range(1, n):
         for ca in (x_addr, y_addr):
-            if ca is not None and abs(frames_ram[i][ca] - frames_ram[i - 1][ca]) >= 32:
-                scroll_frames.add(i)
-        if has_full_ram:
-            wram_bursts.append(sum(1 for a in range(0x300, 0x800) if frames_ram[i][a] != frames_ram[i - 1][a]))
-    if wram_bursts:
-        med_wram = sorted(wram_bursts)[len(wram_bursts) // 2]
-        burst_thresh = max(24, int(med_wram * 1.8) + 16)
-        for idx, cnt in enumerate(wram_bursts, start=1):
-            if cnt >= burst_thresh:
-                scroll_frames.add(idx)
+            if ca is not None and ca < len(frames_ram[i]) and abs(frames_ram[i][ca] - frames_ram[i - 1][ca]) >= 80:
+                coord_wrap_frames.add(i)
 
-    max_changes = max(6, n // 45)
+    transition_frames: set[int] = set(coord_wrap_frames)
+    if scene_transitions is not None:
+        transition_frames |= {f for f in scene_transitions if 1 <= f < n}
+    else:
+        has_full_ram = len(frames_ram[0]) >= 0x800
+        if has_full_ram:
+            non_oam_pages = [
+                p for p in range(0x300, 0x800, 0x100) if not _is_oam_shadow_page(frames_ram, p)
+            ]
+            if non_oam_pages:
+                wram_bursts: list[int] = []
+                for i in range(1, n):
+                    cnt = sum(
+                        1
+                        for p in non_oam_pages
+                        for a in range(p, p + 0x100)
+                        if frames_ram[i][a] != frames_ram[i - 1][a]
+                    )
+                    wram_bursts.append(cnt)
+                sorted_b = sorted(wram_bursts)
+                p90_wram = sorted_b[min(len(sorted_b) - 1, int(len(sorted_b) * 0.90))]
+                burst_thresh = max(48, int(p90_wram * 2.5) + 32)
+                for idx, cnt in enumerate(wram_bursts, start=1):
+                    if cnt >= burst_thresh:
+                        transition_frames.add(idx)
+
+    # Hard Gate: if NO screen/room transition occurred across `frames_ram`, never invent room IDs from timers!
+    if not transition_frames:
+        return ()
+
+    max_changes = max(6, min(n // 35, len(transition_frames) * 3 + 2))
     min_plateau_req = min(60, max(12, n // 15))
-    short_rollout = n <= 150
     scored: list[tuple[float, int]] = []
     for addr in range(0x100):
         if addr in exclude or 0x0100 <= addr <= 0x01FF:
@@ -940,48 +1066,141 @@ def _infer_room_addrs(
         if uniq_vals < 2:
             continue
 
-        # Count A->B->A value revisits (oscillating action/grounded/animation flags on a short rollout).
+        sync_hits = sum(1 for c in changes if any(abs(c - sf) <= 6 for sf in transition_frames))
+        sync_ratio = sync_hits / max(1, len(changes))
+        # Require at least 1 transition sync hit AND >=50% of all changes synced to real transitions
+        if sync_hits == 0 or sync_ratio < 0.50:
+            continue
+
         seen_runs: set[int] = {vals[0]}
         revisit_runs = 0
+        unsynced_revisits = 0
         for c in changes:
             v = vals[c]
             if v in seen_runs:
                 revisit_runs += 1
+                if not any(abs(c - sf) <= 6 for sf in transition_frames):
+                    unsynced_revisits += 1
             seen_runs.add(v)
+        if unsynced_revisits > 0 or (n <= 180 and revisit_runs > 0 and len(transition_frames) <= 1):
+            continue
 
         state_variety_ratio = (uniq_vals - 1) / max(1, len(changes))
         unit_step_ratio = sum(1 for d in deltas if 1 <= abs(d) <= 6) / max(1, len(deltas))
         small_step_ratio = sum(1 for d in deltas if 1 <= abs(d) <= 16) / max(1, len(deltas))
-        sync_hits = sum(1 for c in changes if any(abs(c - sf) <= 4 for sf in scroll_frames))
         unsynced = len(changes) - sync_hits
 
         two_val_penalty = -35.0 if uniq_vals <= 2 and len(changes) >= 4 else 0.0
-        binary_unsynced_penalty = -55.0 if (set(vals) <= {0, 1} and sync_hits == 0) else 0.0
         early_settle_penalty = -45.0 if (n >= 40 and len(changes) == 1 and changes[0] <= 15 and sync_hits == 0) else 0.0
-        revisit_penalty = (-45.0 * revisit_runs - 10.0 * unsynced) if (short_rollout and revisit_runs > 0) else 0.0
+        revisit_penalty = -30.0 * revisit_runs - 12.0 * unsynced
         pixel_grid_penalty = -30.0 if (uniq_vals >= 2 and all((v & 0x07) == 0 for v in vals)) else 0.0
         score = (
-            unit_step_ratio * 24.0
-            + small_step_ratio * 12.0
+            sync_ratio * 35.0
             + sync_hits * 22.0
-            + state_variety_ratio * 25.0
+            + unit_step_ratio * 22.0
+            + small_step_ratio * 10.0
+            + state_variety_ratio * 22.0
             + min(uniq_vals, 12) * 3.0
             + min(median_plateau, 300) * 0.05
             + two_val_penalty
-            + binary_unsynced_penalty
             + early_settle_penalty
             + revisit_penalty
             + pixel_grid_penalty
         )
-        if score >= 15.0:
+        if score >= 35.0:
             scored.append((score, addr))
 
     scored.sort(key=lambda item: (-item[0], item[1]))
     if not scored:
         return ()
     top_score = scored[0][0]
-    kept = [addr for sc, addr in scored[:3] if sc >= top_score * 0.60]
+    kept = [addr for sc, addr in scored[:3] if sc >= top_score * 0.65]
     return tuple(kept)
+
+
+def refine_ram_map_from_timeline(
+    ram_map: NesRamMap,
+    frames_ram: list[bytes],
+    *,
+    scene_transitions: set[int] | None = None,
+) -> NesRamMap:
+    """Refine `x_hi`, `y_hi`, subpixels, and `room_addrs` once a longer trajectory crosses 256px or room seams."""
+    if len(frames_ram) < 16:
+        return ram_map
+    excl_base = {
+        a
+        for a in (
+            ram_map.controller_addr,
+            ram_map.player_x_addr,
+            ram_map.player_y_addr,
+            ram_map.x_vel_addr,
+            ram_map.y_vel_addr,
+        )
+        if a is not None
+    }
+    x_hi = ram_map.player_x_hi_addr
+    if x_hi is None and ram_map.player_x_addr is not None:
+        x_hi = _infer_hi_addr(frames_ram, ram_map.player_x_addr, exclude=excl_base - {ram_map.player_x_addr})
+    if x_hi is not None:
+        excl_base.add(x_hi)
+
+    y_hi = ram_map.player_y_hi_addr
+    if y_hi is None and ram_map.player_y_addr is not None:
+        y_hi = _infer_hi_addr(frames_ram, ram_map.player_y_addr, exclude=excl_base - {ram_map.player_y_addr})
+    if y_hi is not None:
+        excl_base.add(y_hi)
+
+    x_sub = ram_map.x_subpixel_addr
+    if x_sub is None and ram_map.player_x_addr is not None:
+        x_sub = _infer_subpixel_addr(frames_ram, ram_map.player_x_addr, exclude=excl_base)
+    if x_sub is not None:
+        excl_base.add(x_sub)
+
+    y_sub = ram_map.y_subpixel_addr
+    if y_sub is None and ram_map.player_y_addr is not None:
+        y_sub = _infer_subpixel_addr(frames_ram, ram_map.player_y_addr, exclude=excl_base)
+    if y_sub is not None:
+        excl_base.add(y_sub)
+
+    cleaned_rooms = tuple(r for r in ram_map.room_addrs if r not in {x_hi, y_hi, x_sub, y_sub})
+    if not cleaned_rooms and len(frames_ram) >= 30:
+        r_excl = set(excl_base) | set(ram_map.x_candidates[:3]) | set(ram_map.y_candidates[:3])
+        cleaned_rooms = _infer_room_addrs(
+            frames_ram,
+            exclude=r_excl,
+            x_addr=ram_map.player_x_addr,
+            y_addr=ram_map.player_y_addr,
+            scene_transitions=scene_transitions,
+        )
+
+    if (
+        x_hi == ram_map.player_x_hi_addr
+        and y_hi == ram_map.player_y_hi_addr
+        and x_sub == ram_map.x_subpixel_addr
+        and y_sub == ram_map.y_subpixel_addr
+        and cleaned_rooms == ram_map.room_addrs
+    ):
+        return ram_map
+
+    return NesRamMap(
+        controller_addr=ram_map.controller_addr,
+        player_oam_slot=ram_map.player_oam_slot,
+        player_x_addr=ram_map.player_x_addr,
+        player_y_addr=ram_map.player_y_addr,
+        x_vel_addr=ram_map.x_vel_addr,
+        y_vel_addr=ram_map.y_vel_addr,
+        room_addrs=cleaned_rooms,
+        normal_max_dx=ram_map.normal_max_dx,
+        normal_max_dy=ram_map.normal_max_dy,
+        player_x_hi_addr=x_hi,
+        player_y_hi_addr=y_hi,
+        x_subpixel_addr=x_sub,
+        y_subpixel_addr=y_sub,
+        ppu_stack_pcs=ram_map.ppu_stack_pcs,
+        x_candidates=ram_map.x_candidates,
+        y_candidates=ram_map.y_candidates,
+        detail=dict(ram_map.detail),
+    )
 
 
 def auto_discover_nes_ram(
@@ -1014,6 +1233,7 @@ def auto_discover_nes_ram(
             "A": lead + ["|A.......|"] * act,
             "U": lead + ["|....U...|"] * act,
             "D": lead + ["|.....D..|"] * act,
+            "stop": lead + ["|.......R|"] * 14 + ["|........|"] * 24,
         }
         r_out: dict[str, bytes] = {}
         o_out: dict[str, dict[int, dict[str, Any]]] = {}
@@ -1115,9 +1335,20 @@ def auto_discover_nes_ram(
             player_slot, oam_dr, oam_dl, oam_da = slot_28, dr_28, dl_28, da_28
             eff_probe_frames = 16
 
-    # 3. Locate player_x_addr (prefer Zero Page < $100 over shadow OAM pages $0200..$07FF).
+    # 3. Locate player_x_addr (prefer Zero Page < $100 and reject velocities that revert to ~idle on `stop`).
     idle_ram = rams["idle"]
+    stop_ram = rams.get("stop", idle_ram)
     ram_size = len(idle_ram)
+
+    def _is_velocity_like_stop(addr: int, dr: int, dl: int) -> bool:
+        """Velocity deviates from idle under R/L, rests near 0 on idle, and reverts to ~idle after releasing R (`stop`)."""
+        if addr == controller_addr:
+            return False
+        idle_s = _signed_byte_delta(0, idle_ram[addr])
+        peak_move = max(abs(dr), abs(dl))
+        stop_disp = _wrapped_byte_dist(idle_ram[addr], stop_ram[addr])
+        return abs(idle_s) <= 2 and peak_move >= 4 and stop_disp <= 2
+
     x_scored: list[tuple[float, int]] = []
     for addr in range(ram_size):
         if 0x0100 <= addr <= 0x01FF or addr == controller_addr:
@@ -1126,9 +1357,12 @@ def auto_discover_nes_ram(
         dl = _signed_byte_delta(idle_ram[addr], rams["L"][addr])
         da = abs(_signed_byte_delta(idle_ram[addr], rams["A"][addr]))
         if dr >= 2 and dl <= -2 and 4 <= (dr - dl) <= 96 and da <= 4:
-            zp_bonus = 100.0 if addr < 0x100 else 0.0
+            if _is_velocity_like_stop(addr, dr, dl):
+                continue
+            zp_bonus = 100.0 if addr < 0x100 else (-80.0 if 0x0200 <= addr <= 0x02FF else 0.0)
             oam_fit = -(abs(dr - oam_dr) + abs(dl - oam_dl)) if (player_slot is not None and (oam_dr or oam_dl)) else 0.0
-            x_scored.append((zp_bonus + oam_fit - da * 2.0, addr))
+            stop_persist = 18.0 if _wrapped_byte_dist(idle_ram[addr], stop_ram[addr]) >= max(4, abs(dr) // 2) else 0.0
+            x_scored.append((zp_bonus + oam_fit + stop_persist - da * 2.0, addr))
     if not x_scored:
         # One-sided wall-spawn or camera-scrolling X fallback
         for addr in range(ram_size):
@@ -1138,8 +1372,8 @@ def auto_discover_nes_ram(
             dl = _signed_byte_delta(idle_ram[addr], rams["L"][addr])
             da = abs(_signed_byte_delta(idle_ram[addr], rams["A"][addr]))
             one_side = (dr >= 4 and abs(dl) <= 2) or (dl <= -4 and abs(dr) <= 2)
-            if one_side and abs(dr - dl) >= 4 and da <= 4:
-                zp_bonus = 100.0 if addr < 0x100 else 0.0
+            if one_side and abs(dr - dl) >= 4 and da <= 4 and not _is_velocity_like_stop(addr, dr, dl):
+                zp_bonus = 100.0 if addr < 0x100 else (-80.0 if 0x0200 <= addr <= 0x02FF else 0.0)
                 oam_fit = -(abs(dr - oam_dr) + abs(dl - oam_dl)) if (player_slot is not None and (oam_dr or oam_dl)) else 0.0
                 x_scored.append((zp_bonus + oam_fit + abs(dr - dl) * 0.2 - da * 2.0, addr))
     x_scored.sort(key=lambda item: (-item[0], item[1]))
@@ -1168,52 +1402,106 @@ def auto_discover_nes_ram(
     y_cands = tuple(addr for _, addr in y_scored[:16])
     player_y_addr = y_cands[0] if y_cands else None
 
-    # 5. Velocity candidates: signed variables that flip sign L vs R or jump on A and return to 0 on idle.
+    # 5. Velocity candidates: signed variables that flip sign L vs R and rest at ~0 on idle.
     x_vel_addr: int | None = None
     y_vel_addr: int | None = None
     for addr in range(0x100):
-        if addr in (controller_addr, player_x_addr, player_y_addr):
+        if addr in (controller_addr, player_y_addr):
             continue
-        if rams["R"][addr] != rams["L"][addr] and idle_ram[addr] == 0:
-            v_r = _signed_byte_delta(0, rams["R"][addr])
-            v_l = _signed_byte_delta(0, rams["L"][addr])
-            if (v_r > 0 and v_l < 0) or (v_r < 0 and v_l > 0) or abs(v_r - v_l) >= 2:
+        idle_signed = _signed_byte_delta(0, idle_ram[addr])
+        if rams["R"][addr] != rams["L"][addr] and abs(idle_signed) <= 2:
+            v_r = _signed_byte_delta(idle_ram[addr], rams["R"][addr])
+            v_l = _signed_byte_delta(idle_ram[addr], rams["L"][addr])
+            if (v_r >= 2 and v_l <= -2) and addr != player_x_addr:
                 x_vel_addr = addr
                 break
 
-    # 6. Movie timeline analysis: room variables, legal speed ceilings, and deeper NMI PPU stack PCs.
+    # 6. Movie timeline analysis: room variables, CIRAM/PALRAM transitions, speed ceilings, and deeper NMI PPU stack PCs.
     tl = ram_timeline
-    if tl is None and movie_entries:
-        tl = adapter.capture_full_ram_timeline(checkpoint, movie_entries)
-        _, mtr, _ = adapter.inspect_sequence(checkpoint, movie_entries[:60], trace_frames=min(len(movie_entries), 40))
-        for step in mtr:
-            if 0 < step.sp < 0x40 and step.pc >= 0x8000:
-                ppu_stack_pcs.add(step.pc)
+    measured_scene_transitions: set[int] | None = None
+    if movie_entries:
+        if tl is None:
+            tl = adapter.capture_full_ram_timeline(checkpoint, movie_entries)
+            _, mtr, _ = adapter.inspect_sequence(checkpoint, movie_entries[:60], trace_frames=min(len(movie_entries), 40))
+            for step in mtr:
+                if 0 < step.sp < 0x40 and step.pc >= 0x8000:
+                    ppu_stack_pcs.add(step.pc)
+        if len(movie_entries) >= 20:
+            sc_watches = (
+                [ProbeWatch(f"sc{i}", "CIRAM (nametables)", i * 60, 4, signed=False) for i in range(16)]
+                + [ProbeWatch(f"sc{16 + i}", "CIRAM (nametables)", 1024 + i * 120, 4, signed=False) for i in range(8)]
+                + [ProbeWatch(f"sp{i}", "PALRAM", i * 4, 4, signed=False) for i in range(8)]
+            )
+            with adapter.spawn_pool(checkpoint, workers=1, expected_trials=1) as sc_pool:
+                sc_out = sc_pool.run_trial(0, list(movie_entries), sc_watches, each_frame=True)
+            sc_rows = sc_out.watches_per_frame
+            if len(sc_rows) >= 2:
+                measured_scene_transitions = set()
+                for f_i in range(1, len(sc_rows)):
+                    cd = sum(1 for k in range(24) if sc_rows[f_i].get(f"sc{k}") != sc_rows[f_i - 1].get(f"sc{k}"))
+                    pd = sum(1 for k in range(8) if sc_rows[f_i].get(f"sp{k}") != sc_rows[f_i - 1].get(f"sp{k}"))
+                    if cd >= 5 or pd >= 2:
+                        measured_scene_transitions.add(f_i)
 
     room_addrs: tuple[int, ...] = ()
+    x_hi_addr: int | None = None
+    y_hi_addr: int | None = None
+    x_sub_addr: int | None = None
+    y_sub_addr: int | None = None
     normal_max_dx = max(4, max(abs(oam_dr), abs(oam_dl), 6) // max(1, eff_probe_frames // 4))
     normal_max_dy = max(4, max(abs(oam_da), 6) // max(1, eff_probe_frames // 4))
 
     if tl and len(tl) >= 20:
         sample_n = min(len(tl), 800)
-        # Refine player_x_addr against timeline smoothness (penalize non-zero subpixel wraps without letting $0200+ buffers override ZP).
+        # Refine player_x_addr against timeline smoothness, rejecting velocity bytes that collapse to 0 on stops
+        # and boosting true 16-bit (lo, hi) coordinate pairs!
         if len(x_cands) >= 2:
             refined_x: list[tuple[float, int]] = []
             for rank_i, xa in enumerate(x_cands):
+                if xa == x_vel_addr:
+                    continue
                 vals_x = [tl[i][xa] for i in range(sample_n)]
                 uniq_x = len(set(vals_x))
                 subpix_jumps = sum(
                     1
                     for i in range(1, sample_n)
-                    if vals_x[i] != 0 and vals_x[i - 1] != 0 and _wrapped_byte_dist(vals_x[i - 1], vals_x[i]) >= 16
+                    if vals_x[i] != 0 and vals_x[i - 1] != 0 and _wrapped_byte_dist(vals_x[i - 1], vals_x[i]) >= 28
                 )
-                zp_b = 120.0 if xa < 0x100 else 0.0
+                # Velocity bytes collapse back to ~0 on `stop` probe OR on timeline plateaus while position persists!
+                dr_x = _signed_byte_delta(idle_ram[xa], rams["R"][xa])
+                dl_x = _signed_byte_delta(idle_ram[xa], rams["L"][xa])
+                zero_frac = sum(1 for v in vals_x[min(12, sample_n // 4) :] if v == 0) / max(1, sample_n - min(12, sample_n // 4))
+                vel_collapse_pen = 85.0 if (
+                    _is_velocity_like_stop(xa, dr_x, dl_x)
+                    or (zero_frac >= 0.35 and max(vals_x) >= 16 and idle_ram[xa] <= 4)
+                ) else 0.0
+                hi_partner = _infer_hi_addr(tl[:sample_n], xa, exclude={a for a in (controller_addr, player_y_addr) if a is not None})
+                if hi_partner is not None and hi_partner == xa + 1:
+                    pair_16_bonus = 44.0  # native 6502 little-endian (lo, lo+1)
+                elif hi_partner is not None and hi_partner == xa - 1:
+                    pair_16_bonus = 18.0  # big-endian / prev-frame shadow
+                elif hi_partner is not None:
+                    pair_16_bonus = 12.0
+                else:
+                    pair_16_bonus = 0.0
+                zp_b = 120.0 if xa < 0x100 else (-120.0 if 0x0200 <= xa <= 0x02FF else 0.0)
                 span_b = min(uniq_x, 40) * 0.8 if uniq_x >= 4 else -30.0
                 eff_jumps = subpix_jumps if subpix_jumps >= 3 else 0
-                refined_x.append((zp_b + span_b - eff_jumps * 15.0 - rank_i * 2.0, xa))
+                refined_x.append((zp_b + span_b + pair_16_bonus - vel_collapse_pen - eff_jumps * 15.0 - rank_i * 2.0, xa))
             refined_x.sort(key=lambda item: (-item[0], item[1]))
-            x_cands = tuple(addr for _, addr in refined_x[:8])
-            player_x_addr = x_cands[0]
+            if refined_x:
+                x_cands = tuple(addr for _, addr in refined_x[:8])
+                player_x_addr = x_cands[0]
+            if x_vel_addr is None:
+                for cand_v in x_cands[1:]:
+                    idle_s = _signed_byte_delta(0, idle_ram[cand_v])
+                    vr_s = _signed_byte_delta(idle_ram[cand_v], rams["R"][cand_v])
+                    vl_s = _signed_byte_delta(idle_ram[cand_v], rams["L"][cand_v])
+                    if cand_v < 0x100 and abs(idle_s) <= 2 and vr_s >= 2 and vl_s <= -2:
+                        v_vals = [tl[i][cand_v] for i in range(sample_n)]
+                        if sum(1 for v in v_vals if v == 0) >= sample_n // 4:
+                            x_vel_addr = cand_v
+                            break
 
         # Refine player_y_addr against timeline smoothness & continuous pixel span (reject discrete 4-value mode flags).
         if len(y_cands) >= 2:
@@ -1238,8 +1526,6 @@ def auto_discover_nes_ram(
         excl = {a for a in (controller_addr, player_x_addr, player_y_addr, x_vel_addr, y_vel_addr) if a is not None}
         excl.update(x_cands[:3])
         excl.update(y_cands[:3])
-        # Room/stage IDs NEVER shift across multiple normal directional pushes inside the same room.
-        # Only exclude an address if it shifts in >=2 non-warping probes (e.g. facing/state flags).
         active_probes = [
             k
             for k in ("R", "L", "A", "U", "D")
@@ -1248,21 +1534,46 @@ def auto_discover_nes_ram(
         for addr in range(0x100):
             if sum(1 for k in active_probes if rams[k][addr] != idle_ram[addr]) >= 2:
                 excl.add(addr)
-        # Identify 16-bit X high byte (screen page) BEFORE room_addrs so page wraps don't masquerade as room IDs.
+
+        # Identify 16-bit X/Y high bytes and subpixel bytes BEFORE room_addrs
         if player_x_addr is not None:
-            x_hi_excl = {a for a in (controller_addr, player_y_addr) if a is not None}
-            x_hi_addr = _infer_x_hi_addr(tl, player_x_addr, exclude=x_hi_excl)
+            x_hi_excl = {a for a in (controller_addr, player_y_addr, x_vel_addr) if a is not None}
+            x_hi_addr = _infer_hi_addr(tl, player_x_addr, exclude=x_hi_excl)
+            if x_hi_addr is None:
+                # Run a 180f run+jump sprint probe across the first 256px screen seam / hill
+                sprint_seq = (["|.B.....R|"] * 20 + ["|AB.....R|"] * 16) * 5
+                sprint_tl = adapter.capture_full_ram_timeline(checkpoint, sprint_seq)
+                x_hi_addr = _infer_hi_addr(sprint_tl, player_x_addr, exclude=x_hi_excl)
             if x_hi_addr is not None:
                 excl.add(x_hi_addr)
-        else:
-            x_hi_addr = None
+            x_sub_addr = _infer_subpixel_addr(tl, player_x_addr, exclude=excl)
+            if x_sub_addr is not None:
+                excl.add(x_sub_addr)
 
-        room_addrs = _infer_room_addrs(tl, exclude=excl, x_addr=player_x_addr, y_addr=player_y_addr)
+        if player_y_addr is not None:
+            y_hi_excl = {a for a in (controller_addr, player_x_addr, x_hi_addr, y_vel_addr) if a is not None}
+            y_hi_addr = _infer_hi_addr(tl, player_y_addr, exclude=y_hi_excl)
+            if y_hi_addr is not None:
+                excl.add(y_hi_addr)
+            y_sub_addr = _infer_subpixel_addr(tl, player_y_addr, exclude=excl)
+            if y_sub_addr is not None:
+                excl.add(y_sub_addr)
+
+        room_addrs = _infer_room_addrs(
+            tl,
+            exclude=excl,
+            x_addr=player_x_addr,
+            y_addr=player_y_addr,
+            scene_transitions=measured_scene_transitions,
+        )
 
         if player_x_addr is not None:
             dx_samples: list[int] = []
             dy_samples: list[int] = []
+            trans_f = measured_scene_transitions or set()
             for i in range(1, len(tl)):
+                if any(abs(i - tf) <= 2 for tf in trans_f):
+                    continue
                 same_room = not room_addrs or all(tl[i][ra] == tl[i - 1][ra] for ra in room_addrs)
                 if not same_room:
                     continue
@@ -1272,26 +1583,28 @@ def auto_discover_nes_ram(
                 if (x0 == 0 and y0 == 0) or (x1 == 0 and y1 == 0):
                     continue
                 dx = _wrapped_byte_dist(x0, x1)
-                if dx < 64:
+                if dx <= 16:
                     dx_samples.append(dx)
                 if player_y_addr is not None:
                     dy = _wrapped_byte_dist(y0, y1)
-                    if dy < 64:
+                    if dy <= 20:
                         dy_samples.append(dy)
             if dx_samples:
                 dx_samples.sort()
-                normal_max_dx = max(4, dx_samples[min(len(dx_samples) - 1, int(len(dx_samples) * 0.99))])
+                normal_max_dx = max(4, dx_samples[min(len(dx_samples) - 1, int(len(dx_samples) * 0.98))])
             if dy_samples:
                 dy_samples.sort()
-                normal_max_dy = max(4, dy_samples[min(len(dy_samples) - 1, int(len(dy_samples) * 0.99))])
+                normal_max_dy = max(4, dy_samples[min(len(dy_samples) - 1, int(len(dy_samples) * 0.98))])
     else:
-        # Even without a full movie, run a 48f sprint probe to catch 16-bit X_hi page wrap!
-        x_hi_addr = None
+        # Even without a full movie, run a 180f run+jump probe to catch 16-bit X_hi page wrap & subpixels!
         if player_x_addr is not None:
-            sprint_tl = adapter.capture_full_ram_timeline(checkpoint, ["|.B.....R|"] * 48)
-            x_hi_addr = _infer_x_hi_addr(sprint_tl, player_x_addr, exclude={a for a in (controller_addr, player_y_addr) if a is not None})
+            sprint_seq = (["|.B.....R|"] * 20 + ["|AB.....R|"] * 16) * 5
+            sprint_tl = adapter.capture_full_ram_timeline(checkpoint, sprint_seq)
+            x_hi_excl = {a for a in (controller_addr, player_y_addr, x_vel_addr) if a is not None}
+            x_hi_addr = _infer_hi_addr(sprint_tl, player_x_addr, exclude=x_hi_excl)
+            sub_excl = set(x_hi_excl) | ({x_hi_addr} if x_hi_addr is not None else set())
+            x_sub_addr = _infer_subpixel_addr(sprint_tl, player_x_addr, exclude=sub_excl)
 
-    # Re-filter room_addrs so x_hi_addr isn't mislabeled as a room transition if we also want world_x tracking
     return NesRamMap(
         controller_addr=controller_addr,
         player_oam_slot=player_slot,
@@ -1303,6 +1616,9 @@ def auto_discover_nes_ram(
         normal_max_dx=normal_max_dx,
         normal_max_dy=normal_max_dy,
         player_x_hi_addr=x_hi_addr,
+        player_y_hi_addr=y_hi_addr,
+        x_subpixel_addr=x_sub_addr,
+        y_subpixel_addr=y_sub_addr,
         ppu_stack_pcs=tuple(sorted(ppu_stack_pcs)),
         x_candidates=x_cands,
         y_candidates=y_cands,
