@@ -291,6 +291,28 @@ class Phase4fP0CiramTests(unittest.TestCase):
                 ckpt.close()
                 ad.close()
 
+    def test_noisy_baseline_multiplexed_axis_suppresses_swap_jump(self) -> None:
+        # When idle baseline repeatedly toggles an axis > dy_limit (e.g. multiplexed Y 94 <-> 58),
+        # pressing an action button that shifts Y to 172 must not emit a noisy physics clip.
+        base_tl = [
+            {"x_lo": 65, "y_lo": 94 if i % 2 == 0 else 58}
+            for i in range(16)
+        ]
+        cand_tl = (
+            [{"x_lo": 65, "y_lo": 94 if i % 2 == 0 else 58} for i in range(6)]
+            + [{"x_lo": 65, "y_lo": 172 - (i * 4)} for i in range(10)]
+        )
+        evs = detect_nes_physics_clip_or_skip(
+            cand_tl,
+            x_key="x_lo",
+            y_key="y_lo",
+            room_keys=(),
+            normal_max_dx=4,
+            normal_max_dy=4,
+            baseline_timeline=base_tl,
+        )
+        self.assertEqual(evs, [])
+
 
 if __name__ == "__main__":
     unittest.main()

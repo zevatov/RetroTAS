@@ -218,6 +218,23 @@ class Phase4fP1RoomsTests(unittest.TestCase):
             finally:
                 ad.close()
 
+    def test_coord_wrap_ignores_transient_zero_spikes_during_room_inference(self) -> None:
+        # Lag-frame transient zero glitches on player X (e.g. 75 -> 0 -> 77) must not invent fake
+        # transition windows that crowd out real single-transition room variables ($008B).
+        n = 64
+        rams = [bytearray(0x800) for _ in range(n)]
+        for f in range(n):
+            rams[f][0x3F] = (64 + f) & 0xFF
+            rams[f][0x8B] = 0 if f < 48 else 1
+        rams[47][0x3F] = 250
+        for f in range(48, n):
+            rams[f][0x3F] = (f - 48) * 2
+        # Inject 3 lag-frame transient zero glitches in the first 40 frames
+        for lf in (10, 18, 28):
+            rams[lf][0x3F] = 0
+        found = _infer_room_addrs([bytes(b) for b in rams], exclude={0x3F}, x_addr=0x3F, y_addr=None)
+        self.assertIn(0x8B, found)
+
 
 if __name__ == "__main__":
     unittest.main()

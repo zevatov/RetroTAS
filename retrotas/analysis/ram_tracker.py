@@ -1302,7 +1302,7 @@ def _infer_room_addrs(
     if n < 30:
         return ()
 
-    # 1. Collect true screen/room transition windows:
+    # 1. Collect true screen/room transition windows (ignoring 1-2f transient zero/lag glitches):
     coord_wrap_frames: set[int] = set()
     for i in range(1, n):
         if x_addr is not None and x_addr < len(frames_ram[i]):
@@ -1310,15 +1310,30 @@ def _infer_room_addrs(
                 x_prev = (frames_ram[i - 1][x_hi_addr] << 8) | frames_ram[i - 1][x_addr]
                 x_cur = (frames_ram[i][x_hi_addr] << 8) | frames_ram[i][x_addr]
                 if abs(x_cur - x_prev) >= 72:
-                    coord_wrap_frames.add(i)
+                    snapped_back = any(
+                        abs(((frames_ram[k][x_hi_addr] << 8) | frames_ram[k][x_addr]) - x_prev) <= 24
+                        for k in range(i + 1, min(n, i + 3))
+                    )
+                    if not snapped_back:
+                        coord_wrap_frames.add(i)
             else:
                 dx_raw = abs(frames_ram[i][x_addr] - frames_ram[i - 1][x_addr])
                 if min(dx_raw, 256 - dx_raw) >= 72:
-                    coord_wrap_frames.add(i)
+                    snapped_back = any(
+                        _wrapped_byte_dist(frames_ram[i - 1][x_addr], frames_ram[k][x_addr]) <= 24
+                        for k in range(i + 1, min(n, i + 3))
+                    )
+                    if not snapped_back:
+                        coord_wrap_frames.add(i)
         if y_addr is not None and y_addr < len(frames_ram[i]):
             dy_raw = abs(frames_ram[i][y_addr] - frames_ram[i - 1][y_addr])
             if min(dy_raw, 256 - dy_raw) >= 96:
-                coord_wrap_frames.add(i)
+                snapped_back_y = any(
+                    _wrapped_byte_dist(frames_ram[i - 1][y_addr], frames_ram[k][y_addr]) <= 24
+                    for k in range(i + 1, min(n, i + 3))
+                )
+                if not snapped_back_y:
+                    coord_wrap_frames.add(i)
 
     tr_windows: list[tuple[int, int]] = []
     if transition_windows:
@@ -1905,8 +1920,11 @@ def auto_discover_nes_ram(
 
     if tl and len(tl) >= 20:
         sample_n = min(len(tl), 800)
+        oam_pages = {0x200} | {
+            p for p in range(0x300, 0x800, 0x100) if _is_oam_shadow_page(tl[:sample_n], p)
+        }
         # Refine player_x_addr against timeline smoothness, rejecting velocity bytes that collapse to 0 on stops
-        # and boosting true 16-bit (lo, hi) coordinate pairs!
+        # and OAM shadow pages ($0200 or game-specific $0300-$0700 shadow), while boosting 16-bit pairs!
         if len(x_cands) >= 2:
             refined_x: list[tuple[float, int]] = []
             for rank_i, xa in enumerate(x_cands):
@@ -1917,7 +1935,7 @@ def auto_discover_nes_ram(
                 subpix_jumps = sum(
                     1
                     for i in range(1, sample_n)
-                    if vals_x[i] != 0 and vals_x[i - 1] != 0 and _wrapped_byte_dist(vals_x[i - 1], vals_x[i]) >= 28
+                    if vals_x[i] > 4 and vals_x[i - 1] > 4 and _wrapped_byte_dist(vals_x[i - 1], vals_x[i]) >= 28
                 )
                 # Velocity bytes collapse back to ~0 on `stop` probe OR on timeline plateaus while position persists!
                 dr_x = _signed_byte_delta(idle_ram[xa], rams["R"][xa])
@@ -1936,15 +1954,15 @@ def auto_discover_nes_ram(
                     pair_16_bonus = 12.0
                 else:
                     pair_16_bonus = 0.0
-                zp_b = 120.0 if xa < 0x100 else (-120.0 if 0x0200 <= xa <= 0x02FF else 0.0)
+                zp_b = 120.0 if xa < 0x100 else (-140.0 if (xa & 0xFF00) in oam_pages else 0.0)
                 span_b = min(uniq_x, 40) * 0.8 if uniq_x >= 4 else -30.0
                 eff_jumps = subpix_jumps if subpix_jumps >= 3 else 0
                 scratch_spikes = 0
                 for si in range(1, sample_n - 2):
-                    if _wrapped_byte_dist(vals_x[si - 1], vals_x[si]) >= 12:
+                    if vals_x[si] > 4 and vals_x[si - 1] > 4 and _wrapped_byte_dist(vals_x[si - 1], vals_x[si]) >= 12:
                         if any(_wrapped_byte_dist(vals_x[si - 1], vals_x[k]) <= 8 for k in range(si + 1, min(sample_n, si + 4))):
                             scratch_spikes += 1
-                refined_x.append((zp_b + span_b + pair_16_bonus - vel_collapse_pen - eff_jumps * 15.0 - scratch_spikes * 35.0 - rank_i * 2.0, xa))
+                refined_x.append((zp_b + span_b + pair_16_bonus - vel_collapse_pen - eff_jumps * 15.0 - min(scratch_spikes, 3) * 20.0 - rank_i * 2.0, xa))
             refined_x.sort(key=lambda item: (-item[0], item[1]))
             if refined_x:
                 x_cands = tuple(addr for _, addr in refined_x[:8])
@@ -1984,7 +2002,7 @@ def auto_discover_nes_ram(
                 vel_pen_y = 95.0 if is_y_vel else 0.0
                 in_bounds = sum(1 for v in vals_y if 1 <= v <= 239) / sample_n
                 span_bonus = min(uniq_y, 60) * 1.2 if uniq_y >= 15 else -50.0
-                zp_b = 100.0 if ya < 0x100 else (-120.0 if 0x0200 <= ya <= 0x02FF else 0.0)
+                zp_b = 100.0 if ya < 0x100 else (-140.0 if (ya & 0xFF00) in oam_pages else 0.0)
                 pair_b = 20.0 if (player_x_addr is not None and abs(ya - player_x_addr) == 1) else 0.0
                 refined_y.append((zp_b + pair_b + span_bonus + in_bounds * 20.0 - vel_pen_y - jumps * 1.5 - rank_i * 0.5, ya))
             refined_y.sort(key=lambda item: (-item[0], item[1]))

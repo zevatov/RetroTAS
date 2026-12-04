@@ -903,7 +903,18 @@ def detect_nes_physics_clip_or_skip(
                     raw_base_jumps.append(("y", bpos + 1, bcy))
 
         if base_events or raw_base_jumps:
+            # If idle baseline itself repeatedly jumps on an axis (>= 3 jumps > limit),
+            # that axis is multi-entity/multiplexed noise (e.g. Alter Ego OAM-shared Y).
+            noisy_base_axes = {
+                ax
+                for ax in ("x", "y")
+                if sum(1 for b_axis, _b_frame, _b_after in raw_base_jumps if b_axis == ax) >= 3
+            }
+
             def _matches_baseline(ev: ClipOrZipEvent) -> bool:
+                if ev.kind in ("velocity_or_coord_jump", "coord_wrap_or_teleport", "subpixel_zip_anomaly"):
+                    if ev.details.get("axis") in noisy_base_axes:
+                        return True
                 for bev in base_events:
                     if ev.kind in ("velocity_or_coord_jump", "coord_wrap_or_teleport") and bev.kind in (
                         "velocity_or_coord_jump",
