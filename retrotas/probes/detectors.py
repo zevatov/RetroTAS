@@ -385,6 +385,38 @@ def _is_respawn_freeze(
     return False
 
 
+def hud_masked_ciram_sig(ciram: bytes) -> int:
+    """Compute FNV-1a signature over NES CIRAM playfield rows [2..27], masking HUD and attributes."""
+    limit = min(len(ciram), 4096)
+    nt_count = limit // 1024
+    if nt_count <= 0:
+        return 0
+    h = 2166136261
+    for nt_idx in range(nt_count):
+        base = nt_idx * 1024
+        for row in range(0, 26, 2):
+            off = base + 64 + (row * 32) + (((row >> 1) * 4) & 28)
+            word = int.from_bytes(ciram[off : off + 4], "little")
+            h = ((h ^ word) * 16777619) & 0xFFFFFFFF
+    return h
+
+
+def hud_masked_ciram_diff(ciram_a: bytes, ciram_b: bytes) -> int:
+    """Count differing NES CIRAM playfield bytes outside top/bottom 2 HUD tile rows and attributes."""
+    limit = min(len(ciram_a), len(ciram_b), 4096)
+    nt_count = limit // 1024
+    if nt_count <= 0:
+        return 0
+    diff = 0
+    for nt_idx in range(nt_count):
+        base = nt_idx * 1024
+        start = base + 64
+        end = base + 896
+        if ciram_a[start:end] != ciram_b[start:end]:
+            diff += sum(1 for a, b in zip(ciram_a[start:end], ciram_b[start:end]) if a != b)
+    return diff
+
+
 def detect_nes_physics_clip_or_skip(
     cand_timeline: list[dict[str, int]],
     *,
@@ -399,6 +431,7 @@ def detect_nes_physics_clip_or_skip(
     earlier_rooms: set[tuple[int, ...]] | None = None,
     forward_later_rooms: set[tuple[int, ...]] | None = None,
     ciram_bytes: bytes = b"",
+    end_ciram_bytes: bytes = b"",
     ciram_sigs: list[int] | tuple[int, ...] | None = None,
     passable_tiles: set[int] | None = None,
     solid_tiles: set[int] | None = None,
@@ -423,6 +456,11 @@ def detect_nes_physics_clip_or_skip(
         return (row.get(x_hi_key, 0) << 8) | (lo & 0xFF)
 
     nt0 = ciram_bytes[:960] if len(ciram_bytes) >= 960 else b""
+    ciram_diff_end: int | None = (
+        hud_masked_ciram_diff(ciram_bytes, end_ciram_bytes)
+        if (ciram_bytes and end_ciram_bytes)
+        else None
+    )
     solid_enter_frames: list[tuple[int, int, int, int]] = []
 
     dx_limit = max(
@@ -449,9 +487,124 @@ def detect_nes_physics_clip_or_skip(
     def _room_changed_near(p: int) -> bool:
         if not room_keys:
             return False
-        lo = max(1, p - 2)
-        hi = min(len(cand_timeline) - 1, p + 2)
+        has_lag = any(
+            cand_timeline[k].get("lag_frame", 0)
+            for k in range(max(0, p - 4), min(len(cand_timeline), p + 5))
+        )
+        span = 4 if has_lag else 2
+        lo = max(1, p - span)
+        hi = min(len(cand_timeline) - 1, p + span)
         return any(_room(cand_timeline[k]) != _room(cand_timeline[k - 1]) for k in range(lo, hi + 1))
+
+    def _ciram_transition_near(p: int) -> bool:
+        if ciram_diff_end is not None and ciram_diff_end >= 48:
+            if ciram_sigs is None:
+                return True
+            lo_m = max(1, p - 12)
+            hi_m = min(len(ciram_sigs) - 1, p + 4)
+            if any(ciram_sigs[k] != ciram_sigs[k - 1] for k in range(lo_m, hi_m + 1)):
+                return True
+        if room_keys:
+            return False
+        if ciram_sigs is None:
+            return ciram_diff_end is not None and ciram_diff_end >= 24
+        if not (1 <= p < len(ciram_sigs)):
+            return False
+        lo = max(1, p - 2)
+        hi = min(len(ciram_sigs) - 1, p + 2)
+        if not any(ciram_sigs[k] != ciram_sigs[k - 1] for k in range(lo, hi + 1)):
+            return False
+        if ciram_diff_end is not None:
+            return ciram_diff_end >= 24
+        return ciram_sigs[p] != ciram_sigs[p - 1]
+
+    def _is_transient_revert_glitch(
+        p: int,
+        axis_k: str | None,
+        tol: int,
+        *,
+        use_world_x: bool = False,
+    ) -> bool:
+        if (axis_k is None and not use_world_x) or not (1 <= p < len(cand_timeline) - 1):
+            return False
+        if use_world_x:
+            pre_v = _world_x(cand_timeline[p - 1])
+            cur_v = _world_x(cand_timeline[p])
+            end_v = _world_x(cand_timeline[-1])
+        else:
+            assert axis_k is not None
+            pre_v = cand_timeline[p - 1].get(axis_k, 0)
+            cur_v = cand_timeline[p].get(axis_k, 0)
+            end_v = cand_timeline[-1].get(axis_k, 0)
+        if pre_v is None or cur_v is None or end_v is None:
+            return False
+        base_room = _room(cand_timeline[p - 1])
+
+        def _dist(a: int, b: int) -> int:
+            raw = abs(a - b)
+            return raw if (use_world_x and x_hi_key is not None) else min(raw, 256 - raw)
+
+        norm_tol = max(8, (normal_max_dx if use_world_x else normal_max_dy) + 4)
+        # Backward check: if frame p is merely snapping back after a short <=9f excursion
+        # away from a pre-excursion baseline (e.g. 25392 -> 25024 -> 25344), suppress the return jump.
+        for q in range(max(0, p - 9), max(0, p - 1)):
+            if room_keys and _room(cand_timeline[q]) != base_room:
+                continue
+            qv = _world_x(cand_timeline[q]) if use_world_x else cand_timeline[q].get(axis_k or "", 0)
+            if qv is not None:
+                exc_mag = _dist(pre_v, qv)
+                ret_tol = min(tol, max(norm_tol, exc_mag // 3))
+                if exc_mag > tol and _dist(cur_v, qv) <= ret_tol:
+                    return True
+
+        reverted_at: int | None = None
+        jump_mag = _dist(cur_v, pre_v)
+        fwd_tol = min(tol, max(norm_tol, jump_mag // 3))
+        for k in range(p + 1, min(len(cand_timeline), p + 10)):
+            if room_keys and _room(cand_timeline[k]) != base_room:
+                break
+            fk = _world_x(cand_timeline[k]) if use_world_x else cand_timeline[k].get(axis_k or "", 0)
+            if fk is not None and _dist(fk, pre_v) <= fwd_tol:
+                reverted_at = k
+                break
+        if reverted_at is None:
+            return False
+        same_end_room = (not room_keys) or (_room(cand_timeline[-1]) == base_room)
+        if same_end_room and _dist(end_v, pre_v) <= max(tol, norm_tol):
+            return True
+        # Also filter rapid alternating OAM/entity flicker (e.g. 104 <-> 120 <-> 104)
+        for k2 in range(reverted_at + 1, min(len(cand_timeline), reverted_at + 4)):
+            fk2 = _world_x(cand_timeline[k2]) if use_world_x else cand_timeline[k2].get(axis_k or "", 0)
+            if fk2 is not None and _dist(fk2, cur_v) <= 4:
+                return True
+        return False
+
+    def _is_screen_edge(
+        px_v: int | None,
+        ppx_v: int | None,
+        py_v: int | None,
+        ppy_v: int | None,
+        prev_row: dict[str, int],
+        cur_row: dict[str, int],
+        *,
+        ciram_unchanged_v: bool,
+    ) -> bool:
+        if ciram_unchanged_v:
+            return False
+        ex = False
+        if px_v is not None and ppx_v is not None:
+            if x_hi_key is None:
+                ex = ppx_v <= 16 or ppx_v >= 240 or px_v <= 16 or px_v >= 240
+            else:
+                p_hi = prev_row.get(x_hi_key, 0)
+                c_hi = cur_row.get(x_hi_key, 0)
+                if p_hi != c_hi:
+                    ex = ppx_v <= 16 or ppx_v >= 240 or px_v <= 16 or px_v >= 240
+                else:
+                    # Same room AND same 16-bit screen page -> only suppress world-leftmost clamp (<= 2)
+                    ex = p_hi == 0 and (ppx_v <= 2 or px_v <= 2)
+        ey = py_v is not None and ppy_v is not None and (ppy_v <= 16 or ppy_v >= 224 or py_v <= 16 or py_v >= 224)
+        return ex or ey
 
     prev = cand_timeline[0]
     prev_room = _room(prev)
@@ -511,33 +664,26 @@ def detect_nes_physics_clip_or_skip(
             and pos < len(ciram_sigs)
             and ciram_sigs[pos] == ciram_sigs[pos - 1]
         )
-        edge_x = False
-        if px is not None and ppx is not None:
-            if ciram_unchanged:
-                # Proven identical CIRAM nametables on this frame -> preserve real screen-seam wall zips!
-                edge_x = False
-            elif x_hi_key is None:
-                edge_x = ppx <= 16 or ppx >= 240 or px <= 16 or px >= 240
-            else:
-                prev_hi = prev.get(x_hi_key, 0)
-                cur_hi = row.get(x_hi_key, 0)
-                if prev_hi != cur_hi:
-                    edge_x = (prev_hi == 0 and ppx <= 16) or (cur_hi == 0 and px <= 16)
-                else:
-                    # Same room AND same 16-bit screen page -> only suppress world-leftmost clamp (<= 2)
-                    edge_x = prev_hi == 0 and (ppx <= 2 or px <= 2)
-        edge_y = (
-            False
-            if ciram_unchanged
-            else (py is not None and ppy is not None and (ppy <= 16 or ppy >= 224 or py <= 16 or py >= 224))
+        ciram_transition = _ciram_transition_near(pos)
+        at_screen_edge = _is_screen_edge(
+            px,
+            ppx,
+            py,
+            ppy,
+            prev,
+            row,
+            ciram_unchanged_v=ciram_unchanged,
         )
-        at_screen_edge = edge_x or edge_y
 
-        if same_room and not near_room_transition and not_hidden and not respawn_freeze and not pit_respawn and not at_screen_edge:
+        if same_room and not near_room_transition and not ciram_transition and not_hidden and not respawn_freeze and not pit_respawn and not at_screen_edge:
             if wx is not None and pwx is not None and px is not None and ppx is not None:
                 raw_dx = abs(wx - pwx)
                 dx = raw_dx if x_hi_key is not None else min(raw_dx, 256 - raw_dx)
-                if dx > dx_limit and not _is_transient_zero_glitch(pos, x_key, dx_limit):
+                if (
+                    dx > dx_limit
+                    and not _is_transient_zero_glitch(pos, x_key, dx_limit)
+                    and not _is_transient_revert_glitch(pos, x_key, dx_limit, use_world_x=True)
+                ):
                     ev_kind = "coord_wrap_or_teleport" if (x_hi_key is None and raw_dx >= 128) or (x_hi_key is not None and dx >= 48) else "velocity_or_coord_jump"
                     if ev_kind not in seen_kinds:
                         seen_kinds.add(ev_kind)
@@ -552,7 +698,11 @@ def detect_nes_physics_clip_or_skip(
             if py is not None and ppy is not None:
                 raw_dy = abs(py - ppy)
                 dy = min(raw_dy, 256 - raw_dy)
-                if dy > dy_limit and not _is_transient_zero_glitch(pos, y_key, dy_limit):
+                if (
+                    dy > dy_limit
+                    and not _is_transient_zero_glitch(pos, y_key, dy_limit)
+                    and not _is_transient_revert_glitch(pos, y_key, dy_limit, use_world_x=False)
+                ):
                     ev_kind = "coord_wrap_or_teleport" if raw_dy >= 128 else "velocity_or_coord_jump"
                     if ev_kind not in seen_kinds:
                         seen_kinds.add(ev_kind)
@@ -647,6 +797,8 @@ def detect_nes_physics_clip_or_skip(
             s_tol = dx_limit if sev.details.get("axis") == "x" else dy_limit
             if _is_transient_zero_glitch(s_pos, s_axis_k, s_tol):
                 continue
+            if _is_transient_revert_glitch(s_pos, s_axis_k, s_tol, use_world_x=(s_axis_k == x_key)):
+                continue
             if _room_changed_near(s_pos):
                 continue
             if _is_respawn_freeze(cand_timeline, s_pos, x_key, y_key):
@@ -669,24 +821,23 @@ def detect_nes_physics_clip_or_skip(
                 and abs((s_wx or 0) - (s_pwx or 0)) >= 32
             ):
                 continue
+            if _ciram_transition_near(s_pos):
+                continue
             s_ciram_same = (
                 ciram_sigs is not None
                 and s_pos < len(ciram_sigs)
                 and ciram_sigs[s_pos] == ciram_sigs[s_pos - 1]
             )
-            if not s_ciram_same:
-                if s_px is not None and s_ppx is not None:
-                    if x_hi_key is None:
-                        if s_ppx <= 16 or s_ppx >= 240 or s_px <= 16 or s_px >= 240:
-                            continue
-                    else:
-                        sh0, sh1 = s_prev.get(x_hi_key, 0), s_row.get(x_hi_key, 0)
-                        if (sh0 != sh1 and ((sh0 == 0 and s_ppx <= 16) or (sh1 == 0 and s_px <= 16))) or (
-                            sh0 == sh1 == 0 and (s_ppx <= 2 or s_px <= 2)
-                        ):
-                            continue
-                if s_py is not None and s_ppy is not None and (s_ppy <= 16 or s_ppy >= 224 or s_py <= 16 or s_py >= 224):
-                    continue
+            if _is_screen_edge(
+                s_px,
+                s_ppx,
+                s_py,
+                s_ppy,
+                s_prev,
+                s_row,
+                ciram_unchanged_v=s_ciram_same,
+            ):
+                continue
             seen_kinds.add("subpixel_zip_anomaly")
             events.append(
                 ClipOrZipEvent(
@@ -712,6 +863,7 @@ def detect_nes_physics_clip_or_skip(
             earlier_rooms=earlier_rooms,
             forward_later_rooms=forward_later_rooms,
             ciram_bytes=ciram_bytes,
+            end_ciram_bytes=end_ciram_bytes,
             ciram_sigs=None,
             passable_tiles=passable_tiles,
             solid_tiles=solid_tiles,

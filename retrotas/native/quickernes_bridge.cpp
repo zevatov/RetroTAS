@@ -446,12 +446,21 @@ inline uint32_t compute_ciram_signature(const quickerNES::Emu* emu)
     return 0u;
   uint32_t h = 2166136261u;
   const size_t limit = static_cast<size_t>(std::min<long>(sz, 4096));
-  for (size_t off = 0; off + 4u <= limit; off += 64u)
+  const size_t nt_count = limit / 1024u;
+  // Mask out top 2 HUD rows (0..63), bottom 2 HUD rows (896..959), and attributes (960..1023)
+  // in every 1 KB nametable. Sample 13 diagonal 4-byte columns across even playfield rows [2..27]
+  // (<= 52 words total across 4 KB) to preserve >= 180k emu-fps hot-loop speed.
+  for (size_t nt_idx = 0u; nt_idx < nt_count; ++nt_idx)
   {
-    uint32_t word = 0u;
-    std::memcpy(&word, nt + off, 4u);
-    h ^= word;
-    h *= 16777619u;
+    const size_t base = nt_idx * 1024u;
+    for (size_t row = 0u; row < 26u; row += 2u)
+    {
+      const size_t off = base + 64u + (row * 32u) + (((row >> 1u) * 4u) & 28u);
+      uint32_t word = 0u;
+      std::memcpy(&word, nt + off, 4u);
+      h ^= word;
+      h *= 16777619u;
+    }
   }
   return h;
 }

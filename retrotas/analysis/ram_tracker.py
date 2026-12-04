@@ -1330,63 +1330,115 @@ def _infer_room_addrs(
     return tuple(kept)
 
 
+def _count_off_transition_spikes(
+    frames_ram: list[bytes],
+    addr: int,
+    *,
+    scene_transitions: set[int] | None,
+) -> tuple[int, int]:
+    """Count transient scratch-register spikes (>=12px revert within 3f) and unique byte values."""
+    vals = [f[addr] for f in frames_ram]
+    uniq = len(set(vals))
+    tr = scene_transitions or set()
+    spikes = 0
+    for i in range(1, len(vals) - 1):
+        if any(abs(i - t) <= 3 for t in tr):
+            continue
+        if _wrapped_byte_dist(vals[i - 1], vals[i]) >= 12:
+            if any(_wrapped_byte_dist(vals[i - 1], vals[k]) <= 8 for k in range(i + 1, min(len(vals), i + 4))):
+                spikes += 1
+    return spikes, uniq
+
+
 def refine_ram_map_from_timeline(
     ram_map: NesRamMap,
     frames_ram: list[bytes],
     *,
     scene_transitions: set[int] | None = None,
 ) -> NesRamMap:
-    """Refine `x_hi`, `y_hi`, subpixels, and `room_addrs` once a longer trajectory crosses 256px or room seams."""
+    """Refine `player_x/y` against scratch spikes, plus `x_hi`, `y_hi`, subpixels, and `room_addrs`."""
     if len(frames_ram) < 16:
         return ram_map
+
+    player_x = ram_map.player_x_addr
+    player_y = ram_map.player_y_addr
+    coord_changed = False
+    if player_x is not None and len(ram_map.x_candidates) >= 2:
+        cur_spikes, cur_uniq = _count_off_transition_spikes(frames_ram, player_x, scene_transitions=scene_transitions)
+        if cur_spikes >= 2:
+            best_x = player_x
+            best_score = cur_spikes
+            for cand in ram_map.x_candidates[1:]:
+                if cand == player_y or cand >= 0x200:
+                    continue
+                c_spikes, c_uniq = _count_off_transition_spikes(frames_ram, cand, scene_transitions=scene_transitions)
+                if c_uniq >= max(6, cur_uniq // 3) and c_spikes <= cur_spikes // 3 and c_spikes < best_score:
+                    best_x = cand
+                    best_score = c_spikes
+                    break
+            if best_x != player_x:
+                player_x = best_x
+                coord_changed = True
+                if player_y is not None and ram_map.y_candidates:
+                    cur_ys, _ = _count_off_transition_spikes(frames_ram, player_y, scene_transitions=scene_transitions)
+                    for ycand in ram_map.y_candidates:
+                        if ycand == player_x or ycand >= 0x200:
+                            continue
+                        ys, yu = _count_off_transition_spikes(frames_ram, ycand, scene_transitions=scene_transitions)
+                        if (abs(ycand - player_x) <= 2 and ys <= cur_ys) or (cur_ys >= 2 and ys < cur_ys and yu >= 4):
+                            player_y = ycand
+                            break
+
     excl_base = {
         a
         for a in (
             ram_map.controller_addr,
-            ram_map.player_x_addr,
-            ram_map.player_y_addr,
+            player_x,
+            player_y,
             ram_map.x_vel_addr,
             ram_map.y_vel_addr,
         )
         if a is not None
     }
-    x_hi = ram_map.player_x_hi_addr
-    if x_hi is None and ram_map.player_x_addr is not None:
-        x_hi = _infer_hi_addr(frames_ram, ram_map.player_x_addr, exclude=excl_base - {ram_map.player_x_addr})
+    x_hi = None if coord_changed else ram_map.player_x_hi_addr
+    if x_hi is None and player_x is not None:
+        x_hi = _infer_hi_addr(frames_ram, player_x, exclude=excl_base - {player_x})
     if x_hi is not None:
         excl_base.add(x_hi)
 
-    y_hi = ram_map.player_y_hi_addr
-    if y_hi is None and ram_map.player_y_addr is not None:
-        y_hi = _infer_hi_addr(frames_ram, ram_map.player_y_addr, exclude=excl_base - {ram_map.player_y_addr})
+    y_hi = None if coord_changed else ram_map.player_y_hi_addr
+    if y_hi is None and player_y is not None:
+        y_hi = _infer_hi_addr(frames_ram, player_y, exclude=excl_base - {player_y})
     if y_hi is not None:
         excl_base.add(y_hi)
 
-    x_sub = ram_map.x_subpixel_addr
-    if x_sub is None and ram_map.player_x_addr is not None:
-        x_sub = _infer_subpixel_addr(frames_ram, ram_map.player_x_addr, exclude=excl_base)
+    x_sub = None if coord_changed else ram_map.x_subpixel_addr
+    if x_sub is None and player_x is not None:
+        x_sub = _infer_subpixel_addr(frames_ram, player_x, exclude=excl_base)
     if x_sub is not None:
         excl_base.add(x_sub)
 
-    y_sub = ram_map.y_subpixel_addr
-    if y_sub is None and ram_map.player_y_addr is not None:
-        y_sub = _infer_subpixel_addr(frames_ram, ram_map.player_y_addr, exclude=excl_base)
+    y_sub = None if coord_changed else ram_map.y_subpixel_addr
+    if y_sub is None and player_y is not None:
+        y_sub = _infer_subpixel_addr(frames_ram, player_y, exclude=excl_base)
     if y_sub is not None:
         excl_base.add(y_sub)
 
-    cleaned_rooms = tuple(r for r in ram_map.room_addrs if r not in {x_hi, y_hi, x_sub, y_sub})
+    cleaned_rooms = tuple(r for r in ram_map.room_addrs if r not in {player_x, player_y, x_hi, y_hi, x_sub, y_sub})
     if not cleaned_rooms and len(frames_ram) >= 30:
         r_excl = set(excl_base) | set(ram_map.x_candidates[:3]) | set(ram_map.y_candidates[:3])
         cleaned_rooms = _infer_room_addrs(
             frames_ram,
             exclude=r_excl,
-            x_addr=ram_map.player_x_addr,
-            y_addr=ram_map.player_y_addr,
+            x_addr=player_x,
+            y_addr=player_y,
             scene_transitions=scene_transitions,
         )
 
     if (
-        x_hi == ram_map.player_x_hi_addr
+        player_x == ram_map.player_x_addr
+        and player_y == ram_map.player_y_addr
+        and x_hi == ram_map.player_x_hi_addr
         and y_hi == ram_map.player_y_hi_addr
         and x_sub == ram_map.x_subpixel_addr
         and y_sub == ram_map.y_subpixel_addr
@@ -1397,8 +1449,8 @@ def refine_ram_map_from_timeline(
     return NesRamMap(
         controller_addr=ram_map.controller_addr,
         player_oam_slot=ram_map.player_oam_slot,
-        player_x_addr=ram_map.player_x_addr,
-        player_y_addr=ram_map.player_y_addr,
+        player_x_addr=player_x,
+        player_y_addr=player_y,
         x_vel_addr=ram_map.x_vel_addr,
         y_vel_addr=ram_map.y_vel_addr,
         room_addrs=cleaned_rooms,
@@ -1605,7 +1657,7 @@ def auto_discover_nes_ram(
         vert_mag = max(abs(da), abs(du - dd))
         is_x_neighbor = player_x_addr is not None and abs(addr - player_x_addr) == 1 and addr < 0x100
         if (vert_mag >= 1 if is_x_neighbor else vert_mag >= 2) and vert_mag <= 64 and dr <= 8 and dl <= 8:
-            zp_bonus = 100.0 if addr < 0x100 else 0.0
+            zp_bonus = 100.0 if addr < 0x100 else (-80.0 if 0x0200 <= addr <= 0x02FF else 0.0)
             pair_bonus = 35.0 if is_x_neighbor else (20.0 if (player_x_addr is not None and abs(addr - player_x_addr) <= 2) else 0.0)
             oam_fit = -(abs(da - oam_da) * 2.0) if (player_slot is not None and abs(oam_da) >= 2) else 0.0
             lr_pen = (dr + dl) * 3.0
@@ -1699,7 +1751,12 @@ def auto_discover_nes_ram(
                 zp_b = 120.0 if xa < 0x100 else (-120.0 if 0x0200 <= xa <= 0x02FF else 0.0)
                 span_b = min(uniq_x, 40) * 0.8 if uniq_x >= 4 else -30.0
                 eff_jumps = subpix_jumps if subpix_jumps >= 3 else 0
-                refined_x.append((zp_b + span_b + pair_16_bonus - vel_collapse_pen - eff_jumps * 15.0 - rank_i * 2.0, xa))
+                scratch_spikes = 0
+                for si in range(1, sample_n - 2):
+                    if _wrapped_byte_dist(vals_x[si - 1], vals_x[si]) >= 12:
+                        if any(_wrapped_byte_dist(vals_x[si - 1], vals_x[k]) <= 8 for k in range(si + 1, min(sample_n, si + 4))):
+                            scratch_spikes += 1
+                refined_x.append((zp_b + span_b + pair_16_bonus - vel_collapse_pen - eff_jumps * 15.0 - scratch_spikes * 35.0 - rank_i * 2.0, xa))
             refined_x.sort(key=lambda item: (-item[0], item[1]))
             if refined_x:
                 x_cands = tuple(addr for _, addr in refined_x[:8])
@@ -1739,7 +1796,7 @@ def auto_discover_nes_ram(
                 vel_pen_y = 95.0 if is_y_vel else 0.0
                 in_bounds = sum(1 for v in vals_y if 1 <= v <= 239) / sample_n
                 span_bonus = min(uniq_y, 60) * 1.2 if uniq_y >= 15 else -50.0
-                zp_b = 40.0 if ya < 0x100 else 0.0
+                zp_b = 100.0 if ya < 0x100 else (-120.0 if 0x0200 <= ya <= 0x02FF else 0.0)
                 pair_b = 20.0 if (player_x_addr is not None and abs(ya - player_x_addr) == 1) else 0.0
                 refined_y.append((zp_b + pair_b + span_bonus + in_bounds * 20.0 - vel_pen_y - jumps * 1.5 - rank_i * 0.5, ya))
             refined_y.sort(key=lambda item: (-item[0], item[1]))
