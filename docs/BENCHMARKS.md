@@ -70,7 +70,43 @@ Zero-movie `--autonomous` execution across 9 diverse open-source / homebrew NES 
 
 ---
 
-## 3. Stage 3 Live `AutoPILOT` & `AutoResearch` Checks (`v0.4.0`)
+## 5. Phase 4D Benchmarks, 9-ROM Zero-FP Calibration & Deep Live Hunts (`v0.7.0`)
+
+### Verification Gates (`v0.7.0`)
+
+- `mypy --strict retrotas timing_sweep.py benchmarks tests`: **Pass (`69` source files, `0` errors)**
+- `python3 -W error::ResourceWarning -m unittest discover -s tests -v`: **`94/94` passed (zero `ResourceWarning`)**, covering persistent pool/WRAM+OAM MetroHash/lossless PC tests (`test_v4d_native_core.py`), static CFG/RAM calibration (`test_v4d_static_and_ram.py`), Concolic Z3 v2 live flips (`test_v4d_concolic_v2.py`), warm Go-Explore & full-level AutoPILOT (`test_v4d_p3_explore_autopilot.py`), P4 regression guards (`test_v4d_p4_calibration.py`), and 32-tool MCP (`test_scenario_and_mcp.py`).
+- `bash demo/check.sh`: **Pass**.
+
+### 9-ROM Blind Suite v0.7.0 (`results/blind-9rom-v4d/cross_game_summary.json`)
+
+| # | Game | Status & Time (`v0.7.0` vs `v3.3`) | Intro Skipped (`v0.7.0`) | Refined X / Y | FPs (`v0.7.0`) |
+|---|---|---|---:|---|---:|
+| 1 | **Böbl 1.1** | **`completed` (`21.57s` vs `44.69s`)** | `144f` (`single_start`, `fb=false`) | `$0007` / `$0008` | **`0`** |
+| 2 | **Nova the Squirrel v1.0.6a** | **`completed` (`35.83s` vs `crash`)** | `337f` (`periodic_start_a`, `fb=false`) | `$0023` / `$0218` | **`0`** |
+| 3 | **Super Bat Puncher Demo** | **`completed` (`38.67s` vs `54.14s`)** | `1284f` (`adaptive_dwell_burst_a`, `fb=false`) | `$00C9` / `$00CB` | **`0`** |
+| 4 | **GunTneR v1.3** | **`completed` (`15.76s` vs `146.85s`)** | `108f` (`periodic_start_a`, `fb=false`) | `$0017` / `$0018` | **`0`** |
+| 5 | **Alter Ego** | **`completed` (`16.53s` vs `201.71s`)** | `252f` (`periodic_start_a`, `fb=false`) | `$0627` / `$0022` | **`0`** |
+| 6 | **The Legends of Owlia** | **`completed` (`46.93s` vs `crash`)** | `1440f` (`adaptive_dwell_burst_a`, `fb=false`) | `$0024` / `$0022` | **`0`** |
+| 7 | **Miedow** | **`completed` (`20.55s` vs `117.95s`)** | `133f` (`single_start`, `fb=false`) | `$0022` / `$0023` | **`0`** |
+| 8 | **Indivisible NES** | **`completed` (`42.90s` vs `122.29s`)** | `816f` (`adaptive_start_a_b`, `fb=false`) | `$003F` / `$003E` | **`0`** |
+| 9 | **Sgt. Helmet - Training Day** | **`completed` (`23.03s` vs `158.38s`)** | `196f` (`periodic_start_a`, `fb=false`) | `$0091` / `$0092` | **`0`** |
+
+- **Key Result**: **`9/9` gameplay entry (`intro_fallback=false`), `0` crashes, strictly `0/9` false positives**, with cached prefix/snapshot intro bypass cutting *Indivisible* intro solve time to `<2s` and boosting speed by up to **`12.2x`** vs `v3.3`.
+
+### Deep Live Hunts (`benchmarks/run_v7_deep_hunt.py` -> `results/v7-deep-hunt/deep_hunt_summary.json`)
+
+| ROM | Static DPCM FPs | Refined RAM (`X / X_hi / Y`) | `AutoPILOT` | `Go-Explore` (`120` waves) | Verified Anomalies (`10/10` cold, `socd=False`) | Local Shortcuts Filtered | Concolic Z3 v2 (`10/10` cold) |
+|---|---:|---|---|---|---|---:|---|
+| **Nova the Squirrel v1.0.6a** | `0` | `$0023` / `$0024` / `$0218` (`y_vel=$002C`) | `2,400f` (`6` segs) | `864` cells, `267,449f @ 146,254 fps` | `17` candidates *(uncategorized world/respawn X/Y jumps without game-specific room byte)* | `571` | **`1/2`** (`0x9070 -> 0x9072`, `f337`) |
+| **Super Bat Puncher Demo** | `0` | `$00C9` / `$00CA` / `$00CB` | `2,400f` (`6` segs) | `944` cells, `267,478f @ 150,183 fps` | `4` candidates (`subpixel_zip_anomaly` / hitbox X jumps) | `1,846` | **`2/2`** (`0xC40D -> 0xC40F`, `f1284` & `f2034`) |
+| **Böbl 1.1** | `0` | `$0007` / `None` / `$0008` | `2,400f` (`6` segs) | `129` cells, `266,857f @ 184,097 fps` | `10` candidates (`coord_wrap` / `subpixel_zip_anomaly`) | `163` | `0/2` (`0xCF31`, `0xF4A1`) |
+
+*(Note: Pure native pool throughput stays at `251k–271k emu-fps`; full 120-wave Go-Explore deep hunts including Python mid-frame cell checks, PC novelty tracking, and cold replay verification sustain `146k–184k emu-fps`.)*
+
+---
+
+## 6. Stage 3 Live `AutoPILOT` & Synthetic Benchmarks (`v0.4.0`)
 
 - **Closed-loop Example ([`examples/autopilot_controller.py`](../examples/autopilot_controller.py))**: on `timing-race.nes` from frame `30`, `policy(obs)` triggers `Wake=goal` at relative frame `18` (`abs_frame=48`, matching the theoretical `-2f` optimal finish), with `socd_used=False`, exporting a `905`-byte `.fm2`.
 - **Stage 3 Regression Tests ([`tests/test_v4_stage3_autopilot.py`](../tests/test_v4_stage3_autopilot.py))**: verifies `.fm2` roundtrip & SOCD stripping, AST sandbox enforcement, `scene_change` / `stagnation` / `reset` / `goal` wakes, segmented `keep`/`discard` WR optimization, `RomAutoresearchCache` learning, `run_nes_controller` MCP tool, and `10/10` cold replay proof.

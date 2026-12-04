@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-04
+
+### Added & Fixed
+
+- **Phase 4D (`P0–P4`) — Persistent C++ Core Pool, Static Precision, Trace-Guided Concolic Z3 v2, Warm-Start Go-Explore & 9-ROM Zero-FP Deep Calibration**:
+  - **P0 (Native C++ Core & Pool Lifecycle, `retrotas/native/quickernes_bridge.cpp`, `retrotas/adapters/quickernes_native.py`, `retrotas/adapters/chimera_client.py`)**:
+    - Replaced per-batch thread spawning in `RtQuickerNesPool` with a persistent worker threadpool using `std::condition_variable`, added parallel state saving (`run_explore_fast`), and switched `ControllerApi.act()` (`retrotas/fuzz/autopilot.py`) to `O(1)` incremental stepping on a live `QuickerNesHandle`.
+    - Included `WRAM` (`high_mem`) and hardware `OAM` (`spr_mem()`) in `compute_metrohash` to eliminate MMC1/MMC3 L1/L2 dedup collisions, enforced `state_mask` (`APUR`/`CHRR`/`NTAB`) consistency (`prime_base_state`), and reused shared handles/worker pools without temporary-directory leaks (`0` `ResourceWarning`).
+    - Replaced dropped middle-frame trace PCs with lossless per-frame `ROM PC` bitmaps and full-window `capture_frame_trace` / `run_pc_probe`. Preserved upstream `quickerNES` `read_dmc()` timing parity with `chimera-run` and explicitly kept `requires_cycle_accurate_emu=True` on DPCM findings.
+  - **P1 (6502 Static Analysis & Universal RAM Mapping, `disasm6502.py`, `static_flaws.py`, `ram_tracker.py`, `navigator.py`, `hunter.py`)**:
+    - Separated `$4014` (`OAM_DMA`) from `$4010/$4012/$4013` DMC audio registers (`0` false-positive `dpcm_controller_glitch` on *Nova*, *SBP*, *Böbl*), filtered cross-bank PRG-ROM RMW data tables from `cfg` instructions, deduplicated `WR+ACE` flaws, filtered FamiTone2 init zero-clear loops in `slot_use_after_despawn`, enforced `controller_addr`/bit-order checks in `lag_pause_window`, and prioritized player-coordinate `subpixel_zipping_candidate` flaws.
+    - Generalized 16-bit `_infer_hi_addr`, CIRAM/PALRAM + modular-jump gated `_infer_room_addrs`, velocity-impulse (`y_vel`) exclusion in `refined_y`, cached prefix/snapshot intro probing in `auto_reach_gameplay_with_status`, and lossless active PC window checks in `navigator.py` and `hunter.py`.
+  - **P2 (Trace-Guided Concolic Z3 v2, `retrotas/analysis/concolic_z3.py`, `mcp_server.py`)**:
+    - Added active PC-trace slicing over main loops with `JSR`/`RTS`, `PHA`/`PLA`, indexed lookup tables, overflow `V`-flag handling, and `solve_concolic_branch_flip` wired into `hunter.py`, `go_explore.py`, `cli.py`, and the new `solve_concolic_nes` stdio MCP tool (confirmed `10/10` cold flips in *Nova* `0x9070` and *SBP* `0xC40D`).
+  - **P3 (Screen-Seam Detectors, Warm-Start Go-Explore & Full-Level `AutoPILOT`, `detectors.py`, `go_explore.py`, `autopilot.py`)**:
+    - Preserved genuine screen-seam clips while filtering CIRAM page scrolls and integrating `subpixel_zip_anomaly`; added omnidirectional + PC-novelty scoring, honest `local_cell_shortcut` / `frontier_room_transition` separation, warm checkpoint seeding, and the `run_go_explore` stdio MCP tool (`32` total MCP tools).
+    - Unified `RomAutoresearchCache` with persistent `.retrotas/memory/<sha16>/` `GameMemory` and added `build_universal_explorer_code` + long-horizon `run_full_level_autopilot` (`2,400f` traversal across real ROMs).
+  - **P4 (9-ROM Calibration & Deep Live Hunts, `coverage.py`, `benchmarks/run_v7_deep_hunt.py`, `tests/test_v4d_p4_calibration.py`)**:
+    - Filtered 4-step periodic counters from `_infer_subpixel_addr`, handled 1-frame transient zero glitches and wide `>=8` punch/hitbox camera shifts (`3.8x`) in `detectors.py`, added `OAM` 10-frame flicker streak + rapid-scene cooldown in `autopilot.py`, precomputed target fallback + `0xF3` button mask in `hunter.py`, and fast stack-floor guard in `coverage.py`.
+    - Verified `benchmarks/run_blind_9rom_v4.py` (`results/blind-9rom-v4d/cross_game_summary.json`: **`9/9` gameplay entry, `0` crashes, `0/9` FP**) and `120`-wave `2,400f` live deep hunts (`results/v7-deep-hunt/deep_hunt_summary.json`).
+
 ## [0.6.0] — 2026-12-03
 
 ### Added

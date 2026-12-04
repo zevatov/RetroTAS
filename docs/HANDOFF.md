@@ -1,35 +1,32 @@
-# Next Session Engineering Handoff (`v0.6.0`)
+# Next Session Engineering Handoff (`v0.7.0`)
 
-This document captures the verified state at `v0.6.0` (after completing Phases **4A `v0.4.1`**, **4B `v0.5.0`**, and **4C `v0.6.0`** on local `main`) and outlines the next vertical/scale priorities.
+This document captures the verified state at `v0.7.0` (after completing **Phase 4D `P0–P4`** on local `main`) and outlines the next vertical priorities.
 
 ---
 
-## 1. Current State Summary (`v0.6.0`)
+## 1. Current State Summary (`v0.7.0`)
 
-- **All code, strict typing, unit/integration suites, and demo checks pass cleanly:**
-  - `mypy --strict retrotas timing_sweep.py benchmarks tests`: **`Success: no issues found in 63 source files`**
-  - `python3 -m unittest discover -s tests -v`: **`Ran 67 tests in 70.159s -> OK`**
+- **All strict typing, full test suite (`ResourceWarning` clean), demo sweep, and hygiene checks pass:**
+  - `mypy --strict retrotas timing_sweep.py benchmarks tests`: **`Success: no issues found in 69 source files`**
+  - `python3 -W error::ResourceWarning -m unittest discover -s tests -v`: **`Ran 94 tests -> OK` (`0` ResourceWarning)**
   - `bash demo/check.sh`: **`Timing sweep and marker checks passed.`**
-- **Phase 4A (`v0.4.1`) — `0/9` False Positives Across 9 Blind NES ROMs (`results/v4-blind-cross-test/cross_game_summary.json`):**
-  - Tightened strict ACE checks (`touched_pc=False`, `both_const >= $8000`) in `retrotas/probes/oracles.py`, instant pit-respawn suppression in `retrotas/probes/detectors.py`, and adaptive fade/dwell menu clearing in `retrotas/analysis/ram_tracker.py`.
-  - Achieved **`9/9` completed in gameplay (`intro_fallback=false` on all 9), `0` crashes, `0` false positives** (*GunTneR* `2 -> 0`, *Owlia* `5 -> 0`, *Alter Ego* `8 -> 0`, *Super Bat Puncher Demo* cleared at `1500f`).
-- **Phase 4B (`v0.5.0`) — In-Process Native `libquickerNES.dylib` (`>250k fps`), `Go-Explore` & Persistent `GameMemory`:**
-  - Compiled standalone C ABI shared library `.build/local/libquickerNES.dylib` (`380,928 bytes`, built by `scripts/build_quickernes.sh` + `retrotas/native/quickernes_bridge.cpp`, zero Waterbox `core.wbx`).
-  - Raw throughput: **`251,799 emu-fps`** (`8` workers) and **`271,092 emu-fps`** (`12` workers) on *Böbl 1.1* (`flat_code_map=False`), with **`0` byte diffs** vs `chimera-run` reference RAM across tested ROMs.
-  - Added `GoExploreArchive` (`retrotas/fuzz/go_explore.py`) with `MetroHash128` L1/L2 state dedup (`APUR`/`CHRR`/`NTAB` masking) and `.retrotas/memory/<sha16>/` `GameMemory` (`retrotas/analysis/game_memory.py`).
-  - Executed `benchmarks/run_v5_autopilot_e2e.py --waves 8 --verify 10` (`results/v5-autopilot/e2e_summary.json`): all `4/4` homebrew titles (*Böbl 1.1*, *Super Bat Puncher Demo*, *Miedow*, *Nova the Squirrel v1.0.6a*) completed E2E `AutoPILOT -> Go-Explore -> AutoResearch -> .fm2` with **`10/10` cold verification** (`socd_used=false`).
-- **Phase 4C (`v0.6.0`) — 6502 Errata, DPCM/Subpixel/Lag Modules & Concolic Z3 Bridge:**
-  - Extended `retrotas/analysis/disasm6502.py` (`$4010-$4013` DMC labels, `jmp_indirect_page_wrap`, `zp_index_wrap`, `dmc_dma_register`) and `retrotas/analysis/static_flaws.py` (`jmp_indirect_page_wrap`, `zp_index_wrap_risk`, `dpcm_controller_glitch`, `subpixel_zipping_candidate`, `lag_pause_window`, extended `$0300-$07FF` UAF slot scan).
-  - Added `detect_dpcm_ghost_input`, `detect_lag_frame_trigger`, `detect_subpixel_zip` (`retrotas/probes/detectors.py`) and hardware-legal mutators `mutate_dpcm_parity_alignment`, `mutate_subpixel_zip_osc`, `mutate_lag_pause_buffer`, `PHASE4C_EXPLOIT_STRATEGIES` (`retrotas/fuzz/mutators.py`).
-  - Implemented [`retrotas/analysis/concolic_z3.py`](../retrotas/analysis/concolic_z3.py) (`solve_concolic_inputs`, `ConcolicSolveResult`): live RAM snapshot + forward-DAG 6502 Z3 synthesis (`ROL`/`ROR` `$4016` order + `allow_socd=False` legality constraints) -> live execution -> `10/10` cold replay proof (`tests/test_v4c_exploits_z3.py`).
+- **Phase 4D (`P0–P4`) — Architectural Audit Closure & Deep Live Verification:**
+  - **P0 (`quickernes_bridge.cpp`, `quickernes_native.py`, `chimera_client.py`, `autopilot.py`)**: Persistent C++ `std::condition_variable` worker pool (`RtQuickerNesPool`), `WRAM` + hardware `OAM` included in `MetroHash128`, enforced `state_mask` initialization (`prime_base_state`), lossless per-frame `ROM PC` tracing (`run_pc_probe`, `capture_frame_trace`), zero-leak handle/pool reuse, and `O(1)` incremental `ControllerApi.act()`.
+  - **P1 (`disasm6502.py`, `static_flaws.py`, `ram_tracker.py`, `navigator.py`, `hunter.py`)**: Separated `$4014` OAM DMA vs `$4010-$4013` DMC, filtered cross-bank PRG-ROM RMW tables and FamiTone2 init loops, deduplicated `WR+ACE`, calibrated `y_vel` rejection in `refined_y`, CIRAM/PALRAM-gated room tracking, and cached `QuickerNesHandle` intro bypass.
+  - **P2 (`concolic_z3.py`, `mcp_server.py`)**: Trace-guided Concolic Z3 v2 supporting active PC traces, `JSR`/`RTS`, `PHA`/`PLA`, LUTs, `V`-flag, `solve_concolic_branch_flip`, and `solve_concolic_nes` MCP tool (`32` total MCP tools).
+  - **P3 (`detectors.py`, `go_explore.py`, `autopilot.py`, `hunter.py`)**: Screen-seam clip preservation, `subpixel_zip_anomaly`, warm-start `120`-wave `Go-Explore` with honest `local_cell_shortcut` vs anomaly classification + `run_go_explore` MCP tool, unified `.retrotas/memory/` + `RomAutoresearchCache`, and `2,400f` full-level `AutoPILOT`.
+  - **P4 (`coverage.py`, `benchmarks/run_v7_deep_hunt.py`, `tests/test_v4d_p4_calibration.py`)**: Eliminated remaining blind-suite FPs (`SBP` 4-step timer & 35px punch hitbox shift, *Indivisible* 1-frame transient zero glitch, *Miedow* `Start` menu trigger, *SBP* 1f OAM flicker reset).
+- **Verified Benchmarks:**
+  - `benchmarks/run_blind_9rom_v4.py` (`results/blind-9rom-v4d/cross_game_summary.json`): **`9/9` gameplay (`intro_fallback=false`), `0` crashes, `0/9` false positives** (`15.8s–46.9s` per ROM).
+  - `benchmarks/run_v7_deep_hunt.py` (`results/v7-deep-hunt/deep_hunt_summary.json`): **`2,400f` AutoPILOT**, `120`-wave `Go-Explore` (`146,254–184,097 emu-fps`), `0` static DPCM FPs, and **`10/10` cold-verified Concolic Z3 v2 branch flips** in *Nova* (`0x9070 -> 0x9072`) and *SBP* (`0xC40D -> 0xC40F`).
 
 ---
 
-## 2. Next Engineering Priorities
+## 2. Next Engineering Priorities (`v0.7.x -> v1.0.0`)
 
-1. **Multi-Room `AutoResearch` Campaigns**: Run long-budget `Go-Explore -> Concolic Z3 -> AutoResearch` passes on *Owlia*, *Indivisible*, *GunTneR*, *Alter Ego*, and *Sgt. Helmet* while archiving discoveries to `.retrotas/memory/<sha16>/regress/`.
-2. **Native Mapper Edge-Case Parity**: Audit additional mappers & IRQ edge cases in `libquickerNES.dylib` against `chimera-run`.
-3. **Phase 5 (`v1.0.0`) Multi-Console Architecture**: Extract console-agnostic memory/OAM/disassembly protocols (`ConsoleProfile`) only after NES vertical depth stabilizes.
+1. **P4E.1 — End-to-End Level Completion -> Segmented `AutoResearch`**: Feed discovered `Concolic v2` & `120`-wave `Go-Explore` states directly into goal-reaching room-segmented `AutoResearch` runs across full levels and save curated `.fm2` files in `.retrotas/memory/<sha16>/regress/`.
+2. **P4E.2 — Cycle-Accurate DPCM Cross-Checker**: Keep `libquickerNES` byte-identical to `chimera-run` (all DPCM candidates remain flagged `requires_cycle_accurate_emu=True`), adding optional `Mesen2` headless verification when available.
+3. **Phase 5 (`v1.0.0`) — Multi-Console Architecture**: Extract shared `ConsoleProfile` protocols for SNES (`65816`), GB/GBC, GBA, and Genesis.
 
 ---
 
@@ -37,6 +34,7 @@ This document captures the verified state at `v0.6.0` (after completing Phases *
 
 ```bash
 mypy --strict retrotas timing_sweep.py benchmarks tests
-python3 -m unittest discover -s tests -v
+python3 -W error::ResourceWarning -m unittest discover -s tests -v
 bash demo/check.sh
+git grep -E '/[U]sers/'
 ```

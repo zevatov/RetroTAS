@@ -119,6 +119,8 @@ class ScenarioAndMcpTests(unittest.TestCase):
                 "scan_celeste_levels",
                 "find_seam_targets",
                 "hunt_flaw",
+                "solve_concolic_nes",
+                "run_go_explore",
                 "run_nes_controller",
                 "run_timing_sweep_scenario",
             }
