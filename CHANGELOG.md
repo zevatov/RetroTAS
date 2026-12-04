@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] — 2026-12-04
+
+### Added & Improved
+
+- **Phase 4E — Closed-Loop `AutoPILOT -> Concolic v2 -> Go-Explore -> AutoResearch`, Spatial Waypoint Segmentation & `Mesen2` Verifier Hook**:
+  - **Anti-Oscillation `AutoPILOT` & Scene Tracking (`retrotas/fuzz/autopilot.py`)**: Replaced simple `abs(x1 - x0) >= 4` ping-pong triggers in `build_universal_explorer_code` with cumulative modular `rel_x` frontier tracking, door/ladder probes (`U`/`D`/`A`), noisy-OAM-ignoring `_stagnation_signature`, `osc_cnt >= 4 -> api.request_handoff('obstacle_oscillation')`, and `CIRAM` `scene_transitions` breakthrough checks in `run_full_level_autopilot`.
+  - **Spatial/Scene Waypoint `AutoResearch` (`ram_tracker.py`, `oracles.py`, `hunter.py`, `autopilot.py`)**: Added `WaypointSegment` & `segment_nes_movie_waypoints` (8/16-bit modular wrap), shared `_sweep_rta_window_nes` + WRAM-safe `evaluate_wr_nes_waypoint`, `extra_macros` injection & `_optimize_waypoint_route`, and milestone fallback when `room_addrs` are absent or `<= 1` room is traversed.
+  - **Closed-Loop Campaign & Static-Targeted Concolic v2 (`autopilot.py`, `concolic_z3.py`, `cli.py`)**: Added `target_pcs` filtering (`max_insns=160`) to `solve_concolic_branch_flip`, unified `run_phase4e_campaign` chaining `AutoPILOT` -> static-targeted `Concolic Z3 v2` -> warm `Go-Explore` -> Waypoint/Room `AutoResearch` -> `10/10` cold `.fm2` + `.retrotas/memory/`, and exposed `--phase4e`, `--autopilot-frames`, and `--mesen-bin` on `retrotas hunt`.
+  - **Cycle-Accurate `Mesen2` Cross-Checker (`retrotas/verify/mesen_cross_check.py`, `verifier.py`)**: Added optional headless `Mesen2` (`--testRunner` + Lua RAM dump) cross-check hook (`verify_nes_with_mesen2`) with pre-execution raw `has_socd_conflict` gating and honest `mesen2_not_installed` reporting when absent.
+  - **Known Glitch Scoreboard & Verification (`benchmarks/nes_glitch_roms.py`, `benchmarks/run_known_glitch_suite.py`, `tests/test_v4e_chaining_and_mesen.py`)**:
+    - Added 4 synthetic archetypes (`subpixel_zip`, `jmp_indirect_page_wrap`, `lag_pause_bypass`, `dpcm_hazard`) alongside existing archetypes -> **`6/8 (75.0%)` classic NES archetypes** rediscovered (`socd_used=False`), **`8/8 (100.0%)` Celeste Classic key-skips (`10/10` cold)**, **4/4 live closed-loop homebrew Phase 4E campaigns** (*Böbl* `+12f`, *SBP* `+12f`, *Miedow* `+78f`, *Nova* `+18f`, all `10/10` cold, `143.9k–182.0k emu-fps`), and **`9/9` zero-FP blind regression (`results/blind-9rom-v4e/cross_game_summary.json`)**.
+    - Verified **`99/99` unit tests pass (0 `ResourceWarning`)**, **`72` `mypy --strict` files pass**, and `bash demo/check.sh` passes.
+
 ## [0.7.0] — 2026-12-04
 
 ### Added & Fixed

@@ -60,22 +60,22 @@ Details: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## Test & Benchmark Results
 
-### Test Suite & Verification Gates (`v0.7.0`)
+### Test Suite & Verification Gates (`v0.8.0`)
 
 | Check | Scope | Result |
 |---|---|---|
-| `mypy --strict retrotas timing_sweep.py benchmarks tests` | All `69` Python source, benchmark, and test files | **Pass (`0` errors)** |
-| `python3 -W error::ResourceWarning -m unittest discover -s tests -v` | Full local suite (unit, 6502, Concolic Z3 v2, `libquickerNES`, `Go-Explore`, P4 calibration, MCP, NES/Celeste) | **`94/94` passed (0 ResourceWarning)** |
+| `mypy --strict retrotas timing_sweep.py benchmarks tests` | All `72` Python source, benchmark, and test files | **Pass (`0` errors)** |
+| `python3 -W error::ResourceWarning -m unittest discover -s tests -v` | Full local suite (unit, 6502, Concolic Z3 v2, `libquickerNES`, `Go-Explore`, P4 calibration, Phase 4E chaining & Mesen2 hook, MCP) | **`99/99` passed (0 ResourceWarning)** |
 | `bash demo/check.sh` | Synthetic `timing-race.nes` sweep + `--first-byte` marker checks | **Pass** |
 
 ### Benchmarks ([`docs/BENCHMARKS.md`](docs/BENCHMARKS.md))
 
 | Benchmark | Measured Result | Cold Proof | Report |
 |---|---|---|---|
+| **Phase 4E Known Glitch & Live Scoreboard (`v0.8.0`)** | **`6/8` (`75.0%`)** NES archetypes, **`8/8` (`100%`)** Celeste skips, **`4/4`** closed-loop homebrew campaigns (*Böbl* `+12f`, *SBP* `+12f`, *Miedow* `+78f`, *Nova* `+18f` @ `143.9k–182.0k fps`) | **`10/10`** (`socd=False`) | [`KNOWN_GLITCH_REPORT.md`](results/v8-known-glitches/KNOWN_GLITCH_REPORT.md) |
+| **Blind 9-ROM NES Suite (`v0.8.0`)** | **`9/9` completed in gameplay (`intro_fallback=false`), `0` crashes, `0/9` false positives** (`15.8s–47.6s` per game, vs v3 crashes/19 FP) | All cold | [`cross_game_summary.json`](results/blind-9rom-v4e/cross_game_summary.json) |
 | **Phase 4D Deep Live Hunts (`v0.7.0`)** | **`2,400f` AutoPILOT** + **`120`-wave Go-Explore** (`146k–184k emu-fps`), Concolic Z3 v2 cold flips (*Nova* `0x9070`, *SBP* `0xC40D`), `0` DPCM FP | **`10/10`** (`socd=False`) | [`DEEP_HUNT_REPORT.md`](results/v7-deep-hunt/DEEP_HUNT_REPORT.md) |
-| **Blind 9-ROM NES Suite (`v0.7.0`)** | **`9/9` completed in gameplay (`intro_fallback=false`), `0` crashes, `0/9` false positives** (`15.8s–46.9s` per game, up to `12.2x` speedup vs v3) | All cold | [`cross_game_summary.json`](results/blind-9rom-v4d/cross_game_summary.json) |
 | **In-Process `libquickerNES.dylib`** | **`251,799 emu-fps`** (`8w`) / **`271,092 emu-fps`** (`12w`), `0` byte RAM diffs vs `chimera-run` | Byte parity | [`tests/test_v4b_quickernes.py`](tests/test_v4b_quickernes.py) |
-| **E2E `AutoPILOT -> Go-Explore -> AutoResearch`** | **`4/4` real ROMs** (*Böbl* `+11f` AR / `44f` GE, *SBP* `+2f`/`48f`, *Miedow* `+18f`/`28f`, *Nova* `+12f`/`24f`) | **`10/10`** (`socd=False`) | [`e2e_summary.json`](results/v5-autopilot/e2e_summary.json) |
 | **`ChimeraWorkerPool` (`48 x 24f`)** | `628.1 ms -> 58.18 ms` (**`10.8x`**); `timeline`: **`8.49x`**; `inspect(ram)`: **`5.9x`** | Parity OK | [`benchmark.json`](results/v4-stage2-pool/benchmark.json) |
 | **Celeste Classic (`ccleste`, `31` levels)** | **`8/8`** key-skip rooms solved (`500m +70f`, `1300m +46f`, `1500m +40f`, `1900m +308f`, `3000m +34f`) + `182k+ fps` sweep | **`10/10`** | [`v3_hunt_report.json`](results/v3-discovery-hunt/v3_hunt_report.json) |
 | **Synthetic Exploits & Concolic Z3** | `wrong-warp` **`+53f`**, `clip-bounds` **`+21f`** + Z3 concolic wall clip, `slot-dispatch` -> **`full_ace`** | **`10/10`** | [`v2_audit_report.json`](results/v2-code-first-audit/v2_audit_report.json) |
@@ -84,14 +84,13 @@ Details: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## Current Code Status
 
-### Working Solidly (`v0.7.0`)
-- **Persistent Native Pool & Full Parity (`v0.7.0 P0`):** Continuous `std::condition_variable` C++ worker threadpool, WRAM + hardware OAM in `MetroHash128`, enforced `state_mask` consistency, lossless per-frame `ROM PC` probing, `0` `ResourceWarning` handle/pool reuse, and `O(1)` incremental `ControllerApi.act()`. (DPCM findings honestly carry `requires_cycle_accurate_emu=True` without breaking `chimera-run` parity.)
-- **Trace-Guided Concolic Z3 v2 & Static Calibration (`v0.7.0 P1–P2`):** Separated `$4014` `OAM_DMA` vs `$4010-$4013` DMC, PRG-ROM RMW filtering, `WR+ACE` dedup, CIRAM/PALRAM-gated room tracking, and active-trace 6502 Z3 synthesis supporting `JSR`/`RTS`, `PHA`/`PLA`, LUT indexing, `V`-flag, and live `10/10` cold branch flips (`solve_concolic_nes`).
-- **Warm-Start 120-Wave `Go-Explore` & Zero-FP Calibration (`v0.7.0 P3–P4`):** Omnidirectional & PC-novelty archive (`run_go_explore`), honest `local_cell_shortcut` / `frontier_room_transition` separation, `2,400f` full-level `AutoPILOT` explorer, unified `GameMemory` + `RomAutoresearchCache`, and `9/9` blind ROM zero-FP calibration (`15.8s–46.9s` per ROM).
+### Working Solidly (`v0.8.0`)
+- **Closed-Loop Phase 4E Chaining (`v0.8.0`):** Anti-oscillation `AutoPILOT` (`rel_x` frontier + scene transition breakthrough) feeds `Concolic Z3 v2` (`target_pcs` up to `160` insns), warm `Go-Explore`, and spatial/scene `WaypointSegment` + room `AutoResearch` (`run_phase4e_campaign`, `retrotas hunt --phase4e`), producing `10/10` cold `.fm2` routes across 4 real homebrew titles (`+12f` to `+78f`) and `6/8` (`75.0%`) classic NES glitch archetypes (`8/8` Celeste).
+- **Persistent Native Pool & Cycle-Accurate Boundary (`v0.7.0–v0.8.0`):** Continuous C++ threadpool (`RtQuickerNesPool`), `WRAM`+`OAM` MetroHash128, lossless `ROM PC` tracing, `O(1)` `ControllerApi.act()`, plus optional `Mesen2` (`--mesen-bin` / `verify_nes_with_mesen2`, honestly reporting `mesen2_not_installed` when absent) for `$4010-$4013` DPCM verification.
+- **Blind Zero-FP Calibration (`v0.7.0–v0.8.0`):** Separated `$4014 OAM_DMA` vs `$4010-$4013` DMC, RMW/init filtering, transient-zero/hitbox guards, and **`9/9` blind NES gameplay (`intro_fallback=false`, `0` crashes, `0/9` FPs)** in `15.8s–47.6s` per ROM.
 
 ### Next Up
-- **Automated Flaw-to-`AutoResearch` Chaining (`P4E`):** Feed live `Concolic v2` + `120`-wave `Go-Explore` seeds directly into full-level room-segmented `AutoResearch` runs and optional `Mesen2` cycle-accurate DPCM cross-checking.
-- **2 KB NES RAM -> Multi-Console (`v1.0.0`):** Generalize `ConsoleProfile` for **SNES (`128 KB` WRAM)**, **GB/GBC**, **GBA**, and **Genesis**.
+- **Multi-Console (`v1.0.0`, deferred until user go-ahead):** Generalize `ConsoleProfile` for **SNES (`128 KB` WRAM)**, **GB/GBC**, **GBA**, and **Genesis**, plus closing the remaining `2/8` archetypes (`signed_underflow_wrong_warp`, `oob_slot_zero_page_ace`) in `KNOWN_GLITCH_REPORT.md`.
 
 ---
 
@@ -101,6 +100,7 @@ Details: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 - [x] **`v0.5.0` — Phase 4B (`>250k fps` Native Core & `Go-Explore` E2E):** In-process C ABI `libquickerNES.dylib`, `GoExploreArchive`, `GameMemory`, and `4/4` real ROM E2E `.fm2` runs verified `10/10` cold.
 - [x] **`v0.6.0` — Phase 4C (Exploit Detectors & Concolic Z3 Bridge):** `JMP ($xxFF)`/ZP wrap/DPCM/subpixel/lag-pause scanners, legal mutators, and live `solve_concolic_inputs` Z3 synthesis (`67/67` unit tests pass).
 - [x] **`v0.7.0` — Phase 4D (Persistent Native Pool, Concolic Z3 v2, Warm-Start Go-Explore & `0/9` FP Deep Suite):** Fixed all `v0.6.0` audit bottlenecks (`94/94` tests pass, `69` `mypy --strict` files, `0/9` blind FPs, `146k–184k emu-fps` full-loop live hunts).
+- [x] **`v0.8.0` — Phase 4E (Closed-Loop Discovery->`AutoResearch`, Waypoints, `Mesen2` Hook & Known Glitch Scoreboard):** Unified `run_phase4e_campaign` (`--phase4e`), modular `WaypointSegment` optimization, `target_pcs` Concolic Z3 v2, `verify_nes_with_mesen2`, `6/8` NES archetypes, `8/8` Celeste skips, `4/4` closed-loop homebrew `10/10` cold, `99/99` tests & `72` `mypy --strict` files.
 - [ ] **`v1.0.0` — Multi-Console Architecture:** Generalize `ConsoleProfile` + `libretro` / Chimera cores for **SNES (65816)**, **GB/GBC (LR35902)**, **GBA (ARM7TDMI)**, and **Genesis (M68K)**.
 
 Full roadmap & engineering handoff: [`docs/ROADMAP.md`](docs/ROADMAP.md) · [`docs/HANDOFF.md`](docs/HANDOFF.md).
@@ -152,6 +152,10 @@ retrotas hunt --game <rom.nes> --movie <baseline.txt> --autoresearch \
 
 # Movie-free autonomous flaw hunt from frame 0
 retrotas hunt --game <rom.nes> --autonomous --waves 3 --verify 10
+
+# Full Phase 4E closed-loop AutoPILOT -> Concolic v2 -> Go-Explore -> AutoResearch
+retrotas hunt --game <rom.nes> --phase4e --autopilot-frames 2400 --waves 100 --verify 10 \
+  --export-fm2 /tmp/out_phase4e.fm2
 
 # Track B timing window sweep
 retrotas scenario --config benchmarks/configs/timing_race.json --out /tmp/timing_out --overwrite

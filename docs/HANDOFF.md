@@ -1,32 +1,33 @@
-# Next Session Engineering Handoff (`v0.7.0`)
+# Next Session Engineering Handoff (`v0.8.0`)
 
-This document captures the verified state at `v0.7.0` (after completing **Phase 4D `P0–P4`** on local `main`) and outlines the next vertical priorities.
+This document captures the verified state at `v0.8.0` (after completing **Phase 4E** on local `main`) and outlines optional future directions.
 
 ---
 
-## 1. Current State Summary (`v0.7.0`)
+## 1. Current State Summary (`v0.8.0`)
 
 - **All strict typing, full test suite (`ResourceWarning` clean), demo sweep, and hygiene checks pass:**
-  - `mypy --strict retrotas timing_sweep.py benchmarks tests`: **`Success: no issues found in 69 source files`**
-  - `python3 -W error::ResourceWarning -m unittest discover -s tests -v`: **`Ran 94 tests -> OK` (`0` ResourceWarning)**
+  - `mypy --strict retrotas timing_sweep.py benchmarks tests`: **`Success: no issues found in 72 source files`**
+  - `python3 -W error::ResourceWarning -m unittest discover -s tests -v`: **`Ran 99 tests in 59.873s -> OK` (`0` ResourceWarning)**
   - `bash demo/check.sh`: **`Timing sweep and marker checks passed.`**
-- **Phase 4D (`P0–P4`) — Architectural Audit Closure & Deep Live Verification:**
-  - **P0 (`quickernes_bridge.cpp`, `quickernes_native.py`, `chimera_client.py`, `autopilot.py`)**: Persistent C++ `std::condition_variable` worker pool (`RtQuickerNesPool`), `WRAM` + hardware `OAM` included in `MetroHash128`, enforced `state_mask` initialization (`prime_base_state`), lossless per-frame `ROM PC` tracing (`run_pc_probe`, `capture_frame_trace`), zero-leak handle/pool reuse, and `O(1)` incremental `ControllerApi.act()`.
-  - **P1 (`disasm6502.py`, `static_flaws.py`, `ram_tracker.py`, `navigator.py`, `hunter.py`)**: Separated `$4014` OAM DMA vs `$4010-$4013` DMC, filtered cross-bank PRG-ROM RMW tables and FamiTone2 init loops, deduplicated `WR+ACE`, calibrated `y_vel` rejection in `refined_y`, CIRAM/PALRAM-gated room tracking, and cached `QuickerNesHandle` intro bypass.
-  - **P2 (`concolic_z3.py`, `mcp_server.py`)**: Trace-guided Concolic Z3 v2 supporting active PC traces, `JSR`/`RTS`, `PHA`/`PLA`, LUTs, `V`-flag, `solve_concolic_branch_flip`, and `solve_concolic_nes` MCP tool (`32` total MCP tools).
-  - **P3 (`detectors.py`, `go_explore.py`, `autopilot.py`, `hunter.py`)**: Screen-seam clip preservation, `subpixel_zip_anomaly`, warm-start `120`-wave `Go-Explore` with honest `local_cell_shortcut` vs anomaly classification + `run_go_explore` MCP tool, unified `.retrotas/memory/` + `RomAutoresearchCache`, and `2,400f` full-level `AutoPILOT`.
-  - **P4 (`coverage.py`, `benchmarks/run_v7_deep_hunt.py`, `tests/test_v4d_p4_calibration.py`)**: Eliminated remaining blind-suite FPs (`SBP` 4-step timer & 35px punch hitbox shift, *Indivisible* 1-frame transient zero glitch, *Miedow* `Start` menu trigger, *SBP* 1f OAM flicker reset).
-- **Verified Benchmarks:**
-  - `benchmarks/run_blind_9rom_v4.py` (`results/blind-9rom-v4d/cross_game_summary.json`): **`9/9` gameplay (`intro_fallback=false`), `0` crashes, `0/9` false positives** (`15.8s–46.9s` per ROM).
-  - `benchmarks/run_v7_deep_hunt.py` (`results/v7-deep-hunt/deep_hunt_summary.json`): **`2,400f` AutoPILOT**, `120`-wave `Go-Explore` (`146,254–184,097 emu-fps`), `0` static DPCM FPs, and **`10/10` cold-verified Concolic Z3 v2 branch flips** in *Nova* (`0x9070 -> 0x9072`) and *SBP* (`0xC40D -> 0xC40F`).
+- **Phase 4E (Closed-Loop `AutoPILOT -> Concolic v2 -> Go-Explore -> AutoResearch` & `Mesen2` Hook):**
+  - **E1 (`autopilot.py`)**: Modular `rel_x` frontier tracking, door/ladder probes (`U`/`D`/`A`), noisy-OAM-ignoring `_stagnation_signature`, `osc_cnt >= 4 -> api.request_handoff('obstacle_oscillation')`, and `CIRAM` `scene_transitions` breakthrough checks.
+  - **E2 (`ram_tracker.py`, `oracles.py`, `hunter.py`, `autopilot.py`, `cli.py`)**: Spatial/scene `WaypointSegment` segmentation (8/16-bit wrap), shared `_sweep_rta_window_nes` + WRAM-safe `evaluate_wr_nes_waypoint`, `extra_macros` / `_optimize_waypoint_route`, closed-loop `run_phase4e_campaign` (`--phase4e`, `--autopilot-frames`), and `.retrotas/memory/` output.
+  - **E3 (`concolic_z3.py`, `mesen_cross_check.py`, `verifier.py`)**: Static-targeted `target_pcs` (`max_insns=160`) in `solve_concolic_branch_flip` + optional headless `Mesen2` verifier (`--mesen-bin`, `verify_nes_with_mesen2`, raw SOCD precheck, `mesen2_not_installed` when absent).
+- **Verified Benchmarks (`v0.8.0`):**
+  - `benchmarks/run_known_glitch_suite.py` ([`KNOWN_GLITCH_REPORT.md`](../results/v8-known-glitches/KNOWN_GLITCH_REPORT.md)):
+    - Classic NES glitch archetypes: **`6/8 (75.0%)`** (`socd_used=False`; missed `signed_underflow_wrong_warp`, `oob_slot_zero_page_ace`).
+    - Celeste Classic key-skips: **`8/8 (100.0%)`** (`10/10` cold).
+    - Closed-loop homebrew campaigns (`verify=10`): *Böbl 1.1* (`1001f` AP, `124` cells @ `182.0k fps`, `+12f`), *Super Bat Puncher Demo* (`2132f` AP, `890` cells @ `143.9k fps`, `+12f`), *Miedow* (`2400f` AP, `429` cells @ `162.2k fps`, `+78f`), *Nova* (`1551f` AP, `780` cells @ `147.1k fps`, `+18f`) — all `10/10` cold, `socd_used=False`, `Mesen2`: `mesen2_not_installed`.
+  - `benchmarks/run_blind_9rom_v4.py` ([`cross_game_summary.json`](../results/blind-9rom-v4e/cross_game_summary.json)): **`9/9` gameplay (`intro_fallback=false`), `0` crashes, `0/9` false positives** (`15.8s–47.6s` per ROM).
 
 ---
 
-## 2. Next Engineering Priorities (`v0.7.x -> v1.0.0`)
+## 2. Next Engineering Priorities (`v0.8.x -> v1.0.0`, deferred until user instruction)
 
-1. **P4E.1 — End-to-End Level Completion -> Segmented `AutoResearch`**: Feed discovered `Concolic v2` & `120`-wave `Go-Explore` states directly into goal-reaching room-segmented `AutoResearch` runs across full levels and save curated `.fm2` files in `.retrotas/memory/<sha16>/regress/`.
-2. **P4E.2 — Cycle-Accurate DPCM Cross-Checker**: Keep `libquickerNES` byte-identical to `chimera-run` (all DPCM candidates remain flagged `requires_cycle_accurate_emu=True`), adding optional `Mesen2` headless verification when available.
-3. **Phase 5 (`v1.0.0`) — Multi-Console Architecture**: Extract shared `ConsoleProfile` protocols for SNES (`65816`), GB/GBC, GBA, and Genesis.
+1. **Close Remaining `2/8` Known Glitch Archetypes**: Diagnose why `signed_underflow_wrong_warp` and `oob_slot_zero_page_ace` did not resolve inside the `run_known_glitch_suite.py` closed-loop harness (when both succeeded individually in `v2`) and wire the static-taint -> `AutoPILOT` bridge.
+2. **Optional Local `Mesen2` Installation**: Install `Mesen2` locally when validating DPCM-dependent (`$4010-$4013`) commercial/homebrew speedrun glitches live via `--mesen-bin`.
+3. **Phase 5 (`v1.0.0`) — Multi-Console Architecture *(explicitly paused until requested)***: Extract shared `ConsoleProfile` protocols for SNES (`65816`), GB/GBC, GBA, and Genesis.
 
 ---
 

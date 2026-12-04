@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "retrotas"
-version = "0.7.0"
-description = "Universal emulator connector, 6502 static-to-TAS bridge, AutoPILOT/AutoResearch loop, Concolic Z3 v2, and native Go-Explore glitch hunter"
+version = "0.8.0"
+description = "Universal emulator connector, 6502 static-to-TAS bridge, closed-loop AutoPILOT/Concolic v2/Go-Explore/AutoResearch campaign engine, and Mesen2 verifier hook"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }

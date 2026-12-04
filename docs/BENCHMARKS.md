@@ -106,6 +106,46 @@ Zero-movie `--autonomous` execution across 9 diverse open-source / homebrew NES 
 
 ---
 
+## 6. Phase 4E Known Glitch Scoreboard & Closed-Loop Campaigns (`v0.8.0`)
+
+Measured with [`benchmarks/run_known_glitch_suite.py`](../benchmarks/run_known_glitch_suite.py) (`--waves 100 --autopilot-frames 2400 --verify 10`) -> [`KNOWN_GLITCH_REPORT.md`](../results/v8-known-glitches/KNOWN_GLITCH_REPORT.md) & [`known_glitch_suite.json`](../results/v8-known-glitches/known_glitch_suite.json), plus `benchmarks/run_blind_9rom_v4.py` -> [`results/blind-9rom-v4e/cross_game_summary.json`](../results/blind-9rom-v4e/cross_game_summary.json):
+
+### Verification Gates (`v0.8.0`)
+
+- `mypy --strict retrotas timing_sweep.py benchmarks tests`: **Pass (`72` source files, `0` errors)**
+- `python3 -W error::ResourceWarning -m unittest discover -s tests -v`: **`99/99` passed (`59.873s`, `0` `ResourceWarning`)**, including [`tests/test_v4e_chaining_and_mesen.py`](../tests/test_v4e_chaining_and_mesen.py).
+- `bash demo/check.sh`: **Pass**.
+
+### Classic NES Glitch Archetypes (`6/8` = `75.0%`, `socd_used=False`)
+
+| Archetype | Rediscovered | Detail | Cold Proof |
+|---|---:|---|---|
+| `uncapped_speed_wall_clip` | `True` | `concolic solved 12f` | `10/10` |
+| `autonomous_turnaround_pipe_clip` | `True` | `velocity_or_coord_jump (f23): Same-room X jumped 266->284 (delta=18 > limit=10)` | `10/10` |
+| `subpixel_fractional_wall_zip` | `True` | `rooms_seen=[[0], [1]], cells=4` | `10/10` |
+| `jmp_indirect_page_wrap_6502` | `True` | `branch=0xC04A->0xC04C` | `10/10` |
+| `pause_buffer_hazard_bypass` | `True` | `rooms_seen=[[0], [1]], cells=5` | `10/10` |
+| `dpcm_dma_controller_hazard_static` | `True` | `1 flagged (requires_cycle_accurate_emu=True)` | Static *(Mesen2 hook optional)* |
+| `signed_underflow_wrong_warp` | `False` | `missed` *(honest gap in closed-loop suite harness)* | `False` |
+| `oob_slot_zero_page_ace` | `False` | `missed` *(honest gap in closed-loop suite harness)* | `False` |
+
+### Celeste Classic Key-Skips: **`8/8 (100.0%)`** (`10/10` cold)
+
+### Live Closed-Loop Homebrew Phase 4E Campaigns (`verify=10`, `socd_used=False`)
+
+| ROM | Intro (`fb=False`) | `AutoPILOT` | Concolic v2 | `Go-Explore` Cells / Speed | Verified Anomalies | Local Shortcuts | `AutoResearch` Kept | Stitched `.fm2` | Cold / Mesen2 |
+|---|---|---|---|---|---|---:|---|---:|---|
+| **Böbl 1.1** | `144f` | `1,001f` (`bridged 2/4`) | `1` | `124` @ `182,039.3 fps` | `7` | `196` | `1/1` (`+12f`) | `1,134f` | `10/10` / `mesen2_not_installed` |
+| **Super Bat Puncher Demo** | `1,284f` | `2,132f` (`bridged 1/3`) | `2` | `890` @ `143,892.2 fps` | `2` | `1,303` | `1/2` (`+12f`) | `3,409f` | `10/10` / `mesen2_not_installed` |
+| **Miedow** | `133f` | `2,400f` (`bridged 4/5`) | `1` | `429` @ `162,162.9 fps` | `1` | `633` | `2/10` (`+78f`) | `2,456f` | `10/10` / `mesen2_not_installed` |
+| **Nova the Squirrel v1.0.6a** | `337f` | `1,551f` (`bridged 3/5`) | `1` | `780` @ `147,141.7 fps` | `12` | `430` | `2/3` (`+18f`) | `1,872f` | `10/10` / `mesen2_not_installed` |
+
+### Blind 9-ROM NES Regression (`v0.8.0` -> `results/blind-9rom-v4e/cross_game_summary.json`)
+
+- **`9/9` gameplay entry (`intro_fallback=false`), `0` crashes, `0/9` false positives** across *Böbl*, *Nova*, *Super Bat Puncher Demo*, *GunTneR*, *Alter Ego*, *Owlia*, *Miedow*, *Indivisible NES*, and *Sgt. Helmet* (`15.817s–47.562s` per ROM).
+
+---
+
 ## 6. Stage 3 Live `AutoPILOT` & Synthetic Benchmarks (`v0.4.0`)
 
 - **Closed-loop Example ([`examples/autopilot_controller.py`](../examples/autopilot_controller.py))**: on `timing-race.nes` from frame `30`, `policy(obs)` triggers `Wake=goal` at relative frame `18` (`abs_frame=48`, matching the theoretical `-2f` optimal finish), with `socd_used=False`, exporting a `905`-byte `.fm2`.

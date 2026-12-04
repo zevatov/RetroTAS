@@ -60,38 +60,37 @@ flowchart LR
 
 ## Результаты тестов и замеров
 
-### Тесты и проверки кода (`v0.7.0`)
+### Тесты и проверки кода (`v0.8.0`)
 
 | Проверка | Покрытие | Статус |
 |---|---|---|
-| `mypy --strict retrotas timing_sweep.py benchmarks tests` | Все `69` файлов исходников, бенчмарков и тестов | **Pass (`0` ошибок)** |
-| `python3 -W error::ResourceWarning -m unittest discover -s tests -v` | Полный локальный прогон (unit, 6502, Concolic Z3 v2, `libquickerNES`, `Go-Explore`, P4 калибровка, MCP) | **`94/94` пройдено (`0` ResourceWarning)** |
+| `mypy --strict retrotas timing_sweep.py benchmarks tests` | Все `72` файлов исходников, бенчмарков и тестов | **Pass (`0` ошибок)** |
+| `python3 -W error::ResourceWarning -m unittest discover -s tests -v` | Полный локальный прогон (unit, 6502, Concolic Z3 v2, `libquickerNES`, `Go-Explore`, P4 калибровка, Phase 4E и Mesen2, MCP) | **`99/99` пройдено (`0` ResourceWarning)** |
 | `bash demo/check.sh` | Синтетический `timing-race.nes` и тест `--first-byte` | **Pass** |
 
 ### Бенчмарки ([`docs/BENCHMARKS.md`](docs/BENCHMARKS.md))
 
 | Бенчмарк | Результат | Верификация | Отчёт |
 |---|---|---|---|
+| **Known Glitch & Live Scoreboard Phase 4E (`v0.8.0`)** | **`6/8` (`75.0%`)** NES-архетипов, **`8/8` (`100%`)** скипов Celeste, **`4/4`** замкнутых homebrew-прогонов (*Böbl* `+12f`, *SBP* `+12f`, *Miedow* `+78f`, *Nova* `+18f` @ `143.9k–182.0k fps`) | **`10/10`** (`socd=False`) | [`KNOWN_GLITCH_REPORT.md`](results/v8-known-glitches/KNOWN_GLITCH_REPORT.md) |
+| **Слепой тест 9 NES ROM (`v0.8.0`)** | **`9/9` вошли в геймплей (`intro_fallback=false`), `0` крашей, `0/9` FP** (`15.8s–47.6s` на игру) | Холодный прогон | [`cross_game_summary.json`](results/blind-9rom-v4e/cross_game_summary.json) |
 | **Глубокие охоты Phase 4D (`v0.7.0`)** | **`2,400f` AutoPILOT** + **`120` волн Go-Explore** (`146k–184k emu-fps`), Concolic Z3 v2 (`10/10` *Nova* `0x9070`, *SBP* `0xC40D`), `0` DPCM FP | **`10/10`** (`socd=False`) | [`DEEP_HUNT_REPORT.md`](results/v7-deep-hunt/DEEP_HUNT_REPORT.md) |
-| **Слепой тест 9 NES ROM (`v0.7.0`)** | **`9/9` вошли в геймплей (`intro_fallback=false`), `0` крашей, `0/9` FP** (`15.8s–46.9s` на игру, до `12.2x` быстрее v3) | Холодный прогон | [`cross_game_summary.json`](results/blind-9rom-v4d/cross_game_summary.json) |
 | **In-Process `libquickerNES.dylib`** | **`251,799 emu-fps`** (`8` потоков) / **`271,092 emu-fps`** (`12` потоков), `0` отличий RAM от `chimera-run` | Паритет OK | [`tests/test_v4b_quickernes.py`](tests/test_v4b_quickernes.py) |
-| **E2E `AutoPILOT -> Go-Explore -> AutoResearch`** | **`4/4` реальных ROM** (*Böbl* `+11f` AR / `44f` GE, *SBP* `+2f`/`48f`, *Miedow* `+18f`/`28f`, *Nova* `+12f`/`24f`) | **`10/10`** (`socd=False`) | [`e2e_summary.json`](results/v5-autopilot/e2e_summary.json) |
 | **`ChimeraWorkerPool` (`48 x 24f`)** | `628.1 ms -> 58.18 ms` (**`10.8x`**); `timeline`: **`8.49x`**; `inspect(ram)`: **`5.9x`** | Паритет OK | [`benchmark.json`](results/v4-stage2-pool/benchmark.json) |
 | **Celeste Classic (`ccleste`, `31` уровень)** | **`8/8`** комнат без ключа (`500m +70f`, `1300m +46f`, `1500m +40f`, `1900m +308f`, `3000m +34f`) + `182k+ fps` | **`10/10`** | [`v3_hunt_report.json`](results/v3-discovery-hunt/v3_hunt_report.json) |
 | **Синтетика + Concolic Z3** | Знаковое переполнение **`+53f`**, клип **`+21f`** + Z3 синтез клипа стены, `slot-dispatch` -> **`full_ace`** | **`10/10`** | [`v2_audit_report.json`](results/v2-code-first-audit/v2_audit_report.json) |
 
 ---
 
-## Текущее состояние кода (`v0.7.0`)
+## Текущее состояние кода (`v0.8.0`)
 
 ### Что уже работает надёжно
-- **Постоянный нативный пул и честная верификация (`v0.7.0 P0`):** постоянный C++ threadpool (`std::condition_variable`), `WRAM` + аппаратный `OAM` в `MetroHash128`, согласованные маски `APUR`/`CHRR`/`NTAB`, беспропускная пофреймовая трасса `ROM PC`, `0` `ResourceWarning` и `O(1)` инкрементальный `ControllerApi.act()`. (DPCM помечается `requires_cycle_accurate_emu=True` без нарушения паритета с `chimera-run`.)
-- **Trace-Guided Concolic Z3 v2 и точность статики (`v0.7.0 P1–P2`):** разделение `$4014 OAM_DMA` и DMC `$4010-$4013`, фильтр RMW-таблиц ROM, дедупликация `WR+ACE`, фильтрация `CIRAM`/`PALRAM` и активный срез главного цикла 6502 с `JSR`/`RTS`/`PHA`/`PLA`/`LUT`/`V`-флагом и живым ветвлением `10/10` (`solve_concolic_nes`).
-- **Warm-Start 120-волновой `Go-Explore` и калибровка 9 ROM (`v0.7.0 P3–P4`):** омнинаправленный архив + novelty PC (`run_go_explore`), честное отделение `local_cell_shortcut` от аномалий физики, длинный прогон `AutoPILOT` `2,400f`, общая память `.retrotas/memory/` + `RomAutoresearchCache` и **`9/9` слепой прогон с `0/9` FP за `15.8s–46.9s`**.
+- **Замкнутый конвейер Phase 4E (`v0.8.0`):** анти-осцилляционный `AutoPILOT` (отслеживание `rel_x` и прорыв по `scene_transitions`), адресный `Concolic Z3 v2` (`target_pcs`, до `160` инструкций), тёплый `Go-Explore` и сегментный `AutoResearch` по `WaypointSegment` и комнатам (`run_phase4e_campaign`, `retrotas hunt --phase4e`), подтверждённый **`4/4` холодными `.fm2` (`+12f..+78f`)**, **`6/8` (`75.0%`)** классических NES-глитчей и **`8/8` Celeste**.
+- **Постоянный пул и цикл-точная граница (`v0.7.0–v0.8.0`):** постоянный C++ threadpool (`RtQuickerNesPool`), `WRAM`+`OAM` в `MetroHash128`, беспропускная трасса `ROM PC`, `O(1)` `ControllerApi.act()`, а также опциональный `Mesen2`-кроссчекер (`verify_nes_with_mesen2`, `--mesen-bin`; честно фиксирует `mesen2_not_installed` при отсутствии бинарника).
+- **Слепая калибровка `0/9` FP (`v0.7.0–v0.8.0`):** разделение `$4014` и DMC `$4010-$4013`, фильтры RMW/init/хитбоксов и **`9/9` вход в геймплей (`intro_fallback=false`, `0` крашей, `0/9` FP)** за `15.8s–47.6s` на игру.
 
 ### Дальнейшие цели
-- **Автоматическая связка в `AutoResearch` (`P4E`):** подача сидов `Concolic Z3 v2` и `120`-волнового `Go-Explore` напрямую в посегментный `AutoResearch` по пройденным уровням + опциональная DPCM-проверка в `Mesen2`.
-- **Выход на мульти-консоль (`v1.0.0`):** обобщение `ConsoleProfile` для **SNES (65816)**, **GB/GBC (LR35902)**, **GBA (ARM7TDMI)** и **Genesis (M68K)**.
+- **Выход на мульти-консоль (`v1.0.0`, отложен до команды):** обобщение `ConsoleProfile` для **SNES (65816)**, **GB/GBC (LR35902)**, **GBA (ARM7TDMI)** и **Genesis (M68K)**, плюс добор оставшихся `2/8` архетипов (`signed_underflow_wrong_warp`, `oob_slot_zero_page_ace`).
 
 ---
 
@@ -101,6 +100,7 @@ flowchart LR
 - [x] **`v0.5.0` — Фаза 4B (`>250k fps` нативное ядро и `Go-Explore`):** C ABI `libquickerNES.dylib`, `GoExploreArchive`, `GameMemory` и `4/4` сквозных `.fm2` с проверкой `10/10`.
 - [x] **`v0.6.0` — Фаза 4C (детекторы 6502/DPCM/subpixel/lag и Concolic Z3):** `67/67` юнит- и интеграционных тестов пройдено.
 - [x] **`v0.7.0` — Фаза 4D (постоянный пул C++, Concolic Z3 v2, warm `Go-Explore` и калибровка 9 ROM):** закрыты все узкие места аудита (`94/94` тестов без `ResourceWarning`, `69` файлов `mypy --strict`, `0/9` FP, живые 120-волновые охоты `@ 146k–184k emu-fps`).
+- [x] **`v0.8.0` — Фаза 4E (замкнутая цепочка в `AutoResearch`, waypoints, хук `Mesen2` и Known Glitch Scoreboard):** `run_phase4e_campaign` (`--phase4e`), `WaypointSegment`, `target_pcs` Concolic Z3 v2, `verify_nes_with_mesen2`, `6/8` NES-архетипов, `8/8` Celeste, `4/4` homebrew `10/10` cold, `99/99` тестов и `72` файла `mypy --strict`.
 - [ ] **`v1.0.0` — Мульти-консоль:** `ConsoleProfile` + **SNES / GB / GBA / Genesis**.
 
 Детально: [`docs/ROADMAP.md`](docs/ROADMAP.md) · [`docs/HANDOFF.md`](docs/HANDOFF.md).
@@ -152,6 +152,10 @@ retrotas hunt --game <rom.nes> --movie <baseline.txt> --autoresearch \
 
 # Автономный поиск с кадра 0 без реплея
 retrotas hunt --game <rom.nes> --autonomous --waves 3 --verify 10
+
+# Полный замкнутый цикл Phase 4E: AutoPILOT -> Concolic v2 -> Go-Explore -> AutoResearch
+retrotas hunt --game <rom.nes> --phase4e --autopilot-frames 2400 --waves 100 --verify 10 \
+  --export-fm2 /tmp/out_phase4e.fm2
 
 # Промер окна тайминга (Трек Б)
 retrotas scenario --config benchmarks/configs/timing_race.json --out /tmp/timing_out --overwrite

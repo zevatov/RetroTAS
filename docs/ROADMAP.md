@@ -19,17 +19,13 @@
   - **P2 (`34a024c`)**: Trace-guided Concolic Z3 v2 (`JSR`/`RTS`, `PHA`/`PLA`, LUT, `V`-flag, `solve_concolic_branch_flip`, `solve_concolic_nes` MCP tool -> `32` tools).
   - **P3 (`ee4a2f7`)**: Screen-seam clip detectors, warm-start 120-wave Go-Explore (`run_go_explore`), honest `local_cell_shortcut` classification, `2,400f` full-level `AutoPILOT`, unified `GameMemory` + `RomAutoresearchCache`.
   - **P4 (`550ed8f`)**: 4-step timer & hitbox (`3.8x`) / transient-zero calibration, `9/9` zero-FP blind suite (`results/blind-9rom-v4d/cross_game_summary.json`), `120`-wave deep live hunts `@ 146k–184k emu-fps` + Concolic v2 `10/10` flips (`results/v7-deep-hunt/DEEP_HUNT_REPORT.md`), `94/94` tests passing.
+- [x] **v0.8.0 — Phase 4E (Closed-Loop Discovery -> `AutoResearch`, Waypoint Segmentation, `Mesen2` Hook & Known Glitch Scoreboard)**:
+  - **E1 (Anti-Oscillation `AutoPILOT` & Scene Tracking, `autopilot.py`)**: Cumulative modular `rel_x` frontier tracking, door/ladder probes (`U`/`D`/`A`), noisy-OAM-ignoring `_stagnation_signature`, `osc_cnt >= 4 -> api.request_handoff('obstacle_oscillation')`, and `CIRAM` `scene_transitions` checks in `run_full_level_autopilot`.
+  - **E2 (Spatial/Scene Waypoints & Closed-Loop Campaign, `ram_tracker.py`, `oracles.py`, `hunter.py`, `autopilot.py`, `cli.py`)**: Modular 8/16-bit `WaypointSegment` splitting (`segment_nes_movie_waypoints`), shared `_sweep_rta_window_nes` + WRAM-safe `evaluate_wr_nes_waypoint`, `extra_macros` injection & `_optimize_waypoint_route`, closed-loop `run_phase4e_campaign` (`--phase4e`, `--autopilot-frames`), and `.retrotas/memory/` persistence.
+  - **E3 (Static-Targeted Concolic Z3 v2 & `Mesen2` Verifier, `concolic_z3.py`, `verify/mesen_cross_check.py`, `verifier.py`)**: `target_pcs` filtering (`max_insns=160`) in `solve_concolic_branch_flip` and optional headless `Mesen2` (`--testRunner` + Lua RAM dump, `--mesen-bin`) with pre-execution raw `has_socd_conflict` gating (`mesen2_not_installed` when absent).
+  - **E4 (Scoreboard & Regression, `benchmarks/run_known_glitch_suite.py`, `results/v8-known-glitches/KNOWN_GLITCH_REPORT.md`)**: **`6/8 (75.0%)`** classic NES archetypes (`socd_used=False`), **`8/8 (100.0%)`** Celeste skips, **`4/4`** closed-loop homebrew runs (*Böbl* `+12f`, *SBP* `+12f`, *Miedow* `+78f`, *Nova* `+18f`, all `10/10` cold @ `143.9k–182.0k fps`), **`9/9`** zero-FP blind regression (`results/blind-9rom-v4e/cross_game_summary.json`), **`99/99`** unit tests (`0` `ResourceWarning`), and **`72`** `mypy --strict` files.
 
----
-
-## Next Up: Phase 4E (`v0.7.x`) — Automated Discovery Chaining & Cycle-Accurate DPCM Cross-Check
-
-- [ ] **P4E.1 — End-to-End `Concolic v2` + `Go-Explore` -> `AutoResearch` Chaining**:
-  - Automatically feed cold-verified `Concolic v2` and `120`-wave `Go-Explore` discoveries into room-segmented `AutoResearch` sweeps to confirm level-wide WR skips and save curated `.fm2` files in `.retrotas/memory/<sha16>/regress/`.
-- [ ] **P4E.2 — Optional Cycle-Accurate DPCM Backend (`Mesen2`)**:
-  - Wire optional `Mesen2` subprocess/headless cross-verification specifically for `requires_cycle_accurate_emu=True` (`$4010/$4012/$4013` DPCM) findings while keeping `libquickerNES` + `chimera-run` byte-identical by default.
-
-## Future: Phase 5 (`v1.0.0`) — Multi-Console Architecture
+## Future: Phase 5 (`v1.0.0`) — Multi-Console Architecture *(pending go-ahead)*
 
 - [ ] **`libretro` Adapter Layer (`RetroConsoleAdapter`)**: Generalize memory domains, controller encodings, OAM/VRAM seam frontiers, and disassembly backends behind a shared adapter protocol to unlock **SNES (65816)**, **Game Boy / GBC (LR35902)**, **GBA (ARM7TDMI)**, and **Sega Genesis (M68K)**.
 - [ ] **TASVideos Cross-Validation Harness**: Automated comparison of RetroTAS-discovered skips and RTA timing windows against documented human/TAS route benchmarks on open-source & homebrew titles.
