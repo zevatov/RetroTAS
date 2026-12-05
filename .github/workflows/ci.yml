@@ -64,7 +64,7 @@ jobs:
 
       - name: Non-editable wheel build & standalone CLI smoke check
         run: |
-          python -m pip wheel --no-deps --no-build-isolation -w /tmp/retrotas_dist .
+          python -m pip wheel --no-deps -w /tmp/retrotas_dist .
           python3 -m venv /tmp/retrotas_wheel_venv
           /tmp/retrotas_wheel_venv/bin/pip install /tmp/retrotas_dist/*.whl "z3-solver>=4.12"
           /tmp/retrotas_wheel_venv/bin/retrotas --version
